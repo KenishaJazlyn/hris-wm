@@ -1,0 +1,2 @@
+import { PageHeading } from "@/components/workspace";
+export default function WeGrowPage(){return <><PageHeading eyebrow="EMPLOYEE PROGRAMS" title="WeGrow" description="Program aktivitas dan pengembangan karyawan."/><div className="state-panel"><span className="state-icon">✦</span><div><strong>WeGrow belum tersedia</strong><p>Submission, Seeds, dan leaderboard akan tersedia pada modul WeGrow.</p></div></div></>}

@@ -1,0 +1,113 @@
+import type { ReactNode } from "react";
+
+const paths = {
+  home: "M3 10 12 3l9 7v11h-6v-7H9v7H3Z",
+  pages: "M14 2H5v20h14V7Zm0 0v5h5M8 12h8M8 16h8",
+  navigation: "M4 5h16M4 12h10M4 19h16m-3-10 3 3-3 3",
+  articles: "M4 3h16v18H4Zm4 5h8M8 12h8M8 16h5",
+  categories: "M3 3h7v7H3Zm11 0h7v7h-7ZM3 14h7v7H3Zm11 0h7v7h-7Z",
+  promotions: "m3 11 8-8h9v9l-8 8Zm12-4h.01",
+  testimonials: "M4 4h16v12H9l-5 4Zm4 5h8M8 12h5",
+  media: "M3 3h18v18H3Zm0 14 6-6 4 4 3-3 5 5M15 7h.01",
+  catalog: "m3 7 9-4 9 4-9 4Zm0 0v10l9 4 9-4V7M12 11v10",
+  settings:
+    "M12 8a4 4 0 1 0 0 8 4 4 0 0 0 0-8ZM12 2v3m0 14v3M2 12h3m14 0h3M5 5l2 2m10 10 2 2M5 19l2-2M17 7l2-2",
+  arrow: "M7 17 17 7M7 7h10v10",
+  menu: "M4 6h16M4 12h16M4 18h16",
+  close: "m6 6 12 12M6 18 18 6",
+  chevron: "m8 10 4 4 4-4",
+  collapse: "M9 3v18M3 3h18v18H3Zm8 9h7m-3-3-3 3 3 3",
+  logout: "M9 3H3v18h6m6-14 5 5-5 5M8 12h12",
+  check: "m5 12 4 4L19 6",
+  error: "M12 8v5m0 3h.01M12 3 2 21h20Z",
+  info: "M12 11v6m0-10h.01M12 2a10 10 0 1 0 0 20 10 10 0 0 0 0-20Z",
+  trash: "M3 6h18M9 6V3h6v3M5 6l1 15h12l1-15M10 10v7m4-7v7",
+  search: "M11 3a8 8 0 1 0 0 16 8 8 0 0 0 0-16Zm6 14 5 5",
+} as const;
+
+export function AdminIcon({
+  name,
+  className = "",
+}: {
+  name: keyof typeof paths;
+  className?: string;
+}) {
+  return (
+    <svg
+      className={"admin-icon " + className}
+      viewBox="0 0 24 24"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth="1.65"
+      strokeLinecap="round"
+      strokeLinejoin="round"
+      aria-hidden="true"
+    >
+      <path d={paths[name]} />
+    </svg>
+  );
+}
+
+export function PendingButton({
+  busy,
+  children,
+  pending = "Menyimpan…",
+  ...props
+}: React.ButtonHTMLAttributes<HTMLButtonElement> & {
+  busy: boolean;
+  children: ReactNode;
+  pending?: string;
+}) {
+  return (
+    <button {...props} disabled={busy || props.disabled} aria-busy={busy}>
+      {busy && <span className="admin-spinner" aria-hidden="true" />}
+      {busy ? pending : children}
+    </button>
+  );
+}
+
+export function LoadingState({ label = "Memuat konten…" }: { label?: string }) {
+  return (
+    <div className="admin-loading-state" role="status">
+      <span>{label}</span>
+      <div className="admin-skeleton" />
+      <div className="admin-skeleton" />
+      <div className="admin-skeleton short" />
+    </div>
+  );
+}
+
+export function EmptyState({
+  title,
+  children,
+}: {
+  title: string;
+  children?: ReactNode;
+}) {
+  return (
+    <div className="admin-empty">
+      <AdminIcon name="search" />
+      <h3>{title}</h3>
+      <p className="muted">
+        {children || "Ubah pencarian atau tambahkan konten baru."}
+      </p>
+    </div>
+  );
+}
+
+export function StatusBadge({
+  active,
+  on = "Terbit",
+  off = "Draft",
+}: {
+  active?: boolean | null;
+  on?: string;
+  off?: string;
+}) {
+  return (
+    <span className="admin-status-badge" data-active={Boolean(active)}>
+      <span aria-hidden="true">{active ? "✓" : "○"}</span>
+      {active ? on : off}
+    </span>
+  );
+}

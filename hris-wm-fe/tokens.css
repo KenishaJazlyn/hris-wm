@@ -1,0 +1,58 @@
+/* Admin-only aliases inherit validated master configuration, including portaled surfaces. */
+.admin-ui {
+  --color-paper: var(--admin-paper, #ffffff);
+  --color-surface: var(--admin-surface, #f4f7fc);
+  --color-paper-2: var(--color-surface);
+  --color-ink: var(--admin-ink, #2d2d2d);
+  --color-muted: var(--admin-muted, #626b78);
+  --color-rule: color-mix(in srgb, var(--color-ink) 20%, var(--color-surface));
+  --color-input-border: var(--color-muted);
+  --color-accent: var(--admin-primary, #2051b4);
+  --color-accent-hover: color-mix(
+    in srgb,
+    var(--color-accent) 88%,
+    var(--admin-primary-shade, #000000)
+  );
+  --color-accent-ink: var(--admin-primary-ink, #ffffff);
+  --color-link: var(--admin-link, #2051b4);
+  --color-focus: var(--color-ink);
+  --color-navy: var(--color-accent);
+  --color-detail: var(--admin-detail, #fe7b4e);
+  --color-success: #176441;
+  --color-success-paper: #edf8f1;
+  --color-error: #ac3026;
+  --color-error-paper: #fff2f0;
+  --color-warning: #83520e;
+  --color-warning-paper: #fff7e7;
+  --color-backdrop: #11243d80;
+  --shadow-panel: 0 2px 5px #11243d06;
+  --shadow-overlay: 0 16px 56px #11243d24;
+  --font-body: var(--font-manrope), sans-serif;
+  --font-display: var(--font-body);
+  --space-2xs: 4px;
+  --space-xs: 8px;
+  --space-sm: 12px;
+  --space-md: 16px;
+  --space-lg: 24px;
+  --space-xl: 32px;
+  --space-2xl: 48px;
+  --text-xs: 0.75rem;
+  --text-sm: 0.875rem;
+  --text-base: 1rem;
+  --text-lg: 1.25rem;
+  --text-xl: 1.5625rem;
+  --text-display: clamp(1.65rem, 2.2vw, 2rem);
+  --radius-input: 8px;
+  --radius-panel: 14px;
+  --radius-dialog: 20px;
+  --radius-pill: 999px;
+  --ease-out: cubic-bezier(0.16, 1, 0.3, 1);
+  --ease-in: cubic-bezier(0.7, 0, 0.84, 0);
+  --ease-in-out: cubic-bezier(0.65, 0, 0.35, 1);
+  --dur-micro: 120ms;
+  --dur-short: 200ms;
+  --dur-long: 300ms;
+  --z-sticky: 10;
+  --z-toast: 20;
+  --z-session: 30;
+}

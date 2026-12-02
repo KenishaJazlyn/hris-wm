@@ -1,0 +1,79 @@
+import { cookies } from "next/headers";
+import { NextRequest, NextResponse } from "next/server";
+
+type Envelope<T> = { status: number; message: string; data: T; error: { message: string } | null };
+type Tokens = { accessToken: string; refreshToken: string; accessExpiresIn: number; refreshExpiresIn: number; user: unknown };
+const allowed = /^(auth\/(login|refresh|logout|session)|me|home|my-requests)$/;
+const fail = (status: number, message: string) => NextResponse.json({ status, message, data: null, error: { message } }, { status, headers: { "Cache-Control": "no-store" } });
+
+async function callBackend(path: string, method: string, token?: string, body?: unknown) {
+  const base = process.env.API_INTERNAL_URL;
+  if (!base) throw new Error("API belum dikonfigurasi.");
+  return fetch(`${base.replace(/\/$/, "")}/${path}`, { method, headers: { ...(token ? { Authorization: `Bearer ${token}` } : {}), ...(body === undefined ? {} : { "Content-Type": "application/json" }) }, body: body === undefined ? undefined : JSON.stringify(body), cache: "no-store", signal: AbortSignal.timeout(10000) });
+}
+
+async function handle(req: NextRequest, context: { params: Promise<{ path: string[] }> }) {
+  const path = (await context.params).path.join("/");
+  const method = req.method;
+  if (!allowed.test(path)) return fail(404, "Endpoint tidak tersedia.");
+  if (method !== "GET") {
+    const expectedOrigin = new URL(process.env.SITE_URL || req.url).origin;
+    if (req.headers.get("origin") !== expectedOrigin) return fail(403, "Origin tidak diizinkan.");
+  }
+  const jar = await cookies();
+  const secure = process.env.NODE_ENV === "production";
+  const cookieOptions = { httpOnly: true, secure, sameSite: "lax" as const, path: "/" };
+  const setTokens = (response: NextResponse, tokens: Tokens) => {
+    response.cookies.set("hris_access", tokens.accessToken, { ...cookieOptions, maxAge: tokens.accessExpiresIn });
+    response.cookies.set("hris_refresh", tokens.refreshToken, { ...cookieOptions, maxAge: tokens.refreshExpiresIn });
+  };
+  const clearTokens = (response: NextResponse) => {
+    response.cookies.set("hris_access", "", { ...cookieOptions, maxAge: 0 });
+    response.cookies.set("hris_refresh", "", { ...cookieOptions, maxAge: 0 });
+  };
+  try {
+    if (["auth/login", "auth/refresh", "auth/logout"].includes(path)) {
+      if (method !== "POST") return fail(405, "Gunakan POST.");
+      let payload: unknown;
+      if (path === "auth/login") {
+        const length = Number(req.headers.get("content-length") || 0);
+        if (length > 4096) return fail(413, "Payload terlalu besar.");
+        payload = await req.json();
+      } else payload = { refreshToken: jar.get("hris_refresh")?.value || "" };
+      const upstream = await callBackend(path, method, undefined, payload);
+      const envelope = await upstream.json() as Envelope<Tokens | null>;
+      if (!upstream.ok) {
+        const response = fail(upstream.status, envelope.message || "Permintaan gagal.");
+        if (path !== "auth/login" && upstream.status === 401) clearTokens(response);
+        return response;
+      }
+      const response = NextResponse.json({ status: 200, message: "OK", data: path === "auth/logout" ? null : path === "auth/login" ? envelope.data?.user : null, error: null } satisfies Envelope<unknown>, { headers: { "Cache-Control": "no-store" } });
+      if (path === "auth/logout") clearTokens(response);
+      else if (path === "auth/login" && envelope.data) setTokens(response, envelope.data);
+      return response;
+    }
+    if (method !== "GET") return fail(405, "Method tidak didukung.");
+    let token = jar.get("hris_access")?.value;
+    if (!token) return fail(401, "Silakan login.");
+    let upstream = await callBackend(path, method, token);
+    let rotated: Tokens | undefined;
+    if (upstream.status === 401) {
+      const refresh = await callBackend("auth/refresh", "POST", undefined, { refreshToken: jar.get("hris_refresh")?.value || "" });
+      if (!refresh.ok) {
+        const response = fail(401, "Sesi berakhir. Silakan login kembali."); clearTokens(response); return response;
+      }
+      const env = await refresh.json() as Envelope<Tokens>;
+      rotated = env.data;
+      token = rotated.accessToken;
+      upstream = await callBackend(path, method, token);
+    }
+    const body = await upstream.json() as Envelope<unknown>;
+    const response = NextResponse.json(body, { status: upstream.status, headers: { "Cache-Control": "no-store" } });
+    if (rotated) setTokens(response, rotated);
+    return response;
+  } catch {
+    return fail(503, "People Space belum terhubung. Periksa konfigurasi API.");
+  }
+}
+
+export { handle as GET, handle as POST, handle as PATCH };

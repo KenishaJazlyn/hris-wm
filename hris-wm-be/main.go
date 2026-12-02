@@ -1,0 +1,53 @@
+package main
+
+import (
+	"context"
+	"database/sql"
+	"errors"
+	"log"
+	"net/http"
+	"os"
+	"strings"
+	"time"
+
+	"github.com/gin-gonic/gin"
+	_ "github.com/lib/pq"
+	"hris-wm-be/internal/auth"
+	"hris-wm-be/internal/localenv"
+	"hris-wm-be/internal/routes"
+)
+
+func main() {
+	if err := localenv.Load(); err != nil {
+		log.Fatal(err)
+	}
+	dsn := os.Getenv("DATABASE_URL")
+	secret := os.Getenv("JWT_SECRET")
+	if dsn == "" || len(secret) < 32 {
+		log.Fatal("DATABASE_URL and JWT_SECRET (at least 32 characters) are required")
+	}
+	db, err := sql.Open("postgres", dsn)
+	if err != nil {
+		log.Fatal("database configuration invalid")
+	}
+	defer db.Close()
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	if err := db.PingContext(ctx); err != nil {
+		log.Fatal("database unavailable")
+	}
+	allowedOrigins := strings.FieldsFunc(os.Getenv("CORS_ALLOWED_ORIGINS"), func(r rune) bool { return r == ',' })
+	service := auth.New(db, secret)
+	router := routes.New(service, allowedOrigins)
+	addr := os.Getenv("APP_ADDR")
+	if addr == "" {
+		addr = "127.0.0.1:5202"
+	}
+	server := &http.Server{Addr: addr, Handler: router, ReadHeaderTimeout: 5 * time.Second, ReadTimeout: 15 * time.Second, WriteTimeout: 15 * time.Second, IdleTimeout: 60 * time.Second}
+	log.Printf("HRIS WM API listening on %s", addr)
+	if err := server.ListenAndServe(); err != nil && !errors.Is(err, http.ErrServerClosed) {
+		log.Fatal("API server failed")
+	}
+}
+
+func init() { gin.SetMode(gin.ReleaseMode) }
