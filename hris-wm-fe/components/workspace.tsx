@@ -41,7 +41,7 @@ export function Workspace({ children }: { children: React.ReactNode }) {
 
   const can = (permission: string) => (user.permissions ?? []).includes(permission);
   const initials = user.name.split(/\s+/).slice(0, 2).map((part) => part[0]).join("").toUpperCase();
-  const activeLabel = pathname === "/home" ? "Ringkasan" : pathname === "/profile" ? "Profil saya" : pathname === "/my-requests" ? "Permintaan saya" : pathname === "/my-referrals" ? "Referral saya" : pathname === "/wegrow" ? "WeGrow" : serviceLinks.find((link) => pathname === `/services/${link.slug}`)?.label ?? "Workspace";
+  const activeLabel = pathname === "/home" ? "Ringkasan" : pathname === "/profile" ? "Profil saya" : pathname === "/my-requests" ? "Permintaan saya" : pathname === "/my-referrals" ? "Referral saya" : pathname === "/wegrow" ? "WeGrow" : pathname === "/admin/users" ? "Manajemen user" : serviceLinks.find((link) => pathname === `/services/${link.slug}`)?.label ?? "Workspace";
   const menu = <>
     <Link className="admin-brand-link" href="/home" aria-label="Beranda People Space" onClick={() => setMobile(false)}><WMBrand /></Link>
     <nav aria-label="Menu People Space">
@@ -53,6 +53,7 @@ export function Workspace({ children }: { children: React.ReactNode }) {
       </div>
       {can("employee.services.read") && <div className="admin-nav-group"><p className="admin-nav-label">Layanan karyawan</p>{serviceLinks.map((link) => <Link key={link.slug} href={`/services/${link.slug}`} aria-current={pathname === `/services/${link.slug}` ? "page" : undefined} onClick={() => setMobile(false)}><AdminIcon name={link.icon} /><span className="admin-nav-text">{link.label}</span>{pathname === `/services/${link.slug}` && <span className="admin-nav-dot" />}</Link>)}</div>}
       <div className="admin-nav-group"><p className="admin-nav-label">Akun & program</p>{can("programs.wegrow.read") && <Link href="/wegrow" aria-current={pathname === "/wegrow" ? "page" : undefined} onClick={() => setMobile(false)}><AdminIcon name="categories" /><span className="admin-nav-text">WeGrow</span>{pathname === "/wegrow" && <span className="admin-nav-dot" />}</Link>}{can("profile.read_self") && <Link href="/profile" aria-current={pathname === "/profile" ? "page" : undefined} onClick={() => setMobile(false)}><AdminIcon name="settings" /><span className="admin-nav-text">Profil saya</span>{pathname === "/profile" && <span className="admin-nav-dot" />}</Link>}</div>
+      {can("user.manage") && <div className="admin-nav-group"><p className="admin-nav-label">Administrasi</p><Link href="/admin/users" aria-current={pathname === "/admin/users" ? "page" : undefined} onClick={() => setMobile(false)}><AdminIcon name="users" /><span className="admin-nav-text">Manajemen user</span>{pathname === "/admin/users" && <span className="admin-nav-dot" />}</Link></div>}
     </nav>
     <div className="admin-sidebar-bottom"><button type="button" className="admin-collapse" onClick={() => setCollapsed((value) => !value)} aria-label={collapsed ? "Perluas sidebar" : "Ringkas sidebar"}><AdminIcon name="collapse" /><span className="admin-nav-text">Ringkas sidebar</span></button></div>
   </>;

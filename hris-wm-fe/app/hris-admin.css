@@ -40,8 +40,23 @@
 .hris-admin .cms-mobile-drawer nav a[aria-current="page"] { color: var(--color-link); background: var(--color-paper-2); font-weight: 750; }
 .hris-admin .cms-mobile-drawer .admin-nav-dot { margin-left: auto; width: 5px; height: 5px; border-radius: 50%; background: currentColor; }
 .hris-admin .cms-mobile-close { align-self: flex-end; }
+.hris-admin .admin-user-search { display:flex; gap:8px; align-items:center; }
+.hris-admin .admin-user-search input { min-height:40px; min-width:240px; padding:8px 11px; border:1px solid var(--line); border-radius:8px; background:var(--paper); }
+.hris-admin .admin-user-note { display:block; color:var(--muted); font-size:11px; }
+.hris-admin .admin-user-actions { display:flex; gap:10px; white-space:nowrap; }
+.hris-admin .admin-pagination { display:flex; justify-content:flex-end; align-items:center; gap:12px; padding-top:18px; color:var(--muted); font-size:12px; }
+.hris-admin .admin-modal-backdrop { position:fixed; inset:0; z-index:30; display:grid; place-items:center; padding:20px; background:#11243d66; }
+.hris-admin .admin-modal { width:min(520px,100%); padding:24px; border:1px solid var(--line); border-radius:14px; background:var(--paper); box-shadow:0 24px 70px #11243d33; }
+.hris-admin .admin-modal-head { display:flex; justify-content:space-between; gap:16px; align-items:start; margin-bottom:20px; }
+.hris-admin .admin-modal h2 { margin:0; font-size:22px; }
+.hris-admin .admin-user-form { display:grid; gap:16px; }
+.hris-admin .admin-user-form label { color:var(--ink); font-size:13px; font-weight:650; }
+.hris-admin .admin-user-form input,.hris-admin .admin-user-form select { width:100%; min-height:42px; margin-top:6px; padding:8px 10px; border:1px solid var(--muted); border-radius:8px; background:var(--paper); }
+.hris-admin .admin-modal-actions { display:flex; justify-content:flex-end; gap:8px; padding-top:8px; }
+.hris-admin .btn.primary { color:#fff; background:var(--primary); border-color:var(--primary); }
 .hris-admin .cms-mobile-drawer .admin-sidebar-bottom { display: none; }
 
 @media (max-width: 600px) {
   .hris-admin .admin-dashboard-intro > .btn { justify-self: start; }
 }
+@media (max-width: 680px) { .hris-admin .admin-user-search { width:100%; } .hris-admin .admin-user-search input { min-width:0; flex:1; } }

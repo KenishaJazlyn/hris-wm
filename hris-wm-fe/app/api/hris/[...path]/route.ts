@@ -3,7 +3,7 @@ import { NextRequest, NextResponse } from "next/server";
 
 type Envelope<T> = { status: number; message: string; data: T; error: { message: string } | null };
 type Tokens = { accessToken: string; refreshToken: string; accessExpiresIn: number; refreshExpiresIn: number; user: unknown };
-const allowed = /^(auth\/(login|refresh|logout|session)|me|home|my-requests)$/;
+const allowed = /^(auth\/(login|refresh|logout|session)|me|home|my-requests|admin\/(users(?:\/[^/]+(?:\/(activate|deactivate|roles))?)?|roles|audit-events))$/;
 const fail = (status: number, message: string) => NextResponse.json({ status, message, data: null, error: { message } }, { status, headers: { "Cache-Control": "no-store" } });
 
 async function callBackend(path: string, method: string, token?: string, body?: unknown) {
@@ -52,10 +52,11 @@ async function handle(req: NextRequest, context: { params: Promise<{ path: strin
       else if (path === "auth/login" && envelope.data) setTokens(response, envelope.data);
       return response;
     }
-    if (method !== "GET") return fail(405, "Method tidak didukung.");
+    if (!["GET", "POST", "PATCH", "PUT"].includes(method)) return fail(405, "Method tidak didukung.");
     let token = jar.get("hris_access")?.value;
     if (!token) return fail(401, "Silakan login.");
-    let upstream = await callBackend(path, method, token);
+    const payload = method === "GET" ? undefined : await req.json();
+    let upstream = await callBackend(path, method, token, payload);
     let rotated: Tokens | undefined;
     if (upstream.status === 401) {
       const refresh = await callBackend("auth/refresh", "POST", undefined, { refreshToken: jar.get("hris_refresh")?.value || "" });
@@ -65,7 +66,7 @@ async function handle(req: NextRequest, context: { params: Promise<{ path: strin
       const env = await refresh.json() as Envelope<Tokens>;
       rotated = env.data;
       token = rotated.accessToken;
-      upstream = await callBackend(path, method, token);
+      upstream = await callBackend(path, method, token, payload);
     }
     const body = await upstream.json() as Envelope<unknown>;
     const response = NextResponse.json(body, { status: upstream.status, headers: { "Cache-Control": "no-store" } });
@@ -76,4 +77,4 @@ async function handle(req: NextRequest, context: { params: Promise<{ path: strin
   }
 }
 
-export { handle as GET, handle as POST, handle as PATCH };
+export { handle as GET, handle as POST, handle as PATCH, handle as PUT };

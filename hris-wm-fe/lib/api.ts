@@ -1,5 +1,6 @@
 export type User = { id: string; name: string; email: string; department: string; branchId: string | null; status: string; roles: string[]; permissions: string[] };
 export type Envelope<T> = { status: number; message: string; data: T; error: { message: string } | null };
+export type AdminUser = User & { systemManaged: boolean };
 
 export async function api<T>(path: string, method = "GET", body?: unknown): Promise<T> {
   const response = await fetch(`/api/hris/${path}`, { method, headers: body === undefined ? undefined : { "Content-Type": "application/json" }, body: body === undefined ? undefined : JSON.stringify(body), cache: "no-store" });
