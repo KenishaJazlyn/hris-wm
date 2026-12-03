@@ -1684,12 +1684,14 @@ func wegrowUploadEvidence(c *gin.Context, a *auth.Service) {
 	}
 	key, err := a.Storage.Put(c, ksuid.New().String()+"-"+name, contentType, header.Size, file)
 	if err != nil {
-		writeError(c, err)
+		log.Printf("wegrow evidence upload failed: %v", err)
+		fail(c, 502, "Evidence gagal di-upload ke MinIO. Periksa endpoint, bucket, access key, dan secret key MinIO.")
 		return
 	}
 	url, err := a.Storage.URL(c, key)
 	if err != nil {
-		writeError(c, err)
+		log.Printf("wegrow evidence url failed: %v", err)
+		fail(c, 502, "Evidence berhasil disimpan, tetapi link preview gagal dibuat oleh MinIO. Periksa konfigurasi MinIO.")
 		return
 	}
 	ok(c, gin.H{"name": name, "size": header.Size, "type": contentType, "objectKey": key, "url": url})
