@@ -25,7 +25,10 @@ async function handle(req: NextRequest, context: { params: Promise<{ path: strin
     if (req.headers.get("origin") !== expectedOrigin) return fail(403, "Origin tidak diizinkan.");
   }
   const jar = await cookies();
-  const secure = process.env.NODE_ENV === "production";
+  // HTTPS deployments should set COOKIE_SECURE=true. Keep it false when
+  // production is temporarily served over plain HTTP, otherwise the browser
+  // stores the cookie but does not send it back to this proxy.
+  const secure = process.env.COOKIE_SECURE === "true";
   const cookieOptions = { httpOnly: true, secure, sameSite: "lax" as const, path: "/" };
   const setTokens = (response: NextResponse, tokens: Tokens) => {
     response.cookies.set("hris_access", tokens.accessToken, { ...cookieOptions, maxAge: tokens.accessExpiresIn });
