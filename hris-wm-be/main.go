@@ -13,6 +13,7 @@ import (
 	"github.com/gin-gonic/gin"
 	_ "github.com/lib/pq"
 	"hris-wm-be/internal/auth"
+	"hris-wm-be/internal/dbconfig"
 	"hris-wm-be/internal/localenv"
 	"hris-wm-be/internal/routes"
 )
@@ -21,10 +22,10 @@ func main() {
 	if err := localenv.Load(); err != nil {
 		log.Fatal(err)
 	}
-	dsn := os.Getenv("DATABASE_URL")
+	dsn, err := dbconfig.DSN()
 	secret := os.Getenv("JWT_SECRET")
-	if dsn == "" || len(secret) < 32 {
-		log.Fatal("DATABASE_URL and JWT_SECRET (at least 32 characters) are required")
+	if err != nil || len(secret) < 32 {
+		log.Fatal("database configuration and JWT_SECRET (at least 32 characters) are required")
 	}
 	db, err := sql.Open("postgres", dsn)
 	if err != nil {

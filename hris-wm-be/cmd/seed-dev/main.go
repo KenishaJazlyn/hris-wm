@@ -12,6 +12,7 @@ import (
 
 	_ "github.com/lib/pq"
 	"golang.org/x/crypto/bcrypt"
+	"hris-wm-be/internal/dbconfig"
 	"hris-wm-be/internal/localenv"
 )
 
@@ -28,7 +29,11 @@ func main() {
 	if len(password) < 12 || len(password) > 72 {
 		log.Fatal("DEV_SEED_PASSWORD must contain 12-72 bytes")
 	}
-	db, err := sql.Open("postgres", os.Getenv("DATABASE_URL"))
+	dsn, err := dbconfig.DSN()
+	if err != nil {
+		log.Fatal(err)
+	}
+	db, err := sql.Open("postgres", dsn)
 	if err != nil {
 		log.Fatal("database configuration invalid")
 	}

@@ -12,6 +12,7 @@ import (
 	"time"
 
 	_ "github.com/lib/pq"
+	"hris-wm-be/internal/dbconfig"
 	"hris-wm-be/internal/localenv"
 )
 
@@ -22,7 +23,11 @@ func main() {
 	if len(os.Args) != 2 || (os.Args[1] != "up" && os.Args[1] != "down" && os.Args[1] != "version") {
 		log.Fatal("usage: go run ./cmd/migrate {up|down|version}")
 	}
-	db, err := sql.Open("postgres", os.Getenv("DATABASE_URL"))
+	dsn, err := dbconfig.DSN()
+	if err != nil {
+		log.Fatal(err)
+	}
+	db, err := sql.Open("postgres", dsn)
 	if err != nil {
 		log.Fatal("database configuration invalid")
 	}

@@ -9,6 +9,7 @@ import (
 
 	_ "github.com/lib/pq"
 	"hris-wm-be/internal/auth"
+	"hris-wm-be/internal/dbconfig"
 	"hris-wm-be/internal/localenv"
 )
 
@@ -16,7 +17,11 @@ func main() {
 	if err := localenv.Load(); err != nil {
 		log.Fatal(err)
 	}
-	db, err := sql.Open("postgres", os.Getenv("DATABASE_URL"))
+	dsn, err := dbconfig.DSN()
+	if err != nil {
+		log.Fatal(err)
+	}
+	db, err := sql.Open("postgres", dsn)
 	if err != nil {
 		log.Fatal("database configuration invalid")
 	}
