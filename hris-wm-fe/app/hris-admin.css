@@ -229,9 +229,12 @@
 .hris-admin .modal-body { display:grid; gap:16px; padding:22px; }
 .hris-admin .modal-body .form-field { display:grid; gap:6px; }
 .hris-admin .modal-body label { font-size:12px; font-weight:750; }
-.hris-admin .required { color:#d0342c; font-weight:800; }
+.hris-admin .modal .eyebrow { display:none !important; }
+.hris-admin .modal-body .form-field label { display:block; }
+.hris-admin .required { display:inline; margin-left:3px; color:#d0342c; font-weight:800; }
 .hris-admin .modal-body input:disabled { background:#eef2f7; color:var(--muted); cursor:not-allowed; }
 .hris-admin .modal-body textarea { min-height:104px; resize:vertical; line-height:1.5; }
+.hris-admin .modal-body > .notice { margin:0; padding:12px 14px; border:1px solid #f4cf84; border-radius:10px; background:#fff7e5; color:#8a5a08; font-size:13px; font-weight:650; }
 .hris-admin .wegrow-toast { position:fixed; right:24px; bottom:24px; z-index:100; display:flex; align-items:center; gap:8px; width:min(330px,calc(100vw - 32px)); min-height:44px; padding:6px 10px 6px 6px; border:1px solid rgba(150,25,30,.55); border-radius:5px; background:rgba(190,38,44,.7); color:#fff; box-shadow:0 8px 20px rgba(120,20,25,.2); backdrop-filter:blur(8px); font-size:12px; font-weight:500; animation:wegrow-toast-rise .28s ease-out both; }
 .hris-admin .wegrow-toast-icon { display:grid; place-items:center; flex:0 0 29px; width:29px; height:29px; border-radius:3px; background:#df3036; color:#fff; font-size:21px; font-weight:400; line-height:1; }
 .hris-admin .wegrow-toast-message { flex:1; line-height:1.35; }
@@ -260,10 +263,10 @@
 .hris-admin .review-note { display:block; width:100%; margin-top:10px; }
 .hris-admin .wegrow-banner { display:flex; align-items:center; justify-content:space-between; gap:24px; min-height:180px; padding:28px 32px; overflow:hidden; background:linear-gradient(110deg,#edf5ff,#f8fbff); }
 .hris-admin .wegrow-banner { position:relative; border-color:#d5e1f3; border-radius:18px; background:linear-gradient(115deg,#f7fbff 0%,#eef5ff 58%,#e9f1ff 100%); }
-.hris-admin .wegrow-banner:after { content:""; position:absolute; width:460px; height:180px; right:-80px; bottom:-100px; border-radius:50%; background:#dce9ff; opacity:.72; }
+.hris-admin .wegrow-banner:after { content:""; position:absolute; width:460px; height:180px; right:-80px; bottom:-100px; border-radius:50%; background:#edf2f8; opacity:.62; }
 .hris-admin .wegrow-banner h2 { margin:0 0 8px; font-size:36px; letter-spacing:-.045em; color:#162d59; }
 .hris-admin .wegrow-banner p:not(.eyebrow) { max-width:620px; margin:0 0 18px; color:var(--muted); }
-.hris-admin .wegrow-banner-art { position:relative; z-index:1; display:grid; place-items:center; width:128px; height:128px; border-radius:36px; background:#dbeafeaa; font-size:62px; }
+.hris-admin .wegrow-banner-art { display:none; }
 .hris-admin .wegrow-banner .btn.primary { min-width:160px; border-radius:10px; }
 .hris-admin .wegrow-banner + .stats { gap:14px; }
 .hris-admin .wegrow-banner + .stats .stat { min-height:92px; padding:17px 20px; border-color:#d6e1f1; border-radius:14px; background:#fff; }
@@ -280,6 +283,33 @@
 .hris-admin .wegrow-banner ~ .panel .service strong { font-size:15px; color:#1f2d43; }
 .hris-admin .wegrow-banner ~ .panel .service small { min-height:30px; }
 .hris-admin .wegrow-banner ~ .panel .service .dept { color:#1558c5; font-weight:750; }
+.hris-admin .wegrow-banner ~ .panel .service { display:flex; align-items:center; gap:14px; }
+.hris-admin .wegrow-banner ~ .panel .eyebrow { display:none !important; }
+.hris-admin .wegrow-banner ~ .panel { margin-top:24px !important; }
+.hris-admin .wegrow-banner ~ .panel .service { flex-direction:row !important; justify-content:flex-start !important; text-align:left !important; }
+.hris-admin .wegrow-banner .eyebrow { display:none !important; }
+.hris-admin .wegrow-banner ~ .panel .service { height:116px; min-height:0 !important; align-self:start; }
+.hris-admin .wegrow-banner ~ .panel .service .service-icon { margin:0; }
+.hris-admin .wegrow-banner ~ .panel .service .activity-icon { flex:0 0 48px; display:grid; place-items:center; width:48px; height:48px; border-radius:14px; background:#edf3fb; color:#245fc2; font-size:24px; }
+.hris-admin .wegrow-banner ~ .panel .service .activity-copy { display:grid; gap:3px; flex:1 1 auto; min-width:0; max-width:none; }
+.hris-admin .wegrow-banner ~ .panel .service .activity-copy strong { white-space:nowrap; overflow:visible; text-overflow:clip; }
+.hris-admin .wegrow-banner ~ .panel .service .activity-copy small { min-height:0; margin-top:0; line-height:1.3; white-space:nowrap; overflow:visible; text-overflow:clip; }
+.hris-admin .wegrow-banner ~ .panel .service .seed-badge { width:max-content; padding:4px 9px; border-radius:999px; background:#e9f1ff; color:#1558c5; font-size:11px; font-weight:800; }
+.hris-admin .wegrow-banner ~ .panel .service .seed-badge { margin-top:0; }
+.hris-admin .wegrow-banner ~ .panel .service { position:relative; padding-right:48px; }
+.hris-admin .wegrow-banner ~ .panel .service .activity-copy { padding-right:4px; }
+.hris-admin .wegrow-banner ~ .panel .service .seed-badge { display:inline-flex; align-items:center; gap:4px; }
+.hris-admin .wegrow-banner ~ .panel .service .seed-leaf { width:16px; height:16px; fill:none; stroke:#65b33f; stroke-linecap:round; stroke-linejoin:round; stroke-width:1.7; }
+.hris-admin .wegrow-steps { display:block !important; }
+.hris-admin .wegrow-banner-seed { position:relative; z-index:1; display:grid; justify-items:center; gap:4px; min-width:116px; padding:14px 18px; border:1px solid #dbe6f5; border-radius:16px; background:#ffffffaa; color:#53647d; }
+.hris-admin .wegrow-banner-seed span { font-size:12px; font-weight:700; }
+.hris-admin .wegrow-banner-seed strong { color:#17376e; font-size:28px; line-height:1; }
+.hris-admin .wegrow-banner-seed .seed-leaf-large { width:32px; height:32px; fill:none; stroke:#65b33f; stroke-linecap:round; stroke-linejoin:round; stroke-width:1.7; }
+.hris-admin .wegrow-steps .step-grid { grid-template-columns:repeat(4,minmax(0,1fr)); }
+.hris-admin .wegrow-steps .step-card { align-content:start; }
+.hris-admin .wegrow-steps .step-card b { width:42px; height:42px; display:grid; place-items:center; border-radius:12px; background:#edf3ff; font-size:23px; }
+.hris-admin .wegrow-steps .step-card .step-svg { width:24px; height:24px; fill:none; stroke:#2463cc; stroke-linecap:round; stroke-linejoin:round; stroke-width:1.7; }
+.hris-admin .wegrow-steps .step-card strong { margin-top:6px; }
 .hris-admin .wegrow-banner ~ .panel .wg-board-row { min-height:42px; padding:8px 12px; border-radius:12px; }
 .hris-admin .wegrow-banner ~ .panel .wg-board-row strong { color:#1558c5; }
 .hris-admin .wegrow-banner ~ .panel .table-scroll table { min-width:680px; }

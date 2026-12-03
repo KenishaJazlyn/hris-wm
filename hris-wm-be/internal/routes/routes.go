@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"io"
 	"log"
+	"math"
 	"net/http"
 	"net/mail"
 	"strconv"
@@ -1586,8 +1587,8 @@ func wegrowCreateSubmission(c *gin.Context, a *auth.Service) {
 	if !bind(c, &p) {
 		return
 	}
-	if p.Quantity <= 0 || strings.TrimSpace(p.ActivityDetails) == "" || len(p.Evidence) == 0 || len(p.Evidence) > 5 || strings.TrimSpace(p.IdempotencyKey) == "" {
-		fail(c, 400, "Activity, quantity, detail aktivitas, evidence, dan idempotencyKey wajib valid.")
+	if p.Quantity <= 0 || p.Quantity != math.Trunc(p.Quantity) || strings.TrimSpace(p.ActivityDetails) == "" || len(p.Evidence) == 0 || len(p.Evidence) > 5 || strings.TrimSpace(p.IdempotencyKey) == "" {
+		fail(c, 400, "Activity, quantity bulat positif, detail aktivitas, evidence, dan idempotencyKey wajib valid.")
 		return
 	}
 	var activity, mode string
