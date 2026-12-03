@@ -16,6 +16,7 @@ import (
 	"hris-wm-be/internal/dbconfig"
 	"hris-wm-be/internal/localenv"
 	"hris-wm-be/internal/routes"
+	"hris-wm-be/internal/storage"
 )
 
 func main() {
@@ -39,6 +40,10 @@ func main() {
 	}
 	allowedOrigins := strings.FieldsFunc(os.Getenv("CORS_ALLOWED_ORIGINS"), func(r rune) bool { return r == ',' })
 	service := auth.New(db, secret)
+	service.Storage, err = storage.NewFromEnv()
+	if err != nil {
+		log.Fatal(err)
+	}
 	router := routes.New(service, allowedOrigins)
 	addr := os.Getenv("APP_ADDR")
 	if addr == "" {

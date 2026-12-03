@@ -1,6 +1,7 @@
 package routes
 
 import (
+	"context"
 	"database/sql"
 	"encoding/json"
 	"errors"
@@ -10,6 +11,7 @@ import (
 	"math"
 	"net/http"
 	"net/mail"
+	"path/filepath"
 	"strconv"
 	"strings"
 	"sync"
@@ -235,6 +237,7 @@ func New(a *auth.Service, origins []string) *gin.Engine {
 	secured.PATCH("/wegrow/activities/:id", func(c *gin.Context) { wegrowUpdateActivity(c, a, c.Param("id")) })
 	secured.GET("/wegrow/submissions", func(c *gin.Context) { wegrowSubmissions(c, a) })
 	secured.POST("/wegrow/submissions", func(c *gin.Context) { wegrowCreateSubmission(c, a) })
+	secured.POST("/wegrow/evidence", func(c *gin.Context) { wegrowUploadEvidence(c, a) })
 	secured.GET("/wegrow/submissions/:id", func(c *gin.Context) { wegrowSubmission(c, a, c.Param("id")) })
 	secured.POST("/wegrow/submissions/:id/approve", func(c *gin.Context) { wegrowDecision(c, a, c.Param("id"), "Approved") })
 	secured.POST("/wegrow/submissions/:id/reject", func(c *gin.Context) { wegrowDecision(c, a, c.Param("id"), "Rejected") })
@@ -1647,6 +1650,49 @@ func wegrowCreateSubmission(c *gin.Context, a *auth.Service) {
 		return
 	}
 	wegrowSubmission(c, a, id)
+}
+
+func wegrowUploadEvidence(c *gin.Context, a *auth.Service) {
+	u, _ := current(c)
+	if !a.Can(u, "programs.wegrow.read") {
+		fail(c, 403, "Akses tidak diizinkan.")
+		return
+	}
+	if a.Storage == nil {
+		fail(c, 503, "Object storage belum dikonfigurasi.")
+		return
+	}
+	const maxSize = 10 << 20
+	file, header, err := c.Request.FormFile("file")
+	if err != nil {
+		fail(c, 400, "File evidence wajib dipilih.")
+		return
+	}
+	defer file.Close()
+	if header.Size <= 0 || header.Size > maxSize {
+		fail(c, 413, "Ukuran setiap evidence maksimal 10 MB.")
+		return
+	}
+	name := filepath.Base(header.Filename)
+	if name == "." || name == "" {
+		fail(c, 400, "Nama file evidence tidak valid.")
+		return
+	}
+	contentType := header.Header.Get("Content-Type")
+	if contentType == "" {
+		contentType = "application/octet-stream"
+	}
+	key, err := a.Storage.Put(c, ksuid.New().String()+"-"+name, contentType, header.Size, file)
+	if err != nil {
+		writeError(c, err)
+		return
+	}
+	url, err := a.Storage.URL(c, key)
+	if err != nil {
+		writeError(c, err)
+		return
+	}
+	ok(c, gin.H{"name": name, "size": header.Size, "type": contentType, "objectKey": key, "url": url})
 }
 func wegrowSubmission(c *gin.Context, a *auth.Service, id string) {
 	u, _ := current(c)

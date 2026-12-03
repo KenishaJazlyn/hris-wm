@@ -3,15 +3,16 @@ import { NextRequest, NextResponse } from "next/server";
 
 type Envelope<T> = { status: number; message: string; data: T; error: { message: string } | null };
 type Tokens = { accessToken: string; refreshToken: string; accessExpiresIn: number; refreshExpiresIn: number; user: unknown };
-const allowed = /^(auth\/(login|refresh|logout|session)|me|home|my-requests|notifications(?:\/stream)?|branches|divisions|directory\/users|admin\/(users(?:\/[^/]+(?:\/(activate|deactivate|roles))?)?|roles(?:\/[^/]+(?:\/permissions)?)?|permissions|audit-events|divisions(?:\/[^/]+)?|branches(?:\/[^/]+)?)|manpower\/(drafts|requests(?:\/[^/]+(?:\/(submit|approval-actions|recruitment-actions))?)?)|wegrow\/(activities(?:\/[^/]+)?|submissions(?:\/[^/]+(?:\/(approve|reject|request-revision))?)?|leaderboard))$/;
+const allowed = /^(auth\/(login|refresh|logout|session)|me|home|my-requests|notifications(?:\/stream)?|branches|divisions|directory\/users|admin\/(users(?:\/[^/]+(?:\/(activate|deactivate|roles))?)?|roles(?:\/[^/]+(?:\/permissions)?)?|permissions|audit-events|divisions(?:\/[^/]+)?|branches(?:\/[^/]+)?)|manpower\/(drafts|requests(?:\/[^/]+(?:\/(submit|approval-actions|recruitment-actions))?)?)|wegrow\/(activities(?:\/[^/]+)?|evidence|submissions(?:\/[^/]+(?:\/(approve|reject|request-revision))?)?|leaderboard))$/;
 const fail = (status: number, message: string) => NextResponse.json({ status, message, data: null, error: { message } }, { status, headers: { "Cache-Control": "no-store" } });
 
-async function callBackend(path: string, method: string, token?: string, body?: unknown, search = "") {
+async function callBackend(path: string, method: string, token?: string, body?: unknown, search = "", extraHeaders?: HeadersInit) {
   const base = process.env.API_INTERNAL_URL;
   if (!base) throw new Error("API belum dikonfigurasi.");
   const target = new URL(`${base.replace(/\/$/, "")}/${path}`);
   target.search = search;
-  return fetch(target, { method, headers: { ...(token ? { Authorization: `Bearer ${token}` } : {}), ...(body === undefined ? {} : { "Content-Type": "application/json" }) }, body: body === undefined ? undefined : JSON.stringify(body), cache: "no-store", ...(path !== "notifications/stream" ? { signal: AbortSignal.timeout(10000) } : {}) });
+  const isBinary = body instanceof ArrayBuffer;
+  return fetch(target, { method, headers: extraHeaders || { ...(token ? { Authorization: `Bearer ${token}` } : {}), ...(body === undefined ? {} : { "Content-Type": "application/json" }) }, body: body === undefined ? undefined : isBinary ? body : JSON.stringify(body), cache: "no-store", ...(path !== "notifications/stream" ? { signal: AbortSignal.timeout(10000) } : {}) });
 }
 
 async function handle(req: NextRequest, context: { params: Promise<{ path: string[] }> }) {
@@ -58,8 +59,10 @@ async function handle(req: NextRequest, context: { params: Promise<{ path: strin
     if (!["GET", "POST", "PATCH", "PUT"].includes(method)) return fail(405, "Method tidak didukung.");
     let token = jar.get("hris_access")?.value;
     if (!token) return fail(401, "Silakan login.");
-    const payload = method === "GET" ? undefined : await req.json();
-    let upstream = await callBackend(path, method, token, payload, search);
+    const isMultipart = req.headers.get("content-type")?.includes("multipart/form-data");
+    const payload = method === "GET" ? undefined : isMultipart ? await req.arrayBuffer() : await req.json();
+    const requestHeaders = isMultipart ? { ...(token ? { Authorization: `Bearer ${token}` } : {}), "Content-Type": req.headers.get("content-type") || "application/octet-stream" } : undefined;
+    let upstream = await callBackend(path, method, token, payload, search, requestHeaders);
     let rotated: Tokens | undefined;
     if (upstream.status === 401) {
       const refresh = await callBackend("auth/refresh", "POST", undefined, { refreshToken: jar.get("hris_refresh")?.value || "" });
@@ -69,7 +72,7 @@ async function handle(req: NextRequest, context: { params: Promise<{ path: strin
       const env = await refresh.json() as Envelope<Tokens>;
       rotated = env.data;
       token = rotated.accessToken;
-      upstream = await callBackend(path, method, token, payload, search);
+      upstream = await callBackend(path, method, token, payload, search, requestHeaders);
     }
     if (path === "notifications/stream") return new Response(upstream.body, { status: upstream.status, headers: { "Content-Type": "text/event-stream", "Cache-Control": "no-cache", Connection: "keep-alive" } });
     const body = await upstream.json() as Envelope<unknown>;

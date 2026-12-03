@@ -14,6 +14,7 @@ import (
 	"github.com/golang-jwt/jwt/v5"
 	"github.com/segmentio/ksuid"
 	"golang.org/x/crypto/bcrypt"
+	"hris-wm-be/internal/storage"
 )
 
 const AccessTTL = 15 * time.Minute
@@ -21,9 +22,10 @@ const RefreshTTL = 7 * 24 * time.Hour
 const issuer = "hris-wm"
 
 type Service struct {
-	DB     *sql.DB
-	Secret []byte
-	Now    func() time.Time
+	DB      *sql.DB
+	Secret  []byte
+	Now     func() time.Time
+	Storage *storage.Store
 }
 type Claims struct {
 	Kind    string `json:"kind"`
