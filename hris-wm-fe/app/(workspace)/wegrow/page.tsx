@@ -2,7 +2,7 @@
 import { useEffect, useState } from "react";
 import { api } from "@/lib/api";
 type Activity={id:string;name:string;category:string;unit:string;description:string;mode:string;seedsRate:number};
-type Evidence={name:string;size:number;type?:string};
+type Evidence={name:string;size:number;type?:string;url?:string;objectKey?:string};
 type Submission={id:string;activity:string;unit?:string;quantity:number;potentialSeeds:number;status:string;submittedAt:string;activityDetails?:string;note?:string;evidence?:Evidence[]};
 type Board={rank:number;name:string;approvedSeeds:number;userId:string};
 const periods=["all","monthly","quarterly","half-yearly","annually"];
@@ -17,7 +17,7 @@ export default function WeGrowPage(){
  const openSubmit=()=>{const first=activities.find(a=>a.mode!=="Automatic");if(first)setSelected(first);else setMessage("Belum ada aktivitas manual yang tersedia.")};
  const validate=()=>{const total=files.reduce((n,f)=>n+f.size,0);if(!Number(quantity)||Number(quantity)<=0||!Number.isInteger(Number(quantity)))return"Quantity harus berupa angka bulat lebih besar dari 0.";if(!details.trim())return"Activity details wajib diisi.";if(!files.length)return"Evidence wajib dilampirkan.";if(files.length>5||files.some(f=>f.size>10*1024*1024)||total>25*1024*1024)return"Maksimal 5 file, 10 MB per file, total 25 MB.";return""};
  const openConfirmation=()=>{const error=validate();if(error)return setMessage(error);setConfirmOpen(true)};
- const confirmSubmit=async()=>{if(!selected)return;try{await api("wegrow/submissions","POST",{activityId:selected.id,quantity:Number(quantity),activityDetails:details.trim(),idempotencyKey:crypto.randomUUID(),evidence:files.map(f=>({name:f.name,size:f.size,type:f.type}))});setMessage("Aktivitas berhasil dikirim untuk verifikasi HR.");setConfirmOpen(false);setSelected(null);setDetails("");setFiles([]);setQuantity("1");await load()}catch(e){setConfirmOpen(false);setMessage(e instanceof Error?e.message:"Submission gagal dikirim.")}};
+ const confirmSubmit=async()=>{if(!selected)return;try{const uploaded=await Promise.all(files.map(async file=>{const form=new FormData();form.append("file",file);return api<{name:string;size:number;type:string;objectKey:string;url:string}>("wegrow/evidence","POST",form)}));await api("wegrow/submissions","POST",{activityId:selected.id,quantity:Number(quantity),activityDetails:details.trim(),idempotencyKey:crypto.randomUUID(),evidence:uploaded});setMessage("Aktivitas berhasil dikirim untuk verifikasi HR.");setConfirmOpen(false);setSelected(null);setDetails("");setFiles([]);setQuantity("1");await load()}catch(e){setConfirmOpen(false);setMessage(e instanceof Error?e.message:"Submission gagal dikirim.")}};
  const approved=submissions.filter(s=>s.status==="Approved").reduce((n,s)=>n+s.potentialSeeds,0),pending=submissions.filter(s=>s.status==="Pending"||s.status==="Need Revision").reduce((n,s)=>n+s.potentialSeeds,0);
  return <>
  {message&&<div className={"wegrow-toast "+(message.includes("berhasil")?"wegrow-toast-success":"")} role="status"><span className="wegrow-toast-icon">{message.includes("berhasil")?"✓":"⊘"}</span><span className="wegrow-toast-message">{message}</span><button type="button" onClick={()=>setMessage("")}>×</button></div>}
