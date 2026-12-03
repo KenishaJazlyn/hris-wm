@@ -15,7 +15,7 @@ import (
 	"hris-wm-be/internal/localenv"
 )
 
-type account struct{ email, name, role string }
+type account struct{ email, name, role, status, id string }
 
 func main() {
 	if err := localenv.Load(); err != nil {
@@ -46,13 +46,60 @@ func main() {
 	if err != nil {
 		log.Fatal("password hashing failed")
 	}
-	accounts := []account{{"employee@example.test", "Demo Employee", "employee"}, {"hr@example.test", "Demo HR Reviewer", "hr_staff"}, {"ga@example.test", "Demo GA Reviewer", "ga_staff"}, {"manager@example.test", "Demo Line Manager", "line_manager"}}
+	accounts := []account{
+		{"employee@example.test", "QA Active Employee", "employee", "Active", "employee-active-dev"},
+		{"inactive.employee@example.test", "QA Inactive Employee", "employee", "Inactive", "employee-inactive-dev"},
+		{"hr@example.test", "QA HR Reviewer", "hr_staff", "Active", "hr-staff-dev"},
+		{"ga@example.test", "QA GA Reviewer", "ga_staff", "Active", "ga-staff-dev"},
+		{"manager@example.test", "QA Line Manager", "line_manager", "Active", "line-manager-dev"},
+	}
 	for _, a := range accounts {
 		if err = insert(ctx, db, a, string(hash)); err != nil {
 			log.Fatal(err)
 		}
 	}
+	if err = seedWeGrow(ctx, db); err != nil {
+		log.Fatal(err)
+	}
 	log.Printf("Development users ensured in %s. Remove DEV_SEED_PASSWORD from the environment.", name)
+}
+
+func seedWeGrow(ctx context.Context, db *sql.DB) error {
+	if _, err := db.ExecContext(ctx, `INSERT INTO wegrow_activities(id,name,category,unit,description,evidence_requirements,mode,created_by) VALUES('wg-weight-management','Weight Management','Be More','activity','Weight Management activity.','Upload evidence of the activity.','Manual','hr-staff-dev') ON CONFLICT (id) DO NOTHING`); err != nil {
+		return err
+	}
+	if _, err := db.ExecContext(ctx, `INSERT INTO wegrow_rule_versions(id,activity_id,version,seeds_rate,created_by) VALUES('wg-weight-management-v1','wg-weight-management',1,10,'hr-staff-dev') ON CONFLICT (id) DO NOTHING`); err != nil {
+		return err
+	}
+	rows, err := db.QueryContext(ctx, `SELECT id FROM users WHERE id IN ('employee-active-dev','hr-staff-dev','ga-staff-dev','line-manager-dev','employee-inactive-dev') ORDER BY id`)
+	if err != nil {
+		return err
+	}
+	defer rows.Close()
+	ids := []string{}
+	for rows.Next() {
+		var id string
+		if err := rows.Scan(&id); err != nil {
+			return err
+		}
+		ids = append(ids, id)
+	}
+	if len(ids) < 5 {
+		return nil
+	}
+	seeds := []float64{120, 95, 70, 45, 25}
+	for i, id := range ids {
+		sid := fmt.Sprintf("wegrow-sample-%d", i+1)
+		_, err = db.ExecContext(ctx, `INSERT INTO wegrow_submissions(id,activity_id,rule_version_id,owner_id,quantity,rate_snapshot,potential_seeds,period_key,status,evidence,idempotency_key) SELECT $1,'wg-weight-management','wg-weight-management-v1',$2,$3,10,$4,to_char(now(),'YYYY-MM'),'Approved','[{"name":"sample-evidence.pdf","size":1024,"type":"application/pdf"}]',$1 ON CONFLICT(id) DO NOTHING`, sid, id, seeds[i]/10, seeds[i])
+		if err != nil {
+			return err
+		}
+		_, err = db.ExecContext(ctx, `INSERT INTO wegrow_seed_credits(submission_id,owner_id,seeds,credited_by) VALUES($1,$2,$3,'hr-staff-dev') ON CONFLICT DO NOTHING`, sid, id, seeds[i])
+		if err != nil {
+			return err
+		}
+	}
+	return nil
 }
 func insert(ctx context.Context, db *sql.DB, a account, passwordHash string) error {
 	var exists bool
@@ -67,8 +114,8 @@ func insert(ctx context.Context, db *sql.DB, a account, passwordHash string) err
 		return err
 	}
 	defer tx.Rollback()
-	id := strings.ReplaceAll(a.role, "_", "-") + "-dev"
-	if _, err = tx.ExecContext(ctx, `INSERT INTO users(id,name,email,status,created_at,updated_at) VALUES($1,$2,$3,'Active',now(),now())`, id, a.name, a.email); err != nil {
+	id := a.id
+	if _, err = tx.ExecContext(ctx, `INSERT INTO users(id,name,email,status,created_at,updated_at) VALUES($1,$2,$3,$4,now(),now())`, id, a.name, a.email, a.status); err != nil {
 		return err
 	}
 	if _, err = tx.ExecContext(ctx, `INSERT INTO user_auth(user_id,password_hash) VALUES($1,$2)`, id, passwordHash); err != nil {

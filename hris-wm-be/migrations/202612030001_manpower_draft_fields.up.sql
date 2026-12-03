@@ -1,0 +1,10 @@
+ALTER TABLE manpower_requests DROP CONSTRAINT IF EXISTS manpower_requests_headcount_check;
+ALTER TABLE manpower_requests ADD CONSTRAINT manpower_requests_headcount_check CHECK (headcount >= 0);
+ALTER TABLE manpower_requests DROP CONSTRAINT IF EXISTS manpower_requests_job_type_check;
+ALTER TABLE manpower_requests ADD CONSTRAINT manpower_requests_job_type_check CHECK (job_type IN ('','Full-time','Part-time','Freelance','Intern'));
+ALTER TABLE manpower_requests DROP CONSTRAINT IF EXISTS manpower_requests_urgency_check;
+ALTER TABLE manpower_requests ADD CONSTRAINT manpower_requests_urgency_check CHECK (urgency IN ('','P0','P1','P2'));
+ALTER TABLE manpower_requests DROP CONSTRAINT IF EXISTS manpower_requests_reason_check;
+ALTER TABLE manpower_requests ADD CONSTRAINT manpower_requests_reason_check CHECK (reason IN ('','Additional','Replacement'));
+ALTER TABLE manpower_requests DROP CONSTRAINT IF EXISTS manpower_requests_required_qualification_check;
+ALTER TABLE manpower_requests ADD CONSTRAINT manpower_requests_required_qualification_check CHECK (approval_status='Draft' OR length(btrim(required_qualification))>0);
