@@ -65,7 +65,7 @@ func notificationStream(c *gin.Context, a *auth.Service) {
 	c.Stream(func(w io.Writer) bool {
 		select {
 		case event := <-client:
-			fmt.Fprintf(w, "event: %s\\ndata: {}\\n\\n", event)
+			fmt.Fprintf(w, "event: %s\ndata: {}\n\n", event)
 			return true
 		case <-c.Request.Context().Done():
 			return false
@@ -225,6 +225,35 @@ func New(a *auth.Service, origins []string) *gin.Engine {
 	secured.GET("/manpower/requests", func(c *gin.Context) { listManpower(c, a) })
 	secured.GET("/manpower/drafts", func(c *gin.Context) { listManpowerDrafts(c, a) })
 	secured.GET("/notifications", func(c *gin.Context) { listNotifications(c, a) })
+	secured.POST("/notifications/:id/read", func(c *gin.Context) {
+		u, _ := current(c)
+		res, err := a.DB.ExecContext(c, `UPDATE notifications SET read_at=COALESCE(read_at,now()) WHERE id=$1 AND user_id=$2`, c.Param("id"), u.ID)
+		if err != nil {
+			writeError(c, err)
+			return
+		}
+		n, _ := res.RowsAffected()
+		if n == 0 {
+			fail(c, 404, "Notifikasi tidak ditemukan.")
+			return
+		}
+		ok(c, nil)
+	})
+	secured.POST("/notifications/read-all", func(c *gin.Context) {
+		u, _ := current(c)
+		if _, err := a.DB.ExecContext(c, `UPDATE notifications SET read_at=COALESCE(read_at,now()) WHERE user_id=$1`, u.ID); err != nil {
+			writeError(c, err)
+			return
+		}
+		ok(c, nil)
+	})
+	secured.GET("/ga/damage-types", func(c *gin.Context) { listGADamageTypes(c, a, false) })
+	gaAdmin := secured.Group("/admin/ga/damage-types")
+	gaAdmin.Use(requirePermission(a, "user.manage"))
+	gaAdmin.GET("", func(c *gin.Context) { listGADamageTypes(c, a, true) })
+	gaAdmin.POST("", func(c *gin.Context) { createGADamageType(c, a) })
+	gaAdmin.PATCH("/:id", func(c *gin.Context) { updateGADamageType(c, a, c.Param("id")) })
+	secured.GET("/ga/requests/:id/attachments/:attachmentId", func(c *gin.Context) { getGAAttachment(c, a, c.Param("id"), c.Param("attachmentId")) })
 	secured.GET("/notifications/stream", func(c *gin.Context) { notificationStream(c, a) })
 	secured.POST("/manpower/requests", func(c *gin.Context) { createManpower(c, a) })
 	secured.GET("/manpower/requests/:id", func(c *gin.Context) { getManpower(c, a, c.Param("id")) })
@@ -232,6 +261,7 @@ func New(a *auth.Service, origins []string) *gin.Engine {
 	secured.POST("/manpower/requests/:id/submit", func(c *gin.Context) { submitManpower(c, a, c.Param("id")) })
 	secured.POST("/manpower/requests/:id/approval-actions", func(c *gin.Context) { manpowerApproval(c, a, c.Param("id")) })
 	secured.POST("/manpower/requests/:id/recruitment-actions", func(c *gin.Context) { manpowerRecruitment(c, a, c.Param("id")) })
+	registerGARoutes(secured, a)
 	secured.GET("/wegrow/activities", func(c *gin.Context) { wegrowActivities(c, a) })
 	secured.POST("/wegrow/activities", func(c *gin.Context) { wegrowCreateActivity(c, a) })
 	secured.PATCH("/wegrow/activities/:id", func(c *gin.Context) { wegrowUpdateActivity(c, a, c.Param("id")) })
@@ -493,7 +523,7 @@ func listNotifications(c *gin.Context, a *auth.Service) {
 		if readAt.Valid {
 			readValue = readAt.Time
 		}
-		items = append(items, gin.H{"id": id, "type": typ, "title": title, "body": body, "targetPath": path, "readAt": readValue, "createdAt": at})
+		items = append(items, gin.H{"id": id, "type": typ, "notificationType": typ, "title": title, "body": body, "targetPath": path, "readAt": readValue, "createdAt": at})
 	}
 	ok(c, gin.H{"items": items})
 }
@@ -1546,7 +1576,7 @@ func wegrowUpdateCutoff(c *gin.Context, a *auth.Service) {
 func wegrowPeriod(t time.Time) string { return t.In(time.FixedZone("WIB", 7*60*60)).Format("2006-01") }
 func wegrowSubmissions(c *gin.Context, a *auth.Service) {
 	u, _ := current(c)
-	review := a.Can(u, "wegrow.read_verification_queue")
+	review := a.Can(u, "wegrow.read_verification_queue") && c.Query("scope") != "own"
 	where := "owner_id=$1"
 	args := []any{u.ID}
 	if review {

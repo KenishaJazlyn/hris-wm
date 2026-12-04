@@ -30,12 +30,66 @@
 .hris-admin .home-section-heading h2 { margin:0; }
 .hris-admin .home-section-heading .eyebrow { margin-bottom:3px; }
 .hris-admin .home-section-hint { color:var(--muted); font-size:12px; }
-.hris-admin .home-wegrow-summary { margin-top:16px; }
-.hris-admin .approved-seeds-card { display:grid; gap:4px; padding:18px; border:1px solid var(--line); border-radius:10px; background:var(--surface); }
-.hris-admin .approved-seeds-card small { color:var(--muted); font-size:12px; }
-.hris-admin .approved-seeds-card strong { font-size:32px; line-height:1.1; color:var(--primary); }
-.hris-admin .approved-seeds-card span { color:var(--muted); font-size:12px; }
-.hris-admin .wegrow-summary-grid { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:12px; }
+.hris-admin .home-dashboard-layout { display:grid; grid-template-columns:minmax(0,1fr); gap:16px; }
+.hris-admin .home-services-panel { padding:18px; }
+.hris-admin .home-services-panel .home-section-heading { margin-bottom:14px; }
+.hris-admin .home-services-panel .home-section-heading p { margin:4px 0 0; font-size:12px; }
+.hris-admin .home-view-all { display:inline-flex; align-items:center; gap:7px; color:var(--ink); font-size:12px; font-weight:650; text-decoration:none; white-space:nowrap; }
+.hris-admin .home-view-all .admin-icon { width:13px; height:13px; }
+.hris-admin .home-service-grid { display:grid; grid-template-columns:repeat(5,minmax(0,1fr)); gap:10px; }
+.hris-admin .home-service-grid > a { position:relative; min-height:100px; align-content:start; display:grid; grid-template-columns:1fr; gap:8px; padding:12px; border:1px solid var(--line); border-radius:11px; background:linear-gradient(145deg,#fff,#f8f9fb); text-decoration:none; }
+.hris-admin .home-service-grid > a > .admin-icon:first-child { width:20px; height:20px; color:var(--ink); }
+.hris-admin .home-service-grid > a > div { min-width:0; }
+.hris-admin .home-service-grid h3 { font-size:12px; line-height:1.3; }
+.hris-admin .home-service-grid p { margin:3px 0 0; font-size:10px; line-height:1.35; }
+.hris-admin .home-service-grid > a > .admin-icon:last-child { position:absolute; right:8px; bottom:8px; width:17px; height:17px; padding:3px; border:1px solid var(--line); border-radius:6px; }
+.hris-admin .home-dashboard-bottom { display:grid; grid-template-columns:minmax(260px,.85fr) minmax(0,1.15fr); gap:14px; }
+.hris-admin .home-wegrow-summary,.hris-admin .home-leaderboard-panel { min-width:0; padding:18px; }
+.hris-admin .home-wegrow-summary .home-section-heading,.hris-admin .home-leaderboard-panel .home-section-heading { margin-bottom:14px; }
+.hris-admin .home-wegrow-summary .home-section-heading h2,.hris-admin .home-leaderboard-panel .home-section-heading h2 { font-size:16px; }
+.hris-admin .home-leaderboard-panel .home-section-heading p { margin:4px 0 0; font-size:12px; }
+.hris-admin .approved-seeds-card { min-height:56px; display:flex; align-items:center; gap:12px; padding:10px 12px; border:1px solid var(--line); border-radius:10px; background:var(--surface); }
+.hris-admin .approved-seeds-card > div { display:grid; gap:1px; }
+.hris-admin .approved-seeds-card small { color:var(--ink); font-size:10px; }
+.hris-admin .approved-seeds-card strong { font-size:20px; line-height:1.1; color:var(--ink); }
+.hris-admin .approved-seeds-card span { color:var(--muted); font-size:10px; }
+.hris-admin .home-summary-icon { flex:0 0 22px; display:grid; place-items:center; width:22px; height:22px; border:1px solid var(--muted); border-radius:50%; color:var(--ink) !important; font-size:13px !important; }
+.hris-admin .home-summary-icon .admin-icon { width:13px; height:13px; }
+.hris-admin .wegrow-summary-grid { display:grid; grid-template-columns:minmax(0,1fr); gap:7px; }
+.hris-admin .home-leaderboard-table { display:grid; }
+.hris-admin .home-leaderboard-row { min-height:34px; display:grid; grid-template-columns:34px minmax(0,1fr) 100px; align-items:center; gap:8px; padding:4px 8px; border-bottom:1px solid #edf0f3; color:var(--ink); text-decoration:none; font-size:11px; }
+.hris-admin .home-leaderboard-row:last-child { border-bottom:0; }
+.hris-admin .home-leaderboard-header { min-height:28px; border-radius:7px; background:#f5f6f8; font-size:9px; }
+.hris-admin .home-leaderboard-row > :last-child { text-align:right; }
+.hris-admin .home-leaderboard-person { display:flex; align-items:center; gap:8px; min-width:0; }
+.hris-admin .home-leaderboard-person i { display:grid; flex:0 0 22px; place-items:center; width:22px; height:22px; border-radius:50%; background:#eceef1; color:#454c56; font-size:8px; font-style:normal; font-weight:700; }
+.hris-admin .home-rank-medal { display:grid; place-items:center; width:20px; height:20px; border-radius:50%; background:#f7df73; }
+.hris-admin .medal-2 { background:#e1e4e8; }
+.hris-admin .medal-3 { background:#e8b26c; }
+.hris-admin .home-rank-number { padding-left:7px; }
+.hris-admin .ga-photo-field { display:grid; gap:9px; }
+.hris-admin .ga-photo-field > label { display:grid; gap:4px; }
+.hris-admin .ga-photo-field > label small { color:var(--muted); font-weight:400; }
+.hris-admin .ga-photo-previews,.hris-admin .ga-detail-photos { display:flex; flex-wrap:wrap; gap:10px; }
+.hris-admin .ga-photo-previews figure,.hris-admin .ga-detail-photos a { width:120px; margin:0; overflow:hidden; border:1px solid var(--line); border-radius:9px; background:#fff; }
+.hris-admin .ga-photo-previews img,.hris-admin .ga-detail-photos img { display:block; width:100%; height:88px; object-fit:cover; }
+.hris-admin .ga-photo-previews figcaption,.hris-admin .ga-detail-photos a span { display:flex; align-items:center; justify-content:space-between; gap:5px; padding:6px; overflow:hidden; color:var(--ink); font-size:10px; text-overflow:ellipsis; text-decoration:none; }
+.hris-admin .ga-photo-previews figcaption button { border:0; background:transparent; font-size:16px; cursor:pointer; }
+.hris-admin .ga-detail-panel { display:grid; gap:18px; }
+.hris-admin .ga-detail-section { padding-bottom:16px; border-bottom:1px solid var(--line); }
+.hris-admin .ga-detail-section:last-child { padding:0; border:0; }
+.hris-admin .ga-detail-section h2 { margin:0 0 12px; font-size:16px; }
+.hris-admin .ga-detail-grid { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:14px; }
+.hris-admin .ga-detail-grid > div { display:grid; gap:4px; min-width:0; }
+.hris-admin .ga-detail-grid small,.hris-admin .ga-detail-grid p { margin:0; color:var(--muted); font-size:12px; }
+.hris-admin .ga-detail-grid strong { overflow-wrap:anywhere; font-size:13px; }
+.hris-admin .ga-detail-grid .full { grid-column:1/-1; }
+.hris-admin .ga-review-buttons { display:flex; flex-wrap:wrap; gap:8px; margin-top:12px; }
+.hris-admin .ga-review-note-field { display:grid; gap:7px; margin-top:12px; }
+.hris-admin .ga-review-note-field textarea { min-height:90px; padding:10px; border:1px solid var(--line); border-radius:9px; font:inherit; }
+.hris-admin .ga-history-note { grid-column:1 / -1; width:100%; box-sizing:border-box; margin:6px 0 0; padding:8px 10px; border-left:3px solid var(--primary); border-radius:4px; background:#f5f7fb; font-size:12px; line-height:1.5; white-space:pre-wrap; overflow-wrap:anywhere; }
+.hris-admin .ga-review-note { padding:12px; border-radius:9px; background:#fff8e8; }
+.hris-admin .ga-review-note p { margin:6px 0 0; white-space:pre-wrap; }
 .hris-admin .wegrow-leaderboard-placeholder { display:flex; align-items:flex-start; gap:12px; margin-top:12px; padding:16px 18px; border:1px solid var(--line); border-radius:10px; color:var(--muted); background:var(--surface); }
 .hris-admin .wegrow-leaderboard-placeholder .admin-icon { flex:0 0 auto; width:22px; color:var(--primary); }
 .hris-admin .wegrow-leaderboard-placeholder strong { display:block; color:var(--ink); }
@@ -144,6 +198,31 @@
 .hris-admin .manpower-stats > div { padding:18px 20px; border:1px solid var(--line); border-radius:12px; background:var(--surface); }
 .hris-admin .manpower-stats small { display:block; color:var(--muted); font-size:12px; }
 .hris-admin .manpower-stats strong { display:block; margin-top:5px; font-size:24px; }
+.hris-admin .ga-list-panel { padding-top:0; }
+.hris-admin .shared-page-banner { margin-bottom:20px; }
+.hris-admin .ga-type-picker { width:min(560px,calc(100vw - 32px)); }
+.hris-admin .ga-type-options { display:grid; gap:12px; }
+.hris-admin .ga-type-option { display:flex; align-items:center; gap:14px; width:100%; padding:16px; border:1px solid var(--line); border-radius:12px; color:var(--ink); background:#fff; text-align:left; cursor:pointer; }
+.hris-admin .ga-type-option:hover { border-color:var(--primary); background:#f7f9fd; }
+.hris-admin .ga-type-option > span:nth-child(2) { display:grid; gap:4px; flex:1; }
+.hris-admin .ga-type-option strong { font-size:14px; }
+.hris-admin .ga-type-option small { color:var(--muted); font-size:12px; }
+.hris-admin .ga-type-option > b { color:var(--primary); font-size:20px; }
+.hris-admin .ga-type-icon { display:grid; place-items:center; flex:0 0 46px; width:46px; height:46px; border:1px solid #dce6f6; border-radius:12px; color:#2456a5; background:linear-gradient(145deg,#f5f8ff,#eaf1fc); }
+.hris-admin .ga-type-icon svg { width:23px; height:23px; fill:none; stroke:currentColor; stroke-width:1.65; stroke-linecap:round; stroke-linejoin:round; }
+.hris-admin .ga-tabs { display:flex; gap:24px; border-bottom:1px solid var(--line); margin-bottom:16px; }
+.hris-admin .ga-tabs button { padding:17px 4px 13px; border:0; border-bottom:3px solid transparent; color:var(--muted); background:transparent; cursor:pointer; font-weight:700; }
+.hris-admin .ga-tabs button.active { border-bottom-color:var(--primary); color:var(--primary); }
+.hris-admin .ga-tabs span { margin-left:5px; color:inherit; opacity:.65; }
+.hris-admin .ga-toolbar { align-items:center; flex-wrap:nowrap; }
+.hris-admin .ga-toolbar > div:first-child { flex:1 1 auto; min-width:0; }
+.hris-admin .ga-toolbar h2,.hris-admin .ga-toolbar p { white-space:nowrap; }
+.hris-admin .ga-toolbar .ga-search { flex:0 0 220px; width:220px; }
+.hris-admin .ga-modal { width:min(720px,calc(100vw - 32px)); max-height:90vh; overflow:auto; }
+.hris-admin .ga-form-grid { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:16px; }
+.hris-admin .ga-form-grid label { display:flex; flex-direction:column; gap:6px; color:var(--ink); font-size:13px; font-weight:650; }
+.hris-admin .ga-form-grid .full { grid-column:1/-1; }
+.hris-admin .ga-form-grid input,.hris-admin .ga-form-grid select,.hris-admin .ga-form-grid textarea { width:100%; min-height:42px; padding:9px 11px; border:1px solid var(--line); border-radius:8px; background:#fff; color:var(--ink); font:inherit; }
 .hris-admin .manpower-detail { padding:14px 0; color:var(--muted); }
 .hris-admin .recruitment-stepper { position:relative; display:grid; grid-template-columns:repeat(5,minmax(0,1fr)); gap:8px; margin:28px 8px 24px; }
 .hris-admin .recruitment-stepper-track { position:absolute; top:17px; left:9%; right:9%; height:4px; border-radius:4px; background:var(--line); }
@@ -189,6 +268,7 @@
 }
 @media (max-width: 680px) { .hris-admin .admin-user-search { width:100%; } .hris-admin .admin-user-search input { min-width:0; flex:1; } }
 @media (max-width: 680px) { .hris-admin .manpower-stats { grid-template-columns:repeat(2,1fr); } }
+@media (max-width: 680px) { .hris-admin .ga-form-grid { grid-template-columns:1fr; } .hris-admin .ga-form-grid .full { grid-column:auto; } .hris-admin .ga-toolbar { align-items:stretch; flex-wrap:wrap; } .hris-admin .ga-toolbar h2,.hris-admin .ga-toolbar p { white-space:normal; } .hris-admin .ga-toolbar .ga-search { flex:1 1 100%; width:100%; } .hris-admin .ga-tabs { gap:12px; overflow:auto; } }
 @media (max-width: 680px) { .hris-admin .wegrow-summary-grid { grid-template-columns:1fr; } }
 
 /* WeGrow employee page */
@@ -261,11 +341,11 @@
 .hris-admin .review-actions,.hris-admin .wg-rules-head { display:flex; align-items:center; justify-content:space-between; gap:10px; margin-top:16px; }
 .hris-admin .review-action-row { display:flex; align-items:center; justify-content:flex-start; gap:8px; margin-top:16px; }
 .hris-admin .review-note { display:block; width:100%; margin-top:10px; }
-.hris-admin .wegrow-banner { display:flex; align-items:center; justify-content:space-between; gap:24px; min-height:180px; padding:28px 32px; overflow:hidden; background:linear-gradient(110deg,#edf5ff,#f8fbff); }
-.hris-admin .wegrow-banner { position:relative; border-color:#d5e1f3; border-radius:18px; background:linear-gradient(115deg,#f7fbff 0%,#eef5ff 58%,#e9f1ff 100%); }
-.hris-admin .wegrow-banner:after { content:""; position:absolute; width:460px; height:180px; right:-80px; bottom:-100px; border-radius:50%; background:#edf2f8; opacity:.62; }
-.hris-admin .wegrow-banner h2 { margin:0 0 8px; font-size:36px; letter-spacing:-.045em; color:#162d59; }
-.hris-admin .wegrow-banner p:not(.eyebrow) { max-width:620px; margin:0 0 18px; color:var(--muted); }
+.hris-admin .wegrow-banner { display:flex; align-items:center; justify-content:space-between; gap:24px; min-height:150px; padding:16px 24px; overflow:hidden; background:linear-gradient(135deg,#fafbfc 0%,#f3f5f7 100%); }
+.hris-admin .wegrow-banner { position:relative; border-color:#e2e6ec; border-radius:18px; background:linear-gradient(135deg,#fafbfc 0%,#f3f5f7 100%); }
+.hris-admin .wegrow-banner:after { content:""; position:absolute; width:460px; height:180px; right:-80px; bottom:-100px; border-radius:50%; background:#e8ebef; opacity:.62; }
+.hris-admin .wegrow-banner h2 { margin:0 0 6px; color:#000; font-family:inherit; font-size:clamp(24px,2.5vw,36px); font-weight:600; line-height:1.1; letter-spacing:-.035em; }
+.hris-admin .wegrow-banner p:not(.eyebrow) { max-width:620px; margin:0 0 14px; color:var(--muted); font-size:16px; font-weight:400; }
 .hris-admin .wegrow-banner-art { display:none; }
 .hris-admin .wegrow-banner .btn.primary { min-width:160px; border-radius:10px; }
 .hris-admin .wegrow-banner + .stats { gap:14px; }
@@ -305,6 +385,11 @@
 .hris-admin .wegrow-banner-seed span { font-size:12px; font-weight:700; }
 .hris-admin .wegrow-banner-seed strong { color:#17376e; font-size:28px; line-height:1; }
 .hris-admin .wegrow-banner-seed .seed-leaf-large { width:32px; height:32px; fill:none; stroke:#65b33f; stroke-linecap:round; stroke-linejoin:round; stroke-width:1.7; }
+.shared-toast-stack { position:fixed; right:24px; bottom:24px; z-index:120; display:grid; gap:10px; width:min(360px,calc(100vw - 32px)); }
+.shared-toast { display:flex; align-items:center; gap:10px; min-height:48px; padding:8px 12px; border-radius:8px; color:#fff; background:rgba(190,38,44,.9); box-shadow:0 8px 22px #17243c26; font-size:13px; }
+.shared-toast.success { background:rgba(35,145,89,.94); }
+.shared-toast > span { display:grid; place-items:center; flex:0 0 27px; height:27px; border-radius:50%; background:#ffffff28; font-weight:800; }
+.shared-toast button { margin-left:auto; border:0; color:inherit; background:transparent; cursor:pointer; font-size:20px; }
 .hris-admin .wegrow-steps .step-grid { grid-template-columns:repeat(4,minmax(0,1fr)); }
 .hris-admin .wegrow-steps .step-card { align-content:start; }
 .hris-admin .wegrow-steps .step-card b { width:42px; height:42px; display:grid; place-items:center; border-radius:12px; background:#edf3ff; font-size:23px; }
@@ -339,7 +424,7 @@
 .hris-admin .home-mini-rank { display:flex; align-items:center; gap:10px; width:100%; box-sizing:border-box; padding:9px 12px; border-radius:9px; background:#f6f8fc; color:var(--ink); text-decoration:none; font-size:13px; }
 .hris-admin .home-mini-rank b { width:24px; text-align:center; }
 .hris-admin .home-mini-rank:hover { background:#edf3ff; }
-@media (max-width:680px) { .hris-admin .wegrow-banner { align-items:flex-start; padding:22px; } .hris-admin .wegrow-banner-art { display:none; } .hris-admin .step-grid { grid-template-columns:1fr 1fr; } }
+@media (max-width:680px) { .hris-admin .wegrow-banner { align-items:flex-start; padding:16px; } .hris-admin .wegrow-banner h2 { font-size:25px; } .hris-admin .wegrow-banner p:not(.eyebrow) { font-size:15px; } .hris-admin .wegrow-banner-art { display:none; } .hris-admin .step-grid { grid-template-columns:1fr 1fr; } }
 .hris-admin .wegrow-detail { display:grid; grid-template-columns:150px minmax(0,1fr); gap:10px 18px; margin:0; }
 .hris-admin .wegrow-detail dt { color:var(--muted); font-size:12px; font-weight:700; }
 .hris-admin .wegrow-detail dd { margin:0; font-size:13px; }
@@ -401,17 +486,84 @@
 @media (max-width:680px) { .hris-admin .manpower-toolbar { width:100%; }.hris-admin .manpower-toolbar input { min-width:0; flex:1; } }
 @media (max-width: 680px) { .hris-admin .manpower-form { grid-template-columns:1fr; } .hris-admin .manpower-form .form-span-2 { grid-column:auto; } .hris-admin .manpower-modal { max-height:calc(100dvh - 24px); } }
 @media (max-width: 900px) { .hris-admin .desktop-filters { display:none; } .hris-admin .mobile-filter-button { display:inline-flex; } }
-.hris-admin .admin-topbar-actions { display: flex; align-items: center; gap: 10px; }
+.hris-admin .admin-topbar-actions { display: flex; align-items: center; gap: 10px; margin-left: auto; }
 .hris-admin .admin-notifications { position: relative; }
 .hris-admin .admin-notification-trigger { position: relative; }
-.hris-admin .admin-notification-dot { position: absolute; top: 7px; right: 7px; width: 7px; height: 7px; border-radius: 50%; background: #d95c5c; border: 2px solid var(--surface, #fff); }
-.hris-admin .admin-notification-menu { position: fixed; inset: 64px 24px auto auto; width: min(390px, calc(100vw - 32px)); padding: 0; border: 1px solid #e5e7eb; border-radius: 14px; box-shadow: 0 16px 40px rgba(15,23,42,.14); background: #fff; overflow: hidden; z-index: 20; }
+.hris-admin .admin-notification-count { position: absolute; top: 1px; right: -3px; min-width: 17px; height: 17px; display: grid; place-items: center; box-sizing: border-box; padding: 0 4px; border: 2px solid var(--surface, #fff); border-radius: 999px; background: #d94f55; color: #fff; font-size: 9px; font-weight: 800; line-height: 1; }
+.hris-admin .admin-notification-menu { position: fixed; inset: 74px 24px auto auto; width: min(390px, calc(100vw - 32px)); max-height: min(520px, calc(100dvh - 96px)); padding: 0; border: 1px solid #e5e7eb; border-radius: 14px; box-shadow: 0 16px 40px rgba(15,23,42,.14); background: #fff; overflow: hidden auto; overscroll-behavior: contain; z-index: 20; }
 .hris-admin .admin-notification-head { display: flex; justify-content: space-between; align-items: center; padding: 16px 18px; border-bottom: 1px solid #eef0f3; }
 .hris-admin .admin-notification-head span, .hris-admin .admin-notification-item em { color: #7b8494; font-size: 12px; font-style: normal; }
 .hris-admin .admin-notification-empty { padding: 28px 18px; color: #7b8494; text-align: center; }
 .hris-admin .admin-notification-item { display: flex; gap: 12px; padding: 14px 18px; color: inherit; text-decoration: none; border-bottom: 1px solid #f0f1f3; }
 .hris-admin .admin-notification-item:hover { background: #f8fafc; }
+.hris-admin .admin-notification-item.is-unread { background:#f2f6ff; }
 .hris-admin .admin-notification-item > span:last-child { display: grid; gap: 3px; min-width: 0; }
 .hris-admin .admin-notification-item strong { font-size: 13px; }
 .hris-admin .admin-notification-item small { color: #525b6b; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .hris-admin .admin-notification-icon { color: #295d8c; flex: 0 0 auto; }
+.hris-admin .admin-notification-icon.type-ga_review,.hris-admin .admin-notification-icon.type-ga_under_review,.hris-admin .admin-notification-icon.type-manpower_review { color:#315fcf; }
+.hris-admin .admin-notification-icon.type-ga_approved,.hris-admin .admin-notification-icon.type-manpower_approved,.hris-admin .admin-notification-icon.type-wegrow_approved { color:#16834b; }
+.hris-admin .admin-notification-icon.type-ga_rejected,.hris-admin .admin-notification-icon.type-ga_need_revision,.hris-admin .admin-notification-icon.type-manpower_revision,.hris-admin .admin-notification-icon.type-wegrow_rejected,.hris-admin .admin-notification-icon.type-wegrow_need_revision { color:#c56a22; }
+.hris-admin .page-banner,
+.hris-admin .admin-dashboard-intro {
+  position: relative;
+  isolation: isolate;
+  overflow: hidden;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 32px;
+  min-height: 150px;
+  margin-bottom: 24px;
+  padding: 16px 24px;
+  border: 1px solid #e2e6ec;
+  border-radius: 22px;
+  background: linear-gradient(135deg, #fafbfc 0%, #f3f5f7 100%);
+}
+.hris-admin .page-banner::after,
+.hris-admin .admin-dashboard-intro::after {
+  content: "";
+  position: absolute;
+  z-index: -1;
+  right: -8%;
+  bottom: -72%;
+  width: 64%;
+  height: 170%;
+  border: 40px solid rgba(120, 132, 148, .07);
+  border-radius: 50%;
+  transform: rotate(-18deg);
+}
+.hris-admin .page-banner-copy,
+.hris-admin .admin-dashboard-intro > div:first-child { position: relative; z-index: 1; }
+.hris-admin .page-banner .eyebrow { margin: 0 0 8px; color: #315fcf; }
+.hris-admin .page-banner h1,
+.hris-admin .admin-dashboard-intro h1 { margin: 0; color: #000; font-size: clamp(24px, 2.5vw, 36px); line-height: 1.1; letter-spacing: -.035em; }
+.hris-admin .page-banner .page-description,
+.hris-admin .admin-dashboard-intro p { max-width: 720px; margin: 12px 0 0; color: #5b6b83; font-size: 16px; font-weight: 400; }
+.hris-admin .page-banner-actions,
+.hris-admin .admin-dashboard-intro > .btn { margin-top: 22px; }
+.hris-admin .page-banner-actions .btn,
+.hris-admin .admin-dashboard-intro > .btn { min-height: 52px; padding-inline: 24px; border-radius: 13px; font-size: 15px; }
+.hris-admin .page-banner-art { flex: 0 0 190px; width: 190px; height: 190px; border: 1px solid #cbdcff; border-radius: 24px; background: rgba(255,255,255,.72); display: grid; place-items: center; }
+.hris-admin .page-banner-art span { width: 54px; height: 68px; border: 4px solid #315fcf; border-radius: 9px 9px 5px 5px; clip-path: polygon(0 0, 100% 0, 100% 100%, 50% 76%, 0 100%); }
+@media (max-width: 700px) {
+  .hris-admin .page-banner,
+  .hris-admin .admin-dashboard-intro { align-items: flex-start; min-height: 0; padding: 16px; }
+  .hris-admin .page-banner-art { display: none; }
+  .hris-admin .page-banner h1,
+  .hris-admin .admin-dashboard-intro h1 { font-size: 25px; }
+  .hris-admin .page-banner .page-description,
+  .hris-admin .admin-dashboard-intro p { font-size: 15px; }
+}
+@media (max-width: 900px) {
+  .hris-admin .home-service-grid { grid-template-columns:repeat(3,minmax(0,1fr)); }
+  .hris-admin .home-dashboard-bottom { grid-template-columns:minmax(230px,.8fr) minmax(0,1.2fr); }
+}
+@media (max-width: 640px) {
+  .hris-admin .home-dashboard-bottom { grid-template-columns:1fr; }
+  .hris-admin .home-service-grid { grid-template-columns:repeat(2,minmax(0,1fr)); }
+  .hris-admin .home-services-panel .home-section-heading { align-items:flex-start; }
+  .hris-admin .home-leaderboard-row { grid-template-columns:30px minmax(0,1fr) 82px; }
+  .hris-admin .ga-detail-grid { grid-template-columns:1fr; }
+  .hris-admin .ga-detail-grid .full { grid-column:auto; }
+}

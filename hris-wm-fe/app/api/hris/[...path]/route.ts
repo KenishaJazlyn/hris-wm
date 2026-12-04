@@ -3,7 +3,7 @@ import { NextRequest, NextResponse } from "next/server";
 
 type Envelope<T> = { status: number; message: string; data: T; error: { message: string } | null };
 type Tokens = { accessToken: string; refreshToken: string; accessExpiresIn: number; refreshExpiresIn: number; user: unknown };
-const allowed = /^(auth\/(login|refresh|logout|session)|me|home|my-requests|notifications(?:\/stream)?|branches|divisions|directory\/users|admin\/(users(?:\/[^/]+(?:\/(activate|deactivate|roles))?)?|roles(?:\/[^/]+(?:\/permissions)?)?|permissions|audit-events|divisions(?:\/[^/]+)?|branches(?:\/[^/]+)?)|manpower\/(drafts|requests(?:\/[^/]+(?:\/(submit|approval-actions|recruitment-actions))?)?)|wegrow\/(activities(?:\/[^/]+)?|evidence|submissions(?:\/[^/]+(?:\/(approve|reject|request-revision))?)?|leaderboard))$/;
+const allowed = /^(auth\/(login|refresh|logout|session)|me|home|my-requests|notifications(?:\/stream|\/read-all|\/[^/]+\/read)?|branches|divisions|directory\/users|admin\/(users(?:\/[^/]+(?:\/(activate|deactivate|roles))?)?|roles(?:\/[^/]+(?:\/permissions)?)?|permissions|audit-events|divisions(?:\/[^/]+)?|branches(?:\/[^/]+)?|ga\/damage-types(?:\/[^/]+)?)|manpower\/(drafts|requests(?:\/[^/]+(?:\/(submit|approval-actions|recruitment-actions))?)?)|ga\/(damage-types|requests(?:\/[^/]+(?:\/(start-review|approve|reject|request-revision|resubmit|attachments\/[^/]+))?)?)|wegrow\/(activities(?:\/[^/]+)?|evidence|submissions(?:\/[^/]+(?:\/(approve|reject|request-revision))?)?|leaderboard|cutoff))$/;
 const fail = (status: number, message: string) => NextResponse.json({ status, message, data: null, error: { message } }, { status, headers: { "Cache-Control": "no-store" } });
 
 async function callBackend(path: string, method: string, token?: string, body?: unknown, search = "", extraHeaders?: HeadersInit) {
@@ -78,6 +78,7 @@ async function handle(req: NextRequest, context: { params: Promise<{ path: strin
       upstream = await callBackend(path, method, token, payload, search, requestHeaders);
     }
     if (path === "notifications/stream") return new Response(upstream.body, { status: upstream.status, headers: { "Content-Type": "text/event-stream", "Cache-Control": "no-cache", Connection: "keep-alive" } });
+    if (/^ga\/requests\/[^/]+\/attachments\/[^/]+$/.test(path)) return new Response(upstream.body, { status: upstream.status, headers: { "Content-Type": upstream.headers.get("content-type") || "application/octet-stream", "Content-Disposition": upstream.headers.get("content-disposition") || "inline", "Cache-Control": "private, no-store" } });
     const body = await upstream.json() as Envelope<unknown>;
     const response = NextResponse.json(body, { status: upstream.status, headers: { "Cache-Control": "no-store" } });
     if (rotated) setTokens(response, rotated);

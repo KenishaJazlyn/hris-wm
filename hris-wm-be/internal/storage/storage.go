@@ -65,3 +65,17 @@ func (s *Store) URL(ctx context.Context, key string) (string, error) {
 	}
 	return url.String(), nil
 }
+
+func (s *Store) Remove(ctx context.Context, key string) error {
+	if s == nil {
+		return fmt.Errorf("object storage belum dikonfigurasi")
+	}
+	return s.client.RemoveObject(ctx, s.bucket, key, minio.RemoveObjectOptions{})
+}
+
+func (s *Store) Open(ctx context.Context, key string) (*minio.Object, error) {
+	if s == nil {
+		return nil, fmt.Errorf("object storage belum dikonfigurasi")
+	}
+	return s.client.GetObject(ctx, s.bucket, key, minio.GetObjectOptions{})
+}
