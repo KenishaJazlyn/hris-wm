@@ -6,6 +6,21 @@ type Tokens = { accessToken: string; refreshToken: string; accessExpiresIn: numb
 const allowed = /^(auth\/(login|refresh|logout|session)|me|home|my-requests|notifications(?:\/stream|\/read-all|\/[^/]+\/read)?|branches|divisions|directory\/users|admin\/(users(?:\/[^/]+(?:\/(activate|deactivate|roles))?)?|roles(?:\/[^/]+(?:\/permissions)?)?|permissions|audit-events|divisions(?:\/[^/]+)?|branches(?:\/[^/]+)?|ga\/damage-types(?:\/[^/]+)?)|manpower\/(drafts|requests(?:\/[^/]+(?:\/(submit|approval-actions|recruitment-actions))?)?)|ga\/(damage-types|requests(?:\/[^/]+(?:\/(start-review|approve|reject|request-revision|resubmit|attachments\/[^/]+))?)?)|wegrow\/(activities(?:\/[^/]+)?|evidence|submissions(?:\/[^/]+(?:\/(approve|reject|request-revision))?)?|leaderboard|cutoff))$/;
 const fail = (status: number, message: string) => NextResponse.json({ status, message, data: null, error: { message } }, { status, headers: { "Cache-Control": "no-store" } });
 
+function remainingSessionSeconds(token?: string) {
+  if (!token) return null;
+  try {
+    const encoded = token.split(".")[1].replace(/-/g, "+").replace(/_/g, "/");
+    const payload = JSON.parse(atob(encoded + "=".repeat((4 - encoded.length % 4) % 4))) as { exp?: number };
+    return typeof payload.exp === "number" ? Math.max(0, payload.exp - Math.floor(Date.now() / 1000)) : null;
+  } catch { return null; }
+}
+
+function attachSessionExpiry(response: NextResponse, refreshToken?: string) {
+  const remaining = remainingSessionSeconds(refreshToken);
+  if (remaining !== null) response.headers.set("X-Session-Expires-In", String(remaining));
+  return response;
+}
+
 async function callBackend(path: string, method: string, token?: string, body?: unknown, search = "", extraHeaders?: HeadersInit) {
   const base = process.env.API_INTERNAL_URL;
   if (!base) throw new Error("API belum dikonfigurasi.");
@@ -33,6 +48,7 @@ async function handle(req: NextRequest, context: { params: Promise<{ path: strin
   const setTokens = (response: NextResponse, tokens: Tokens) => {
     response.cookies.set("hris_access", tokens.accessToken, { ...cookieOptions, maxAge: tokens.accessExpiresIn });
     response.cookies.set("hris_refresh", tokens.refreshToken, { ...cookieOptions, maxAge: tokens.refreshExpiresIn });
+    response.headers.set("X-Session-Expires-In", String(tokens.refreshExpiresIn));
   };
   const clearTokens = (response: NextResponse) => {
     response.cookies.set("hris_access", "", { ...cookieOptions, maxAge: 0 });
@@ -57,32 +73,62 @@ async function handle(req: NextRequest, context: { params: Promise<{ path: strin
       const response = NextResponse.json({ status: 200, message: "OK", data: path === "auth/logout" ? null : path === "auth/login" ? envelope.data?.user : null, error: null } satisfies Envelope<unknown>, { headers: { "Cache-Control": "no-store" } });
       if (path === "auth/logout") clearTokens(response);
       else if (path === "auth/login" && envelope.data) setTokens(response, envelope.data);
-      return response;
+      return attachSessionExpiry(response, path === "auth/logout" ? undefined : jar.get("hris_refresh")?.value);
     }
     if (!["GET", "POST", "PATCH", "PUT"].includes(method)) return fail(405, "Method tidak didukung.");
     let token = jar.get("hris_access")?.value;
-    if (!token) return fail(401, "Silakan login.");
+    let rotated: Tokens | undefined;
+    const refreshSession = async (): Promise<Tokens | null> => {
+      const refreshToken = jar.get("hris_refresh")?.value;
+      if (!refreshToken) return null;
+      const response = await callBackend("auth/refresh", "POST", undefined, { refreshToken });
+      if (!response.ok) return null;
+      const envelope = await response.json() as Envelope<Tokens>;
+      return envelope.data ?? null;
+    };
+    if (!token) {
+      rotated = await refreshSession() ?? undefined;
+      if (!rotated) {
+        const response = fail(401, "Sesi berakhir. Silakan login kembali.");
+        clearTokens(response);
+        return response;
+      }
+      token = rotated.accessToken;
+    }
     const isMultipart = req.headers.get("content-type")?.includes("multipart/form-data");
     const payload = method === "GET" ? undefined : isMultipart ? await req.arrayBuffer() : await req.json();
-    const requestHeaders = isMultipart ? { ...(token ? { Authorization: `Bearer ${token}` } : {}), "Content-Type": req.headers.get("content-type") || "application/octet-stream" } : undefined;
+    let requestHeaders: HeadersInit | undefined = isMultipart ? { Authorization: "Bearer " + token, "Content-Type": req.headers.get("content-type") || "application/octet-stream" } : undefined;
     let upstream = await callBackend(path, method, token, payload, search, requestHeaders);
-    let rotated: Tokens | undefined;
     if (upstream.status === 401) {
-      const refresh = await callBackend("auth/refresh", "POST", undefined, { refreshToken: jar.get("hris_refresh")?.value || "" });
-      if (!refresh.ok) {
-        const response = fail(401, "Sesi berakhir. Silakan login kembali."); clearTokens(response); return response;
+      rotated = await refreshSession() ?? undefined;
+      if (!rotated) {
+        const response = fail(401, "Sesi berakhir. Silakan login kembali.");
+        clearTokens(response);
+        return response;
       }
-      const env = await refresh.json() as Envelope<Tokens>;
-      rotated = env.data;
       token = rotated.accessToken;
+      requestHeaders = isMultipart ? { Authorization: "Bearer " + token, "Content-Type": req.headers.get("content-type") || "application/octet-stream" } : undefined;
       upstream = await callBackend(path, method, token, payload, search, requestHeaders);
+      if (upstream.status === 401) {
+        const response = fail(401, "Sesi berakhir. Silakan login kembali.");
+        clearTokens(response);
+        return response;
+      }
     }
-    if (path === "notifications/stream") return new Response(upstream.body, { status: upstream.status, headers: { "Content-Type": "text/event-stream", "Cache-Control": "no-cache", Connection: "keep-alive" } });
-    if (/^ga\/requests\/[^/]+\/attachments\/[^/]+$/.test(path)) return new Response(upstream.body, { status: upstream.status, headers: { "Content-Type": upstream.headers.get("content-type") || "application/octet-stream", "Content-Disposition": upstream.headers.get("content-disposition") || "inline", "Cache-Control": "private, no-store" } });
+    if (path === "notifications/stream") {
+      const response = new NextResponse(upstream.body, { status: upstream.status, headers: { "Content-Type": "text/event-stream", "Cache-Control": "no-cache", Connection: "keep-alive" } });
+      if (rotated) setTokens(response, rotated);
+      return attachSessionExpiry(response, rotated?.refreshToken ?? jar.get("hris_refresh")?.value);
+    }
+    if (/^ga\/requests\/[^/]+\/attachments\/[^/]+$/.test(path)) {
+      const response = new NextResponse(upstream.body, { status: upstream.status, headers: { "Content-Type": upstream.headers.get("content-type") || "application/octet-stream", "Content-Disposition": upstream.headers.get("content-disposition") || "inline", "Cache-Control": "private, no-store" } });
+      if (rotated) setTokens(response, rotated);
+      return attachSessionExpiry(response, rotated?.refreshToken ?? jar.get("hris_refresh")?.value);
+    }
     const body = await upstream.json() as Envelope<unknown>;
     const response = NextResponse.json(body, { status: upstream.status, headers: { "Cache-Control": "no-store" } });
     if (rotated) setTokens(response, rotated);
-    return response;
+    return attachSessionExpiry(response, rotated?.refreshToken ?? jar.get("hris_refresh")?.value);
   } catch {
     return fail(503, "People Space belum terhubung. Periksa konfigurasi API.");
   }
