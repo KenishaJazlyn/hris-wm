@@ -1,13 +1,14 @@
 "use client";
 import { useEffect, useState } from "react";
+import { useSearchParams } from "next/navigation";
 import Link from "next/link";
 import {
   AdminIcon,
   EmptyState,
   LoadingState,
-  StatusBadge,
 } from "@/components/admin-ui";
 import { PageHeading } from "@/components/workspace";
+import { RequestStatusBadge } from "@/components/request-detail";
 import { api } from "@/lib/api";
 type I = {
   id: string;
@@ -53,6 +54,7 @@ const stages = [
     "Desember",
   ];
 export default function ManpowerPage() {
+  const reviewView = useSearchParams().get("view") === "review";
   const [r, setR] = useState<R | null>(null),
     [q, setQ] = useState(""),
     [filters, setFilters] = useState({
@@ -74,6 +76,7 @@ export default function ManpowerPage() {
         ...filters,
         page: String(next),
         limit: "25",
+        view: reviewView ? "review" : "own",
       });
       setR(await api<R>(`manpower/requests?${p}`));
       setPage(next);
@@ -90,11 +93,8 @@ export default function ManpowerPage() {
     filters.stage,
     filters.status,
   ]);
-  const apply = () => {
-      setFilters(draft);
-      setDrawer(false);
-    },
-    reset = () => {
+  useEffect(() => { const timer=setTimeout(()=>{void load(1)},250); return ()=>clearTimeout(timer); }, [q, reviewView]);
+  const reset = () => {
       const z = { year: "", month: "", urgency: "", stage: "", status: "" };
       setFilters(z);
       setDraft(z);
@@ -112,8 +112,8 @@ export default function ManpowerPage() {
       {field(
         "Tahun",
         <select
-          value={draft.year}
-          onChange={(x) => setDraft({ ...draft, year: x.target.value })}
+          value={filters.year}
+          onChange={(x) => setFilters((current) => ({ ...current, year: x.target.value }))}
         >
           <option value="">Semua</option>
           <option>2026</option>
@@ -123,8 +123,8 @@ export default function ManpowerPage() {
       {field(
         "Bulan",
         <select
-          value={draft.month}
-          onChange={(x) => setDraft({ ...draft, month: x.target.value })}
+          value={filters.month}
+          onChange={(x) => setFilters((current) => ({ ...current, month: x.target.value }))}
         >
           <option value="">Semua</option>
           {months.map((x, i) => (
@@ -137,8 +137,8 @@ export default function ManpowerPage() {
       {field(
         "Urgensi",
         <select
-          value={draft.urgency}
-          onChange={(x) => setDraft({ ...draft, urgency: x.target.value })}
+          value={filters.urgency}
+          onChange={(x) => setFilters((current) => ({ ...current, urgency: x.target.value }))}
         >
           <option value="">Semua</option>
           {["P0", "P1", "P2"].map((x) => (
@@ -149,8 +149,8 @@ export default function ManpowerPage() {
       {field(
         "Tahap Rekrutmen",
         <select
-          value={draft.stage}
-          onChange={(x) => setDraft({ ...draft, stage: x.target.value })}
+          value={filters.stage}
+          onChange={(x) => setFilters((current) => ({ ...current, stage: x.target.value }))}
         >
           <option value="">Semua</option>
           {stages.map((x) => (
@@ -161,8 +161,8 @@ export default function ManpowerPage() {
       {field(
         "Status",
         <select
-          value={draft.status}
-          onChange={(x) => setDraft({ ...draft, status: x.target.value })}
+          value={filters.status}
+          onChange={(x) => setFilters((current) => ({ ...current, status: x.target.value }))}
         >
           <option value="">Semua</option>
           {["Open", "Hold", "Closed"].map((x) => (
@@ -175,14 +175,14 @@ export default function ManpowerPage() {
   return (
     <>
       <PageHeading
-        eyebrow="EMPLOYEE SERVICES"
-        title="Manpower Request"
-        description="Pantau kebutuhan tenaga kerja dan progres rekrutmen."
-        action={
+        eyebrow="LAYANAN KARYAWAN"
+        title={reviewView ? "Verifikasi Tenaga Kerja" : "Permintaan Tenaga Kerja"}
+        description={reviewView ? "Tinjau permintaan tenaga kerja dari karyawan lain." : "Pantau kebutuhan tenaga kerja dan progres rekrutmen."}
+        action={!reviewView ?
           <Link href="/manpower/new" className="btn primary">
-            <AdminIcon name="pages" /> Man Power Request
+            <AdminIcon name="pages" /> Buat Pengajuan
           </Link>
-        }
+        : undefined}
       />
       {e && (
         <div className="state-panel error-panel">
@@ -192,10 +192,10 @@ export default function ManpowerPage() {
       )}
       <div className="manpower-stats">
         {[
-          ["Total Request", r?.counts.total],
-          ["Open", r?.counts.open],
-          ["Hold", r?.counts.hold],
-          ["Closed", r?.counts.closed],
+          ["Total Pengajuan", r?.counts.total],
+          ["Dibuka", r?.counts.open],
+          ["Ditunda", r?.counts.hold],
+          ["Ditutup", r?.counts.closed],
         ].map(([label, count]) => (
           <div key={String(label)}>
             <small>{label}</small>
@@ -218,11 +218,7 @@ export default function ManpowerPage() {
               placeholder="Cari request atau posisi"
               value={q}
               onChange={(x) => setQ(x.target.value)}
-              onKeyDown={(x) => x.key === "Enter" && load(1)}
             />
-            <button className="btn" onClick={() => load(1)}>
-              Cari
-            </button>
             <button
               className="btn"
               onClick={() => {
@@ -250,12 +246,13 @@ export default function ManpowerPage() {
                 <thead>
                   <tr>
                     <th>Nama HM</th>
-                    <th>Position Requested</th>
+                    <th>Posisi</th>
                     <th>Headcount</th>
-                    <th>Urgency</th>
+                    <th>Urgensi</th>
                     <th>Tahap</th>
                     <th>Status</th>
                     <th>Tanggal</th>
+                    <th>Aksi</th>
                   </tr>
                 </thead>
                 <tbody>
@@ -263,9 +260,11 @@ export default function ManpowerPage() {
                     <tr
                       key={x.id}
                       className="clickable-row"
+                      tabIndex={0}
                       onClick={() => {
-                        window.location.href = `/manpower/${x.id}`;
+                        window.location.href = `/manpower/${x.id}${reviewView ? "?view=review" : ""}`;
                       }}
+                      onKeyDown={(event) => { if (event.key === "Enter" || event.key === " ") { event.preventDefault(); window.location.href = `/manpower/${x.id}${reviewView ? "?view=review" : ""}`; } }}
                     >
                       <td>{x.hiringManagerName || "-"}</td>
                       <td>{x.position || "-"}</td>
@@ -273,17 +272,14 @@ export default function ManpowerPage() {
                       <td>{x.urgency || "-"}</td>
                       <td>{x.recruitmentStage || "-"}</td>
                       <td>
-                        <StatusBadge
-                          active={x.recruitmentStatus === "Open"}
-                          on={x.recruitmentStatus || x.approvalStatus}
-                          off={x.recruitmentStatus || x.approvalStatus}
-                        />
+                        <RequestStatusBadge status={x.recruitmentStatus || x.approvalStatus}/>
                       </td>
                       <td>
                         {x.submittedAt
                           ? new Date(x.submittedAt).toLocaleDateString("id-ID")
                           : "-"}
                       </td>
+                      <td><a className="btn sm" href={`/manpower/${x.id}${reviewView ? "?view=review" : ""}`} onClick={(event) => event.stopPropagation()}>Detail</a></td>
                     </tr>
                   ))}
                 </tbody>
@@ -334,9 +330,7 @@ export default function ManpowerPage() {
               <button className="btn" onClick={reset}>
                 Reset
               </button>
-              <button className="btn primary" onClick={apply}>
-                Terapkan Filter
-              </button>
+
             </div>
           </aside>
         </div>

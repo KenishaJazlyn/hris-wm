@@ -1,0 +1,16 @@
+import type { ReactNode } from "react";
+
+const tones:Record<string,string>={Draft:"neutral",Inactive:"neutral",Submitted:"info",Pending:"info","Under Review":"info","In Review":"info","Lolos Seleksi Berkas":"info","Hiring in Progress":"info",Open:"info","Need Revision":"warning","Menunggu Info":"warning","Dalam Pembuatan":"warning",Hold:"warning",Approved:"success",Active:"success",Completed:"success",Done:"success",Hired:"success",Rejected:"danger","Not Selected":"danger",Closed:"danger"};
+
+const statusLabels:Record<string,string>={Draft:"Draf",Submitted:"Diajukan",Pending:"Menunggu","Under Review":"Dalam Peninjauan","In Review":"Dalam Peninjauan","Need Revision":"Perlu Revisi",Approved:"Disetujui",Rejected:"Ditolak",Completed:"Selesai",Done:"Selesai",Open:"Dibuka",Hold:"Ditunda",Closed:"Ditutup",Active:"Aktif",Inactive:"Nonaktif","Hiring in Progress":"Proses Perekrutan",Hired:"Diterima","Not Selected":"Tidak Terpilih"};
+export const requestStatusLabel=(status:string)=>statusLabels[status]??status;
+export function RequestStatusBadge({status}:{status:string}){return <span className="idp-status-badge" data-tone={tones[status]??"neutral"}>{requestStatusLabel(status)}</span>}
+
+export function DetailFields({title,items}:{title:string;items:[string,ReactNode][]}){return <section><h3>{title}</h3><div className="manpower-review-grid">{items.map(([label,value])=><div key={label}><small>{label}</small><strong>{value||"—"}</strong></div>)}</div></section>}
+
+export type RequestHistoryEvent={action?:string;type?:string;from?:string;to?:string;actor?:string;note?:string;createdAt?:string};
+export function RequestHistory({items}:{items:RequestHistoryEvent[]}){return <section><h3>Riwayat</h3><div className="history-list">{items.length?items.map((event,index)=><div key={index}><strong>{requestStatusLabel(event.to||event.action||event.type||"Aktivitas")}</strong><span>{event.from?`${requestStatusLabel(event.from)} → `:""}{requestStatusLabel(event.to||event.action||event.type||"—")}</span><small>Diubah oleh <b>{event.actor||"Sistem"}</b> · {event.createdAt?new Date(event.createdAt).toLocaleString("id-ID"):"—"}{event.note?` · ${event.note}`:""}</small></div>):<p>Belum ada riwayat aktivitas.</p>}</div></section>}
+
+export function RequestAttachments({children}:{children:ReactNode}){return <section><h3>Lampiran</h3><div className="request-attachments">{children}</div></section>}
+
+export function RequestProgress({title,stages,current,closed=false}:{title:string;stages:string[];current:string;closed?:boolean}){const index=stages.indexOf(current);return <section><h3>{title}</h3><p>Status saat ini: <RequestStatusBadge status={current}/></p><div className={`recruitment-stepper ${closed?"is-closed":""}`} aria-label={`${title}: ${current}`}><div className="recruitment-stepper-track" aria-hidden="true"><span style={{width:`${Math.max(0,index)/Math.max(1,stages.length-1)*100}%`}}/></div>{stages.map((stage,i)=><div key={stage} className={`recruitment-step ${i===index?"active":i<index?"done":"upcoming"}`} aria-current={i===index?"step":undefined}><span className="recruitment-step-number">{i<index?"✓":i+1}</span><small>{stage}</small>{i===index&&<b>Tahap saat ini</b>}</div>)}</div>{closed&&<p>Proses telah ditutup: {current}.</p>}</section>}

@@ -1,0 +1,1 @@
+DELETE FROM permissions WHERE permission_key IN ('branch.view','branch.create','branch.edit','branch.deactivate','user.view','user.create','user.edit','user.deactivate','user.assign','role.view','role.create','role.edit','permission.configure_matrix','audit.view','audit.export');

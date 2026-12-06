@@ -26,6 +26,10 @@ const paths = {
   trash: "M3 6h18M9 6V3h6v3M5 6l1 15h12l1-15M10 10v7m4-7v7",
   search: "M11 3a8 8 0 1 0 0 16 8 8 0 0 0 0-16Zm6 14 5 5",
   users: "M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2m7-8a4 4 0 1 0 0-8 4 4 0 0 0 0 8Zm7-3a4 4 0 0 1 3 4v2",
+  edit: "M4 20h4L19 9l-4-4L4 16v4ZM13 6l4 4",
+  assign: "M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2m7-8a4 4 0 1 0 0-8 4 4 0 0 0 0 8m8 3v6m-3-3h6",
+  activate: "M5 12h14m-6-6 6 6-6 6",
+  deactivate: "M5 12h14",
 } as const;
 
 export function AdminIcon({
@@ -80,6 +84,18 @@ export function LoadingState({ label = "Memuat konten…" }: { label?: string })
   );
 }
 
+export function TableLoadingState({ columns = 5, rows = 5 }: { columns?: number; rows?: number }) {
+  return <div className="table-loading-state" role="status" aria-label="Memuat tabel">
+    {Array.from({ length: rows }).map((_, row) => <div className="table-loading-row" key={row}>{Array.from({ length: columns }).map((__, column) => <span key={column} />)}</div>)}
+  </div>;
+}
+
+export function KpiLoadingState({ count = 4 }: { count?: number }) {
+  return <div className="kpi-loading-state" role="status" aria-label="Memuat ringkasan">
+    {Array.from({ length: count }).map((_, index) => <div className="kpi-loading-card" key={index}><span /><span /><span /></div>)}
+  </div>;
+}
+
 export function EmptyState({
   title,
   children,
@@ -108,9 +124,40 @@ export function StatusBadge({
   off?: string;
 }) {
   return (
-    <span className="admin-status-badge" data-active={Boolean(active)}>
-      <span aria-hidden="true">{active ? "✓" : "○"}</span>
+    <span className="idp-status-badge" data-tone={active ? "success" : "neutral"}>
       {active ? on : off}
     </span>
   );
+}
+
+export function ConfirmationModal({
+  title,
+  description,
+  confirmLabel = "Konfirmasi",
+  busy = false,
+  onCancel,
+  onConfirm,
+}: {
+  title: string;
+  description: string;
+  confirmLabel?: string;
+  busy?: boolean;
+  onCancel: () => void;
+  onConfirm: () => void;
+}) {
+  return <div className="admin-modal-backdrop" role="presentation" onClick={() => !busy && onCancel()}><section className="admin-modal manpower-confirm-modal" role="dialog" aria-modal="true" aria-labelledby="confirmation-modal-title" onClick={(event) => event.stopPropagation()}><div className="admin-modal-head"><div><h2 id="confirmation-modal-title">{title}</h2></div><button type="button" className="admin-icon-button" disabled={busy} onClick={onCancel} aria-label="Tutup dialog">×</button></div><p className="manpower-confirm-description">{description}</p><div className="admin-modal-actions"><button type="button" className="btn" disabled={busy} onClick={onCancel}>Batal</button><button type="button" className="btn primary" disabled={busy} onClick={onConfirm}>{busy ? "Memproses…" : confirmLabel}</button></div></section></div>;
+}
+
+export function ActionButton({
+  variant = "neutral",
+  children,
+  icon,
+  iconOnly = false,
+  ...props
+}: React.ButtonHTMLAttributes<HTMLButtonElement> & {
+  variant?: "edit" | "activate" | "deactivate" | "delete" | "neutral";
+  icon?: keyof typeof paths;
+  iconOnly?: boolean;
+}) {
+  return <button {...props} type={props.type ?? "button"} className={`action-button action-button-${variant} ${iconOnly ? "action-button-icon-only" : ""} ${props.className ?? ""}`} aria-label={iconOnly ? (props["aria-label"] ?? String(children)) : props["aria-label"]}>{icon && <AdminIcon name={icon} />}{!iconOnly && children}</button>;
 }

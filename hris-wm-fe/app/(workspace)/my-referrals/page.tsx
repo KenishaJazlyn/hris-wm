@@ -1,2 +1,2 @@
-import { PageHeading } from "@/components/workspace";
-export default function MyReferralsPage(){return <><PageHeading eyebrow="MY WORKSPACE" title="My Referrals" description="Pantau kandidat yang Anda referensikan."/><div className="state-panel"><span className="state-icon">♡</span><div><strong>Referral belum tersedia</strong><p>Fitur referral akan dibuka saat modul Employee Referral mulai dikerjakan.</p></div></div></>}
+import { CaseList } from "@/components/people-cases";
+export default function Page(){return <CaseList kind="referral"/>}

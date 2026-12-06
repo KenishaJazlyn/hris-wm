@@ -1,0 +1,374 @@
+"use client";
+import { FormEvent, useEffect, useMemo, useState } from "react";
+import {
+  ActionButton,
+  ConfirmationModal,
+  EmptyState,
+  LoadingState,
+  PendingButton,
+} from "@/components/admin-ui";
+import { PageBanner } from "@/components/workspace";
+import { UserManagementTabs } from "@/components/user-management-tabs";
+import { useSearchParams } from "next/navigation";
+import { useToast } from "@/components/toast";
+import { api } from "@/lib/api";
+type Role = {
+  id: string;
+  key: string;
+  name: string;
+  description: string;
+  systemDefault: boolean;
+  assignable: boolean;
+  assignedUsers: number;
+};
+type Permission = { key: string; description: string };
+type User = { id: string; name: string; email: string; systemManaged: boolean; roles: string[] };
+export default function RolesPage() {
+  const activeTab = useSearchParams().get("tab") === "rbac" ? "rbac" : "roles";
+  const toast = useToast();
+  const [roles, setRoles] = useState<Role[] | null>(null),
+    [permissions, setPermissions] = useState<Permission[]>([]),
+    [selected, setSelected] = useState<Role | null>(null),
+    [selectedKeys, setSelectedKeys] = useState<string[]>([]),
+    [roleQuery, setRoleQuery] = useState(""),
+    [rolePage,setRolePage]=useState(1),
+    [matrixQuery, setMatrixQuery] = useState(""),
+    [collapsed, setCollapsed] = useState<Record<string, boolean>>({}),
+    [users, setUsers] = useState<User[] | null>(null),
+    [userQuery, setUserQuery] = useState(""),
+    [selectedUsers, setSelectedUsers] = useState<string[]>([]),
+    [show, setShow] = useState(false),
+    [showAssign, setShowAssign] = useState(false),
+    [editing, setEditing] = useState<Role | null>(null),
+    [confirmAction, setConfirmAction] = useState<
+      "assign" | "permissions" | null
+    >(null),
+    [busy, setBusy] = useState(false);
+  async function load() {
+    try {
+      const loadedRoles = await api<Role[]>("admin/roles");
+      setRoles(loadedRoles);
+      setPermissions(await api<Permission[]>("admin/permissions"));
+      const employee = loadedRoles.find((role) => role.key === "employee");
+      if (employee) void choose(employee);
+    } catch (e) {
+      toast((e as Error).message);
+    }
+  }
+  useEffect(() => {
+    void load();
+  }, []);
+  async function choose(role: Role) {
+    setSelected(role);
+    try {
+      const d = await api<{ permissionKeys: string[] }>(
+        `admin/roles/${role.id}/permissions`,
+      );
+      setSelectedKeys(d.permissionKeys);
+    } catch (e) {
+      toast((e as Error).message);
+    }
+  }
+  async function saveRole(e: FormEvent<HTMLFormElement>) {
+    e.preventDefault();
+    const f = new FormData(e.currentTarget),
+      name = String(f.get("name") || "").trim(),
+      description = String(f.get("description") || "");
+    setBusy(true);
+    try {
+      if (editing)
+        await api(`admin/roles/${editing.id}`, "PATCH", { name, description });
+      else
+        await api("admin/roles", "POST", {
+          name,
+          key: name
+            .toLowerCase()
+            .replace(/[^a-z0-9]+/g, "_")
+            .replace(/^_|_$/g, ""),
+          description,
+        });
+      setShow(false);
+      setEditing(null);
+      toast(
+        editing ? "Role berhasil diperbarui." : "Role berhasil dibuat.",
+        "success",
+      );
+      await load();
+    } catch (e) {
+      toast((e as Error).message);
+    } finally {
+      setBusy(false);
+    }
+  }
+  async function openAssign(role: Role) {
+    setSelected(role);
+    setShowAssign(true);
+    setUsers(null);
+    setUserQuery("");
+    try {
+      const d = await api<{ items: User[] }>("admin/users?limit=100&q=");
+      const available = d.items.filter((u) => !u.systemManaged);
+      setUsers(available);
+      setSelectedUsers(available.filter((u) => u.roles.includes(role.key)).map((u) => u.id));
+    } catch (e) {
+      setUsers([]);
+      toast((e as Error).message);
+    }
+  }
+  async function searchAssignUsers() {
+    setUsers(null);
+    try {
+      const d = await api<{ items: User[] }>(`admin/users?limit=100&q=${encodeURIComponent(userQuery.trim())}`);
+      setUsers(d.items.filter((u) => !u.systemManaged));
+    } catch (e) {
+      setUsers([]);
+      toast((e as Error).message);
+    }
+  }
+  async function confirmAssign() {
+    if (!selected) return;
+    setBusy(true);
+    try {
+      await api(`admin/roles/${selected.id}/assign`, "POST", {
+        userIds: selectedUsers,
+      });
+      setConfirmAction(null);
+      setShowAssign(false);
+      setSelectedUsers([]);
+      toast("Role berhasil di-assign ke user terpilih.", "success");
+    } catch (e) {
+      toast((e as Error).message);
+    } finally {
+      setBusy(false);
+    }
+  }
+  async function confirmPermissions() {
+    if (!selected) return;
+    setBusy(true);
+    try {
+      await api(`admin/roles/${selected.id}/permissions`, "PUT", {
+        permissionKeys: selectedKeys,
+      });
+      setConfirmAction(null);
+      toast("Permission berhasil disimpan.", "success");
+    } catch (e) {
+      toast((e as Error).message);
+    } finally {
+      setBusy(false);
+    }
+  }
+  const visible = (roles || []).filter((r) =>
+    `${r.name} ${r.description} ${r.key}`
+      .toLowerCase()
+      .includes(roleQuery.toLowerCase()),
+  );
+  const grouped = useMemo(
+    () =>
+      permissions.reduce<Record<string, Permission[]>>((a, p) => {
+        const m = p.key.split(".")[0];
+        if (
+          `${m} ${p.key} ${p.description}`
+            .toLowerCase()
+            .includes(matrixQuery.toLowerCase())
+        )
+          (a[m] ??= []).push(p);
+        return a;
+      }, {}),
+    [permissions, matrixQuery],
+  );
+  const permissionMatrix = useMemo(() => {
+    const rows = new Map<string, Map<string, Permission>>();
+    const columns = new Set<string>();
+    permissions.filter((p) => `${p.key} ${p.description}`.toLowerCase().includes(matrixQuery.toLowerCase())).forEach((permission) => {
+      const parts = permission.key.split(".");
+      const action = parts.pop() || "";
+      const module = parts.join(".");
+      columns.add(action);
+      if (!rows.has(module)) rows.set(module, new Map());
+      rows.get(module)!.set(action, permission);
+    });
+    return { columns: Array.from(columns).sort(), rows: Array.from(rows.entries()) };
+  }, [permissions, matrixQuery]);
+  if (confirmAction)
+    return (
+      <>
+        <PageBanner title="Roles & RBAC" description="" />
+        <ConfirmationModal
+          title={
+            confirmAction === "assign"
+              ? `Assign role ${selected?.name}?`
+              : "Simpan permission?"
+          }
+          description={
+            confirmAction === "assign"
+              ? `Role akan diberikan ke ${selectedUsers.length} user terpilih.`
+              : `Perubahan permission untuk ${selected?.name} akan langsung berlaku setelah refresh session.`
+          }
+          confirmLabel={
+            confirmAction === "assign" ? "Assign Role" : "Simpan Permission"
+          }
+          busy={busy}
+          onCancel={() => setConfirmAction(null)}
+          onConfirm={() =>
+            void (confirmAction === "assign"
+              ? confirmAssign()
+              : confirmPermissions())
+          }
+        />
+      </>
+    );
+  return (
+    <>
+      <PageBanner
+        title="User Management"
+        description="Kelola role custom dan permission efektif pengguna."
+        action={
+          <button
+            className="btn primary"
+            onClick={() => {
+              setEditing(null);
+              setShow(true);
+            }}
+          >
+            + Create Role
+          </button>
+        }
+      />
+      <UserManagementTabs />
+      <div className={`roles-rbac-layout user-management-${activeTab}`}>
+        <section className="panel roles-list-panel">
+          <div className="roles-panel-heading">
+            <div>
+              <h2>Roles</h2>
+              <p>Pilih role untuk mengatur permission.</p>
+            </div>
+            <span className="roles-count">{visible.length}</span>
+          </div>
+          <input
+            className="roles-search"
+            aria-label="Cari role"
+            placeholder="Cari nama role..."
+            value={roleQuery}
+            onChange={(e) => {setRoleQuery(e.target.value);setRolePage(1)}}
+          />
+          {!roles ? (
+            <LoadingState />
+          ) : visible.length === 0 ? (
+            <EmptyState title="Role tidak ditemukan" />
+          ) : (
+            <><div className="table-scroll"><table className="roles-table"><thead><tr><th>Peran</th><th>Deskripsi</th><th>Pengguna Terkait</th><th>Aksi</th></tr></thead><tbody>{visible.slice((rolePage-1)*10,rolePage*10).map(role => <tr key={role.id} className="clickable-row" tabIndex={0} onClick={()=>void choose(role)} onKeyDown={e=>{if(e.key==="Enter"||e.key===" "){e.preventDefault();void choose(role)}}}><td><strong>{role.name}</strong><br/><span className={`role-badge ${role.systemDefault ? "default" : "custom"}`}>{role.systemDefault ? "System Default" : "Custom"}</span></td><td>{role.description || "—"}</td><td>{role.assignedUsers ?? 0}</td><td><div className="role-item-actions"><button className="btn sm" type="button" onClick={e => {e.stopPropagation();void choose(role)}}>Detail</button>{role.key === "superadmin" ? <span className="muted">System managed</span> : <><button className="btn sm" type="button" onClick={e => {e.stopPropagation();void openAssign(role)}}>Assign</button>{!role.systemDefault && <button className="btn sm" type="button" onClick={e => {e.stopPropagation();setEditing(role); setShow(true); }}>Edit</button>}</>}</div></td></tr>)}</tbody></table></div><div className="admin-pagination"><button className="btn" disabled={rolePage<=1} onClick={()=>setRolePage(rolePage-1)}>Sebelumnya</button><span>Halaman {rolePage} dari {Math.max(1,Math.ceil(visible.length/10))}</span><button className="btn" disabled={rolePage>=Math.ceil(visible.length/10)} onClick={()=>setRolePage(rolePage+1)}>Berikutnya</button></div></>
+          )}
+        </section>
+        <section className="panel permission-matrix-panel">
+          <div className="permission-panel-heading">
+            <label className="rbac-role-select-label">Edit role<select className="rbac-role-select" value={selected?.id ?? ""} onChange={e => { const role = visible.find(item => item.id === e.target.value); if (role) void choose(role); }}><option value="">Pilih role</option>{visible.map(role => <option key={role.id} value={role.id}>{role.name}</option>)}</select></label>
+            <div className="rbac-role-summary"><h2>{selected?.name || "Pilih role"}</h2>{selected && <p>{selected.description || "Tidak ada deskripsi role."}</p>}</div>
+            <div className="rbac-role-actions">{selected && selected.key !== "superadmin" && <><button className="btn" type="button" disabled={selected.systemDefault} onClick={() => { setEditing(selected); setShow(true); }}>Edit details</button><button className="btn" type="button" onClick={() => void openAssign(selected)}>Assign employees</button></>}</div>
+          </div>
+          {selected && (
+            <input
+              className="matrix-search"
+              aria-label="Cari permission"
+              placeholder="Cari permission atau module..."
+              value={matrixQuery}
+              onChange={(e) => setMatrixQuery(e.target.value)}
+            />
+          )}{" "}
+          {!selected ? (
+            <EmptyState title="Pilih role">
+              Permission role akan tampil di sini.
+            </EmptyState>
+          ) : permissionMatrix.rows.length === 0 ? (
+            <EmptyState title="Permission tidak ditemukan" />
+          ) : (
+            <div className="table-scroll permission-matrix-scroll"><table className="permission-matrix-table"><thead><tr><th>Modul</th>{permissionMatrix.columns.map(action => <th key={action}>{action.replaceAll("_", " ")}</th>)}</tr></thead><tbody>{permissionMatrix.rows.map(([module, entries]) => <tr key={module}><td><strong>{module}</strong></td>{permissionMatrix.columns.map(action => { const permission = entries.get(action); return <td key={action}>{permission ? <input aria-label={permission.key} type="checkbox" checked={selectedKeys.includes(permission.key)} disabled={selected.systemDefault || busy} onChange={e => setSelectedKeys(keys => e.target.checked ? [...keys, permission.key] : keys.filter(key => key !== permission.key))} /> : <span className="permission-empty">—</span>}</td>})}</tr>)}</tbody></table></div>
+          )}
+          {selected && <div className="rbac-matrix-footer"><button className="btn" type="button" onClick={() => void choose(selected)}>Batal</button><PendingButton className="btn primary" busy={busy} disabled={selected.systemDefault} onClick={() => setConfirmAction("permissions")}>Save Permission</PendingButton></div>}
+        </section>
+      </div>
+      {show && (
+        <div className="admin-modal-backdrop">
+          <section className="admin-modal" role="dialog" aria-modal="true">
+            <h2>{editing ? "Edit Role" : "Create Role"}</h2>
+            <form className="admin-user-form" onSubmit={saveRole}>
+              <label>
+                Role Name
+                <input
+                  name="name"
+                  required
+                  defaultValue={editing?.name ?? ""}
+                />
+              </label>
+              <label>
+                Description
+                <textarea
+                  name="description"
+                  rows={4}
+                  defaultValue={editing?.description ?? ""}
+                />
+              </label>
+              <div className="admin-modal-actions">
+                <button
+                  className="btn"
+                  type="button"
+                  onClick={() => {
+                    setShow(false);
+                    setEditing(null);
+                  }}
+                >
+                  Batal
+                </button>
+                <PendingButton className="btn primary" busy={busy}>
+                  Simpan
+                </PendingButton>
+              </div>
+            </form>
+          </section>
+        </div>
+      )}
+      {showAssign && (
+        <div className="admin-modal-backdrop">
+          <section className="admin-modal assign-role-modal" role="dialog" aria-modal="true">
+            <div className="admin-modal-head"><div><p className="eyebrow">ROLE ASSIGNMENT</p><h2>Assign {selected?.name}</h2><p className="muted">Pilih satu atau beberapa karyawan. Branch dan department tidak membatasi assignment.</p></div><button className="admin-icon-button" type="button" aria-label="Tutup" onClick={() => setShowAssign(false)}>×</button></div>
+            <form className="admin-user-search assign-user-search" onSubmit={e => { e.preventDefault(); void searchAssignUsers(); }}><input aria-label="Cari karyawan" placeholder="Cari berdasarkan nama atau email" value={userQuery} onChange={e => setUserQuery(e.target.value)} /><button className="btn" type="submit">Cari</button></form>
+            <div className="admin-role-picker">
+              {users === null ? <LoadingState label="Memuat karyawan…" /> : users.length === 0 ? <p className="muted assign-empty">Karyawan tidak ditemukan.</p> : users.map((u) => (
+                <label key={u.id}>
+                  <input
+                    type="checkbox"
+                    checked={selectedUsers.includes(u.id)}
+                    onChange={(e) =>
+                      setSelectedUsers((ids) =>
+                        e.target.checked
+                          ? [...ids, u.id]
+                          : ids.filter((id) => id !== u.id),
+                      )
+                    }
+                  />
+                  <span><strong>{u.name}</strong><small>{u.email}</small></span>
+                </label>
+              ))}
+            </div>
+            <div className="admin-modal-actions">
+              <button
+                className="btn"
+                type="button"
+                onClick={() => setShowAssign(false)}
+              >
+                Batal
+              </button>
+              <button
+                className="btn primary"
+                type="button"
+                disabled={!selectedUsers.length}
+                onClick={() => setConfirmAction("assign")}
+              >
+                Assign
+              </button>
+            </div>
+          </section>
+        </div>
+      )}
+    </>
+  );
+}

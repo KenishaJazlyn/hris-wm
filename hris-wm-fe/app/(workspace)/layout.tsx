@@ -1,2 +1,3 @@
 import { Workspace } from "@/components/workspace";
-export default function WorkspaceLayout({ children }: { children: React.ReactNode }) { return <Workspace>{children}</Workspace>; }
+import { Suspense } from "react";
+export default function WorkspaceLayout({ children }: { children: React.ReactNode }) { return <Suspense fallback={null}><Workspace>{children}</Workspace></Suspense>; }

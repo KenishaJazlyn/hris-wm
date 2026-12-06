@@ -160,10 +160,7 @@ func New(a *auth.Service, origins []string) *gin.Engine {
 			fail(c, 403, "Akses tidak diizinkan.")
 			return
 		}
-		ok(c, gin.H{"items": []any{}, "pagination": gin.H{"page": 1, "limit": 25, "totalItems": 0, "totalPages": 0}, "filters": gin.H{"status": "", "q": ""}})
-	})
-	secured.GET("/branches", func(c *gin.Context) {
-		rows, err := a.DB.QueryContext(c, `SELECT id,code,name FROM branches WHERE status='Active' ORDER BY name`)
+		rows, err := a.DB.QueryContext(c, `SELECT id,request_number,title,status,submitted_at FROM idp_requests WHERE owner_id=$1 AND status<>'Draft' ORDER BY submitted_at DESC`, u.ID)
 		if err != nil {
 			writeError(c, err)
 			return
@@ -171,9 +168,55 @@ func New(a *auth.Service, origins []string) *gin.Engine {
 		defer rows.Close()
 		items := []gin.H{}
 		for rows.Next() {
-			var id, code, name string
-			if rows.Scan(&id, &code, &name) == nil {
-				items = append(items, gin.H{"id": id, "code": code, "name": name})
+			var id, number, title, status string
+			var submitted *time.Time
+			if err = rows.Scan(&id, &number, &title, &status, &submitted); err != nil {
+				writeError(c, err)
+				return
+			}
+			items = append(items, gin.H{"id": id, "requestNumber": number, "service": "Individual Development Plan", "title": title, "status": status, "submittedAt": submitted, "href": "/services/idp/" + id})
+		}
+		if err = rows.Err(); err != nil {
+			writeError(c, err)
+			return
+		}
+		caseRows, caseErr := a.DB.QueryContext(c, `SELECT id,kind,request_number,title,status,submitted_at FROM people_cases WHERE owner_id=$1 AND kind IN ('loan','legal') ORDER BY submitted_at DESC`, u.ID)
+		if caseErr != nil {
+			writeError(c, caseErr)
+			return
+		}
+		defer caseRows.Close()
+		for caseRows.Next() {
+			var id, kind, number, title, status string
+			var submitted time.Time
+			if caseErr = caseRows.Scan(&id, &kind, &number, &title, &status, &submitted); caseErr != nil {
+				writeError(c, caseErr)
+				return
+			}
+			label := "Employee Loan"
+			if kind == "legal" {
+				label = "Legal Request"
+			}
+			items = append(items, gin.H{"id": id, "requestNumber": number, "service": label, "title": title, "status": status, "submittedAt": submitted, "href": "/services/" + kind + "/" + id})
+		}
+		if caseErr = caseRows.Err(); caseErr != nil {
+			writeError(c, caseErr)
+			return
+		}
+		ok(c, gin.H{"items": items, "pagination": gin.H{"page": 1, "limit": len(items), "totalItems": len(items), "totalPages": 1}, "filters": gin.H{"status": "", "q": ""}})
+	})
+	secured.GET("/branches", func(c *gin.Context) {
+		rows, err := a.DB.QueryContext(c, `SELECT id,code,name,status FROM branches WHERE status='Active' ORDER BY name`)
+		if err != nil {
+			writeError(c, err)
+			return
+		}
+		defer rows.Close()
+		items := []gin.H{}
+		for rows.Next() {
+			var id, code, name, status string
+			if rows.Scan(&id, &code, &name, &status) == nil {
+				items = append(items, gin.H{"id": id, "code": code, "name": name, "status": status})
 			}
 		}
 		ok(c, items)
@@ -202,7 +245,7 @@ func New(a *auth.Service, origins []string) *gin.Engine {
 		}
 		ok(c, items)
 	})
-	secured.GET("/admin/branches", func(c *gin.Context) { listBranches(c, a) })
+	secured.GET("/admin/branches", requirePermission(a, "branch.read"), func(c *gin.Context) { listBranches(c, a) })
 	admin := secured.Group("/admin")
 	admin.Use(requirePermission(a, "user.manage"))
 	admin.GET("/users", func(c *gin.Context) { listUsers(c, a) })
@@ -212,16 +255,22 @@ func New(a *auth.Service, origins []string) *gin.Engine {
 	admin.POST("/users/:id/activate", func(c *gin.Context) { setUserStatus(c, a, c.Param("id"), "Active") })
 	admin.POST("/users/:id/deactivate", func(c *gin.Context) { setUserStatus(c, a, c.Param("id"), "Inactive") })
 	admin.PUT("/users/:id/roles", func(c *gin.Context) { setUserRoles(c, a, c.Param("id")) })
-	admin.GET("/roles", func(c *gin.Context) { listRoles(c, a) })
-	admin.POST("/roles", func(c *gin.Context) { createRole(c, a) })
-	admin.PATCH("/roles/:id", func(c *gin.Context) { updateRole(c, a, c.Param("id")) })
-	admin.GET("/permissions", func(c *gin.Context) { listPermissions(c, a) })
-	admin.PUT("/roles/:id/permissions", func(c *gin.Context) { setRolePermissions(c, a, c.Param("id")) })
-	admin.GET("/audit-events", func(c *gin.Context) { listAudit(c, a) })
+	roles := secured.Group("/admin")
+	roles.Use(requirePermission(a, "role.read"))
+	roles.GET("/roles", func(c *gin.Context) { listRoles(c, a) })
+	roles.GET("/roles/:id/permissions", func(c *gin.Context) { getRolePermissions(c, a, c.Param("id")) })
+	roles.GET("/permissions", func(c *gin.Context) { listPermissions(c, a) })
+	roles.POST("/roles", requirePermission(a, "role.manage"), func(c *gin.Context) { createRole(c, a) })
+	roles.PATCH("/roles/:id", requirePermission(a, "role.manage"), func(c *gin.Context) { updateRole(c, a, c.Param("id")) })
+	roles.POST("/roles/:id/assign", requirePermission(a, "role.manage"), func(c *gin.Context) { assignRoleToUsers(c, a, c.Param("id")) })
+	roles.PUT("/roles/:id/permissions", requirePermission(a, "permission.configure"), func(c *gin.Context) { setRolePermissions(c, a, c.Param("id")) })
+	secured.GET("/admin/audit-events", requirePermission(a, "audit.read"), func(c *gin.Context) { listAudit(c, a) })
 	admin.POST("/divisions", func(c *gin.Context) { createDivision(c, a) })
 	admin.PATCH("/divisions/:id", func(c *gin.Context) { updateDivision(c, a, c.Param("id")) })
-	admin.POST("/branches", func(c *gin.Context) { createBranch(c, a) })
-	admin.PATCH("/branches/:id", func(c *gin.Context) { updateBranch(c, a, c.Param("id")) })
+	branchAdmin := secured.Group("/admin")
+	branchAdmin.Use(requirePermission(a, "branch.manage"))
+	branchAdmin.POST("/branches", func(c *gin.Context) { createBranch(c, a) })
+	branchAdmin.PATCH("/branches/:id", func(c *gin.Context) { updateBranch(c, a, c.Param("id")) })
 	secured.GET("/manpower/requests", func(c *gin.Context) { listManpower(c, a) })
 	secured.GET("/manpower/drafts", func(c *gin.Context) { listManpowerDrafts(c, a) })
 	secured.GET("/notifications", func(c *gin.Context) { listNotifications(c, a) })
@@ -262,6 +311,8 @@ func New(a *auth.Service, origins []string) *gin.Engine {
 	secured.POST("/manpower/requests/:id/approval-actions", func(c *gin.Context) { manpowerApproval(c, a, c.Param("id")) })
 	secured.POST("/manpower/requests/:id/recruitment-actions", func(c *gin.Context) { manpowerRecruitment(c, a, c.Param("id")) })
 	registerGARoutes(secured, a)
+	registerIDPRoutes(secured, a)
+	registerPeopleCaseRoutes(secured, a)
 	secured.GET("/wegrow/activities", func(c *gin.Context) { wegrowActivities(c, a) })
 	secured.POST("/wegrow/activities", func(c *gin.Context) { wegrowCreateActivity(c, a) })
 	secured.PATCH("/wegrow/activities/:id", func(c *gin.Context) { wegrowUpdateActivity(c, a, c.Param("id")) })
@@ -284,6 +335,7 @@ type adminUser struct {
 	Email         string   `json:"email"`
 	Department    string   `json:"department"`
 	BranchID      *string  `json:"branchId"`
+	BranchName    string   `json:"branchName"`
 	Status        string   `json:"status"`
 	SystemManaged bool     `json:"systemManaged"`
 	Roles         []string `json:"roles"`
@@ -367,6 +419,15 @@ func validateManpower(c *gin.Context, a *auth.Service, p manpowerRequest) error 
 }
 func listManpower(c *gin.Context, a *auth.Service) {
 	u, _ := current(c)
+	review := c.Query("view") == "review" || c.Query("view") == "" && a.Can(u, "manpower.read_queue")
+	if review && !a.Can(u, "manpower.read_queue") {
+		fail(c, 403, "Akses tidak diizinkan.")
+		return
+	}
+	if !review && !a.Can(u, "manpower.read_own") {
+		fail(c, 403, "Akses tidak diizinkan.")
+		return
+	}
 	q := strings.TrimSpace(c.Query("q"))
 	year := strings.TrimSpace(c.Query("year"))
 	month := strings.TrimSpace(c.Query("month"))
@@ -388,9 +449,12 @@ func listManpower(c *gin.Context, a *auth.Service) {
 		args = append(args, value)
 		where += " AND " + condition + " $" + strconv.Itoa(len(args))
 	}
-	if !a.Can(u, "manpower.read_queue") {
+	if !review {
 		args = append(args, u.ID)
 		where += " AND owner_id=$" + strconv.Itoa(len(args))
+	} else {
+		args = append(args, u.ID)
+		where += " AND owner_id<>$" + strconv.Itoa(len(args))
 	}
 	if year != "" {
 		add("EXTRACT(YEAR FROM submitted_at)::int=", year)
@@ -669,7 +733,7 @@ func submitManpower(c *gin.Context, a *auth.Service, id string) {
 	}
 	rows.Close()
 	for _, reviewerID := range reviewerIDs {
-		if _, err = tx.ExecContext(c, `INSERT INTO notifications(id,user_id,notification_type,title,body,target_path) VALUES($1,$2,'manpower_review','Manpower request perlu direview',$3,$4) ON CONFLICT DO NOTHING`, ksuid.New().String(), reviewerID, m.RequestNumber+" · "+m.Position, "/manpower/"+m.ID); err != nil {
+		if _, err = tx.ExecContext(c, `INSERT INTO notifications(id,user_id,notification_type,title,body,target_path) VALUES($1,$2,'manpower_review','Manpower request perlu direview',$3,$4) ON CONFLICT DO NOTHING`, ksuid.New().String(), reviewerID, m.RequestNumber+" · "+m.Position, "/manpower/"+m.ID+"?view=review"); err != nil {
 			writeError(c, err)
 			return
 		}
@@ -698,6 +762,10 @@ func manpowerApproval(c *gin.Context, a *auth.Service, id string) {
 	m, err := scanManpower(c, a, id)
 	if err != nil {
 		fail(c, 404, "Manpower request tidak ditemukan.")
+		return
+	}
+	if m.OwnerID == u.ID {
+		fail(c, 403, "Pemohon tidak dapat memverifikasi pengajuan sendiri.")
 		return
 	}
 	if (p.Action == "reject" || p.Action == "request_revision") && strings.TrimSpace(p.Note) == "" {
@@ -863,7 +931,7 @@ func manpowerRecruitment(c *gin.Context, a *auth.Service, id string) {
 }
 func scanAdminUser(c *gin.Context, a *auth.Service, id string) (adminUser, error) {
 	u := adminUser{Roles: []string{}}
-	err := a.DB.QueryRowContext(c, `SELECT id,name,email,COALESCE(department,''),branch_id,status,system_managed FROM users WHERE id=$1`, id).Scan(&u.ID, &u.Name, &u.Email, &u.Department, &u.BranchID, &u.Status, &u.SystemManaged)
+	err := a.DB.QueryRowContext(c, `SELECT u.id,u.name,u.email,COALESCE(u.department,''),u.branch_id,COALESCE(b.name,''),u.status,u.system_managed FROM users u LEFT JOIN branches b ON b.id=u.branch_id WHERE u.id=$1`, id).Scan(&u.ID, &u.Name, &u.Email, &u.Department, &u.BranchID, &u.BranchName, &u.Status, &u.SystemManaged)
 	if err != nil {
 		return u, err
 	}
@@ -942,6 +1010,7 @@ func createUser(c *gin.Context, a *auth.Service) {
 		Email      string   `json:"email"`
 		Department string   `json:"department"`
 		BranchID   *string  `json:"branchId"`
+		Status     string   `json:"status"`
 		Roles      []string `json:"roles"`
 	}
 	if !bind(c, &p) {
@@ -949,9 +1018,24 @@ func createUser(c *gin.Context, a *auth.Service) {
 	}
 	p.Name = strings.TrimSpace(p.Name)
 	p.Email = strings.ToLower(strings.TrimSpace(p.Email))
-	if p.Name == "" || p.Email == "" || !strings.Contains(p.Email, "@") {
+	if p.Name == "" || p.Email == "" || p.Status == "" {
 		fail(c, 400, "Nama dan email valid wajib diisi.")
 		return
+	}
+	if _, err := mail.ParseAddress(p.Email); err != nil || strings.ToLower(strings.TrimSpace(p.Email)) != p.Email {
+		fail(c, 400, "Format email tidak valid.")
+		return
+	}
+	if p.Status != "Active" && p.Status != "Inactive" {
+		fail(c, 400, "Status user tidak valid.")
+		return
+	}
+	if p.BranchID != nil && *p.BranchID != "" {
+		var active bool
+		if err := a.DB.QueryRowContext(c, `SELECT EXISTS(SELECT 1 FROM branches WHERE id=$1 AND status='Active')`, *p.BranchID).Scan(&active); err != nil || !active {
+			fail(c, 400, "Branch harus aktif.")
+			return
+		}
 	}
 	id := ksuid.New().String()
 	tx, err := a.DB.BeginTx(c, nil)
@@ -960,7 +1044,7 @@ func createUser(c *gin.Context, a *auth.Service) {
 		return
 	}
 	defer tx.Rollback()
-	_, err = tx.ExecContext(c, `INSERT INTO users(id,name,email,department,branch_id,status,created_at,updated_at) VALUES($1,$2,$3,$4,$5,'Active',now(),now())`, id, p.Name, p.Email, p.Department, p.BranchID)
+	_, err = tx.ExecContext(c, `INSERT INTO users(id,name,email,department,branch_id,status,created_at,updated_at) VALUES($1,$2,$3,$4,$5,$6,now(),now())`, id, p.Name, p.Email, p.Department, p.BranchID, p.Status)
 	if err != nil {
 		if strings.Contains(err.Error(), "users_email_normalized_uq") {
 			fail(c, 409, "Email sudah digunakan.")
@@ -979,7 +1063,11 @@ func createUser(c *gin.Context, a *auth.Service) {
 		return
 	}
 	actor, _ := current(c)
-	_, err = tx.ExecContext(c, `INSERT INTO audit_events(id,actor_id,action,target_type,target_id,summary) VALUES($1,$2,'user.created','user',$3,$4)`, ksuid.New().String(), actor.ID, id, p.Email)
+	afterData, _ := json.Marshal(map[string]any{
+		"id": id, "name": p.Name, "email": p.Email, "department": p.Department,
+		"branchId": p.BranchID, "status": p.Status, "roles": p.Roles,
+	})
+	_, err = tx.ExecContext(c, `INSERT INTO audit_events(id,actor_id,action,module,target_type,target_id,after_data,summary) VALUES($1,$2,'user.created','system_admin','user',$3,$4,$5)`, ksuid.New().String(), actor.ID, id, afterData, p.Email)
 	if err != nil {
 		writeError(c, err)
 		return
@@ -997,6 +1085,7 @@ func updateUser(c *gin.Context, a *auth.Service, id string) {
 		Email      *string `json:"email"`
 		Department *string `json:"department"`
 		BranchID   *string `json:"branchId"`
+		Status     *string `json:"status"`
 	}
 	if !bind(c, &p) {
 		return
@@ -1010,14 +1099,45 @@ func updateUser(c *gin.Context, a *auth.Service, id string) {
 		fail(c, 409, "User system-managed tidak dapat diubah.")
 		return
 	}
-	_, err := a.DB.ExecContext(c, `UPDATE users SET name=COALESCE($2,name),email=COALESCE(lower($3),email),department=COALESCE($4,department),branch_id=COALESCE($5,branch_id),updated_at=now() WHERE id=$1`, id, p.Name, p.Email, p.Department, p.BranchID)
+	var before adminUser
+	var beforeErr error
+	before, beforeErr = scanAdminUser(c, a, id)
+	if beforeErr != nil {
+		writeError(c, beforeErr)
+		return
+	}
+	if p.Email != nil {
+		*p.Email = strings.ToLower(strings.TrimSpace(*p.Email))
+		if _, err := mail.ParseAddress(*p.Email); err != nil {
+			fail(c, 400, "Format email tidak valid.")
+			return
+		}
+	}
+	if p.Status != nil && *p.Status != "Active" && *p.Status != "Inactive" {
+		fail(c, 400, "Status user tidak valid.")
+		return
+	}
+	if p.BranchID != nil && *p.BranchID != "" {
+		var active bool
+		if err := a.DB.QueryRowContext(c, `SELECT EXISTS(SELECT 1 FROM branches WHERE id=$1 AND status='Active')`, *p.BranchID).Scan(&active); err != nil || !active {
+			fail(c, 400, "Branch harus aktif.")
+			return
+		}
+	}
+	_, err := a.DB.ExecContext(c, `UPDATE users SET name=COALESCE($2,name),email=COALESCE(lower($3),email),department=COALESCE($4,department),branch_id=COALESCE($5,branch_id),status=COALESCE($6,status),updated_at=now() WHERE id=$1`, id, p.Name, p.Email, p.Department, p.BranchID, p.Status)
 	if err != nil {
+		if strings.Contains(err.Error(), "users_email_normalized_uq") {
+			fail(c, 409, "Email sudah digunakan.")
+			return
+		}
 		writeError(c, err)
 		return
 	}
 	actor, _ := current(c)
-	_, _ = a.DB.ExecContext(c, `INSERT INTO audit_events(id,actor_id,action,target_type,target_id,summary) VALUES($1,$2,'user.updated','user',$3,'profile updated')`, ksuid.New().String(), actor.ID, id)
 	u, _ := scanAdminUser(c, a, id)
+	beforeData, _ := json.Marshal(before)
+	afterData, _ := json.Marshal(u)
+	_, _ = a.DB.ExecContext(c, `INSERT INTO audit_events(id,actor_id,action,module,target_type,target_id,before_data,after_data,summary) VALUES($1,$2,'user.updated','system_admin','user',$3,$4,$5,'profile updated')`, ksuid.New().String(), actor.ID, id, beforeData, afterData)
 	ok(c, u)
 }
 func setUserStatus(c *gin.Context, a *auth.Service, id, status string) {
@@ -1030,14 +1150,26 @@ func setUserStatus(c *gin.Context, a *auth.Service, id, status string) {
 		fail(c, 409, "User system-managed tidak dapat dinonaktifkan.")
 		return
 	}
+	var before adminUser
+	var beforeErr error
+	before, beforeErr = scanAdminUser(c, a, id)
+	if beforeErr != nil {
+		writeError(c, beforeErr)
+		return
+	}
 	_, err := a.DB.ExecContext(c, `UPDATE users SET status=$2,updated_at=now() WHERE id=$1`, id, status)
 	if err != nil {
 		writeError(c, err)
 		return
 	}
+	if status == "Inactive" {
+		_, _ = a.DB.ExecContext(c, `DELETE FROM sessions WHERE user_id=$1`, id)
+	}
 	actor, _ := current(c)
-	_, _ = a.DB.ExecContext(c, `INSERT INTO audit_events(id,actor_id,action,target_type,target_id,summary) VALUES($1,$2,$3,'user',$4,$5)`, ksuid.New().String(), actor.ID, "user.status_changed", id, status)
 	u, _ := scanAdminUser(c, a, id)
+	beforeData, _ := json.Marshal(before)
+	afterData, _ := json.Marshal(u)
+	_, _ = a.DB.ExecContext(c, `INSERT INTO audit_events(id,actor_id,action,module,target_type,target_id,before_data,after_data,summary) VALUES($1,$2,'user.status_changed','system_admin','user',$3,$4,$5,'status changed')`, ksuid.New().String(), actor.ID, id, beforeData, afterData)
 	ok(c, u)
 }
 func assignRolesTx(c *gin.Context, tx *sql.Tx, id string, roles []string) error {
@@ -1095,7 +1227,7 @@ func setUserRoles(c *gin.Context, a *auth.Service, id string) {
 		return
 	}
 	actor, _ := current(c)
-	_, err = tx.ExecContext(c, `INSERT INTO audit_events(id,actor_id,action,target_type,target_id,summary) VALUES($1,$2,'user.roles_changed','user',$3,'roles updated')`, ksuid.New().String(), actor.ID, id)
+	_, err = tx.ExecContext(c, `INSERT INTO audit_events(id,actor_id,action,module,target_type,target_id,summary) VALUES($1,$2,'user.roles_changed','system_admin','user',$3,'roles updated')`, ksuid.New().String(), actor.ID, id)
 	if err != nil {
 		writeError(c, err)
 		return
@@ -1108,7 +1240,7 @@ func setUserRoles(c *gin.Context, a *auth.Service, id string) {
 	ok(c, u)
 }
 func listRoles(c *gin.Context, a *auth.Service) {
-	rows, err := a.DB.QueryContext(c, `SELECT id,role_key,name,description,is_system_default,is_assignable FROM roles ORDER BY is_system_default DESC,name`)
+	rows, err := a.DB.QueryContext(c, `SELECT r.id,r.role_key,r.name,r.description,r.is_system_default,r.is_assignable,count(ur.user_id) FROM roles r LEFT JOIN user_roles ur ON ur.role_id=r.id GROUP BY r.id ORDER BY r.is_system_default DESC,r.name`)
 	if err != nil {
 		writeError(c, err)
 		return
@@ -1118,10 +1250,11 @@ func listRoles(c *gin.Context, a *auth.Service) {
 	for rows.Next() {
 		var id, key, name, desc string
 		var sys, assign bool
-		if rows.Scan(&id, &key, &name, &desc, &sys, &assign) != nil {
+		var assignedUsers int
+		if rows.Scan(&id, &key, &name, &desc, &sys, &assign, &assignedUsers) != nil {
 			continue
 		}
-		items = append(items, gin.H{"id": id, "key": key, "name": name, "description": desc, "systemDefault": sys, "assignable": assign})
+		items = append(items, gin.H{"id": id, "key": key, "name": name, "description": desc, "systemDefault": sys, "assignable": assign, "assignedUsers": assignedUsers})
 	}
 	ok(c, items)
 }
@@ -1152,7 +1285,8 @@ func createRole(c *gin.Context, a *auth.Service) {
 		return
 	}
 	actor, _ := current(c)
-	_, _ = a.DB.ExecContext(c, `INSERT INTO audit_events(id,actor_id,action,target_type,target_id,summary) VALUES($1,$2,'role.created','role',$3,$4)`, ksuid.New().String(), actor.ID, id, p.Name)
+	after, _ := json.Marshal(gin.H{"name": p.Name, "description": p.Description})
+	_, _ = a.DB.ExecContext(c, `INSERT INTO audit_events(id,actor_id,action,module,target_type,target_id,after_data,summary) VALUES($1,$2,'role.created','system_admin','role',$3,$4,$5)`, ksuid.New().String(), actor.ID, id, after, p.Name)
 	listRoles(c, a)
 }
 
@@ -1173,13 +1307,20 @@ func updateRole(c *gin.Context, a *auth.Service, id string) {
 		fail(c, 409, "System Default role tidak dapat diubah.")
 		return
 	}
+	var beforeName, beforeDescription string
+	if err := a.DB.QueryRowContext(c, `SELECT name,description FROM roles WHERE id=$1`, id).Scan(&beforeName, &beforeDescription); err != nil {
+		writeError(c, err)
+		return
+	}
 	_, err := a.DB.ExecContext(c, `UPDATE roles SET name=COALESCE($2,name),description=COALESCE($3,description) WHERE id=$1`, id, p.Name, p.Description)
 	if err != nil {
 		writeError(c, err)
 		return
 	}
 	actor, _ := current(c)
-	_, _ = a.DB.ExecContext(c, `INSERT INTO audit_events(id,actor_id,action,target_type,target_id,summary) VALUES($1,$2,'role.updated','role',$3,'role metadata updated')`, ksuid.New().String(), actor.ID, id)
+	before, _ := json.Marshal(gin.H{"name": beforeName, "description": beforeDescription})
+	after, _ := json.Marshal(gin.H{"name": p.Name, "description": p.Description})
+	_, _ = a.DB.ExecContext(c, `INSERT INTO audit_events(id,actor_id,action,module,target_type,target_id,before_data,after_data,summary) VALUES($1,$2,'role.updated','system_admin','role',$3,$4,$5,'role metadata updated')`, ksuid.New().String(), actor.ID, id, before, after)
 	listRoles(c, a)
 }
 
@@ -1198,6 +1339,23 @@ func listPermissions(c *gin.Context, a *auth.Service) {
 		}
 	}
 	ok(c, items)
+}
+
+func getRolePermissions(c *gin.Context, a *auth.Service, id string) {
+	rows, err := a.DB.QueryContext(c, `SELECT p.permission_key FROM permissions p JOIN role_permissions rp ON rp.permission_id=p.id WHERE rp.role_id=$1 ORDER BY p.permission_key`, id)
+	if err != nil {
+		writeError(c, err)
+		return
+	}
+	defer rows.Close()
+	items := []string{}
+	for rows.Next() {
+		var key string
+		if rows.Scan(&key) == nil {
+			items = append(items, key)
+		}
+	}
+	ok(c, gin.H{"roleId": id, "permissionKeys": items})
 }
 
 func listDivisions(c *gin.Context, a *auth.Service) {
@@ -1256,7 +1414,15 @@ func updateDivision(c *gin.Context, a *auth.Service, id string) {
 	listDivisions(c, a)
 }
 func listBranches(c *gin.Context, a *auth.Service) {
-	rows, err := a.DB.QueryContext(c, `SELECT id,code,name,status FROM branches ORDER BY name`)
+	q := strings.TrimSpace(strings.ToLower(c.Query("q")))
+	status := strings.TrimSpace(c.Query("status"))
+	args := []any{"%" + q + "%"}
+	where := "WHERE (lower(b.code) LIKE $1 OR lower(b.name) LIKE $1)"
+	if status == "Active" || status == "Inactive" {
+		args = append(args, status)
+		where += " AND b.status=$2"
+	}
+	rows, err := a.DB.QueryContext(c, `SELECT b.id,b.code,b.name,b.status,COUNT(u.id) FROM branches b LEFT JOIN users u ON u.branch_id=b.id `+where+` GROUP BY b.id ORDER BY b.name`, args...)
 	if err != nil {
 		writeError(c, err)
 		return
@@ -1265,8 +1431,9 @@ func listBranches(c *gin.Context, a *auth.Service) {
 	items := []gin.H{}
 	for rows.Next() {
 		var id, code, name, status string
-		if rows.Scan(&id, &code, &name, &status) == nil {
-			items = append(items, gin.H{"id": id, "code": code, "name": name, "status": status})
+		var employeeCount int
+		if rows.Scan(&id, &code, &name, &status, &employeeCount) == nil {
+			items = append(items, gin.H{"id": id, "code": code, "name": name, "status": status, "employeeCount": employeeCount})
 		}
 	}
 	ok(c, items)
@@ -1288,6 +1455,10 @@ func createBranch(c *gin.Context, a *auth.Service) {
 	if status == "" {
 		status = "Active"
 	}
+	if status != "Active" && status != "Inactive" {
+		fail(c, 400, "Status branch tidak valid.")
+		return
+	}
 	_, err := a.DB.ExecContext(c, `INSERT INTO branches(id,code,name,status) VALUES($1,$2,$3,$4)`, ksuid.New().String(), strings.ToUpper(strings.TrimSpace(p.Code)), strings.TrimSpace(p.Name), status)
 	if err != nil {
 		fail(c, 409, "Code branch sudah digunakan.")
@@ -1303,12 +1474,62 @@ func updateBranch(c *gin.Context, a *auth.Service, id string) {
 	if !bind(c, &p) {
 		return
 	}
+	if p.Status != nil && *p.Status != "Active" && *p.Status != "Inactive" {
+		fail(c, 400, "Status branch tidak valid.")
+		return
+	}
+	if p.Name != nil && strings.TrimSpace(*p.Name) == "" {
+		fail(c, 400, "Nama branch tidak boleh kosong.")
+		return
+	}
+	var before []byte
+	if err := a.DB.QueryRowContext(c, `SELECT json_build_object('code',code,'name',name,'status',status) FROM branches WHERE id=$1`, id).Scan(&before); err != nil {
+		fail(c, 404, "Branch tidak ditemukan.")
+		return
+	}
 	_, err := a.DB.ExecContext(c, `UPDATE branches SET name=COALESCE($2,name),status=COALESCE($3,status),updated_at=now() WHERE id=$1`, id, p.Name, p.Status)
 	if err != nil {
 		writeError(c, err)
 		return
 	}
+	actor, _ := current(c)
+	var after []byte
+	_ = a.DB.QueryRowContext(c, `SELECT json_build_object('code',code,'name',name,'status',status) FROM branches WHERE id=$1`, id).Scan(&after)
+	_, _ = a.DB.ExecContext(c, `INSERT INTO audit_events(id,actor_id,action,module,target_type,target_id,before_data,after_data,summary) VALUES($1,$2,$3,'system_admin','branch',$4,$5,$6,'')`, ksuid.New().String(), actor.ID, "branch.updated", id, before, after)
 	listBranches(c, a)
+}
+
+func auditActionLabel(action string) string {
+	switch action {
+	case "branch.updated", "user.updated", "role.updated":
+		return "mengubah"
+	case "branch.created", "user.created", "role.created":
+		return "membuat"
+	case "role.permissions_changed":
+		return "mengubah permission"
+	case "role.users_assigned":
+		return "memberikan role"
+	case "user.roles_changed":
+		return "mengubah role"
+	case "user.status_changed":
+		return "mengubah status"
+	default:
+		return strings.ReplaceAll(strings.TrimPrefix(action, "system_admin."), "_", " ")
+	}
+}
+func auditJSON(data []byte) string {
+	if len(data) == 0 {
+		return "{}"
+	}
+	var v any
+	if json.Unmarshal(data, &v) != nil {
+		return "{}"
+	}
+	out, _ := json.Marshal(v)
+	return string(out)
+}
+func auditDisplaySummary(actor, action, typ, target string, before, after []byte) string {
+	return fmt.Sprintf("%s %s %s/%s %s -> %s", actor, auditActionLabel(action), typ, target, auditJSON(before), auditJSON(after))
 }
 
 func setRolePermissions(c *gin.Context, a *auth.Service, id string) {
@@ -1326,6 +1547,17 @@ func setRolePermissions(c *gin.Context, a *auth.Service, id string) {
 	if system {
 		fail(c, 409, "Permission System Default role tidak dapat diubah.")
 		return
+	}
+	old := []string{}
+	oldRows, _ := a.DB.QueryContext(c, `SELECT p.permission_key FROM permissions p JOIN role_permissions rp ON rp.permission_id=p.id WHERE rp.role_id=$1 ORDER BY p.permission_key`, id)
+	if oldRows != nil {
+		defer oldRows.Close()
+		for oldRows.Next() {
+			var key string
+			if oldRows.Scan(&key) == nil {
+				old = append(old, key)
+			}
+		}
 	}
 	tx, err := a.DB.BeginTx(c, nil)
 	if err != nil {
@@ -1350,7 +1582,9 @@ func setRolePermissions(c *gin.Context, a *auth.Service, id string) {
 		}
 	}
 	actor, _ := current(c)
-	_, err = tx.ExecContext(c, `INSERT INTO audit_events(id,actor_id,action,target_type,target_id,summary) VALUES($1,$2,'role.permissions_changed','role',$3,'permissions replaced')`, ksuid.New().String(), actor.ID, id)
+	before, _ := json.Marshal(old)
+	after, _ := json.Marshal(p.PermissionKeys)
+	_, err = tx.ExecContext(c, `INSERT INTO audit_events(id,actor_id,action,module,target_type,target_id,before_data,after_data,summary) VALUES($1,$2,'role.permissions_changed','system_admin','role',$3,$4,$5,'permissions replaced')`, ksuid.New().String(), actor.ID, id, before, after)
 	if err != nil {
 		writeError(c, err)
 		return
@@ -1361,8 +1595,87 @@ func setRolePermissions(c *gin.Context, a *auth.Service, id string) {
 	}
 	ok(c, gin.H{"roleId": id, "permissionKeys": p.PermissionKeys})
 }
+
+func assignRoleToUsers(c *gin.Context, a *auth.Service, roleID string) {
+	var p struct {
+		UserIDs []string `json:"userIds"`
+	}
+	if !bind(c, &p) {
+		return
+	}
+	var assignable bool
+	var roleKey string
+	if err := a.DB.QueryRowContext(c, `SELECT is_assignable,role_key FROM roles WHERE id=$1`, roleID).Scan(&assignable, &roleKey); err != nil {
+		fail(c, 404, "Role tidak ditemukan.")
+		return
+	}
+	if !assignable || roleKey == "superadmin" {
+		fail(c, 409, "Role ini tidak dapat di-assign.")
+		return
+	}
+	tx, err := a.DB.BeginTx(c, nil)
+	if err != nil {
+		writeError(c, err)
+		return
+	}
+	defer tx.Rollback()
+	for _, userID := range p.UserIDs {
+		var managed bool
+		if err := tx.QueryRowContext(c, `SELECT system_managed FROM users WHERE id=$1`, userID).Scan(&managed); err != nil {
+			fail(c, 404, "User tidak ditemukan.")
+			return
+		}
+		if managed {
+			fail(c, 409, "User system-managed tidak dapat diubah.")
+			return
+		}
+		if _, err := tx.ExecContext(c, `INSERT INTO user_roles(user_id,role_id) VALUES($1,$2) ON CONFLICT DO NOTHING`, userID, roleID); err != nil {
+			writeError(c, err)
+			return
+		}
+	}
+	actor, _ := current(c)
+	after, _ := json.Marshal(p.UserIDs)
+	if _, err = tx.ExecContext(c, `INSERT INTO audit_events(id,actor_id,action,module,target_type,target_id,after_data,summary) VALUES($1,$2,'role.users_assigned','system_admin','role',$3,$4,'role assigned to users')`, ksuid.New().String(), actor.ID, roleID, after); err != nil {
+		writeError(c, err)
+		return
+	}
+	if err = tx.Commit(); err != nil {
+		writeError(c, err)
+		return
+	}
+	ok(c, gin.H{"roleId": roleID, "userIds": p.UserIDs})
+}
 func listAudit(c *gin.Context, a *auth.Service) {
-	rows, err := a.DB.QueryContext(c, `SELECT id,action,target_type,target_id,summary,created_at FROM audit_events ORDER BY created_at DESC LIMIT 100`)
+	q := strings.TrimSpace(strings.ToLower(c.Query("q")))
+	page, _ := strconv.Atoi(c.DefaultQuery("page", "1"))
+	if page < 1 {
+		page = 1
+	}
+	limit, _ := strconv.Atoi(c.DefaultQuery("limit", "25"))
+	if limit < 1 || limit > 100 {
+		limit = 25
+	}
+	module := strings.TrimSpace(strings.ToLower(c.Query("module")))
+	action := strings.TrimSpace(strings.ToLower(c.Query("action")))
+	like := "%" + q + "%"
+	filters := "(lower(action) LIKE $1 OR lower(target_type) LIKE $1 OR lower(target_id) LIKE $1 OR lower(summary) LIKE $1)"
+	args := []any{like}
+	if module != "" {
+		args = append(args, module)
+		filters += " AND lower(module)=$" + strconv.Itoa(len(args))
+	}
+	if action != "" {
+		args = append(args, action)
+		filters += " AND lower(action)=$" + strconv.Itoa(len(args))
+	}
+	var total int
+	if err := a.DB.QueryRowContext(c, `SELECT count(*) FROM audit_events WHERE `+filters, args...).Scan(&total); err != nil {
+		writeError(c, err)
+		return
+	}
+	args = append(args, limit, (page-1)*limit)
+	rows, err := a.DB.QueryContext(c, `SELECT e.id,e.action,e.module,e.target_type,e.target_id,e.summary,e.created_at,COALESCE(u.name,'System'),e.before_data,e.after_data FROM audit_events e LEFT JOIN users u ON u.id=e.actor_id WHERE `+filters+` ORDER BY e.created_at DESC LIMIT $`+strconv.Itoa(len(args)-1)+` OFFSET $`+strconv.Itoa(len(args)), args...)
 	if err != nil {
 		writeError(c, err)
 		return
@@ -1370,14 +1683,19 @@ func listAudit(c *gin.Context, a *auth.Service) {
 	defer rows.Close()
 	items := []gin.H{}
 	for rows.Next() {
-		var id, action, typ, target, summary string
+		var id, action, module, typ, target, summary, actor string
 		var at time.Time
-		if rows.Scan(&id, &action, &typ, &target, &summary, &at) != nil {
+		var before, after []byte
+		if rows.Scan(&id, &action, &module, &typ, &target, &summary, &at, &actor, &before, &after) != nil {
 			continue
 		}
-		items = append(items, gin.H{"id": id, "action": action, "targetType": typ, "targetId": target, "summary": summary, "createdAt": at})
+		displaySummary := summary
+		if strings.TrimSpace(displaySummary) == "" {
+			displaySummary = auditDisplaySummary(actor, action, typ, target, before, after)
+		}
+		items = append(items, gin.H{"id": id, "action": action, "actionLabel": auditActionLabel(action), "module": module, "targetType": typ, "targetId": target, "summary": displaySummary, "actor": actor, "createdAt": at, "beforeData": json.RawMessage(before), "afterData": json.RawMessage(after)})
 	}
-	ok(c, items)
+	ok(c, gin.H{"items": items, "pagination": gin.H{"page": page, "limit": limit, "totalItems": total, "totalPages": (total + limit - 1) / limit}})
 }
 
 type wegrowActivity struct {
@@ -1580,8 +1898,7 @@ func wegrowSubmissions(c *gin.Context, a *auth.Service) {
 	where := "owner_id=$1"
 	args := []any{u.ID}
 	if review {
-		where = "TRUE"
-		args = nil
+		where = "s.owner_id<>$1"
 	}
 	rows, err := a.DB.QueryContext(c, `SELECT s.id,u.name,a.name,a.unit,s.quantity,s.rate_snapshot,s.potential_seeds,s.period_key,s.status,s.evidence,s.activity_details,s.note,s.submitted_at,s.updated_at FROM wegrow_submissions s JOIN wegrow_activities a ON a.id=s.activity_id JOIN users u ON u.id=s.owner_id WHERE `+where+` ORDER BY s.submitted_at DESC`, args...)
 	if err != nil {
@@ -1787,6 +2104,10 @@ func wegrowDecision(c *gin.Context, a *auth.Service, id, next string) {
 		writeError(c, err)
 		return
 	}
+	if owner == u.ID {
+		fail(c, 403, "Pemohon tidak dapat memverifikasi pengajuan sendiri.")
+		return
+	}
 	if status != "Pending" && status != "Need Revision" {
 		fail(c, 409, "Submission sudah diproses.")
 		return
@@ -1825,6 +2146,7 @@ func wegrowDecision(c *gin.Context, a *auth.Service, id, next string) {
 	}
 	wegrowSubmission(c, a, id)
 }
+
 func wegrowLeaderboard(c *gin.Context, a *auth.Service) {
 	u, _ := current(c)
 	period := c.DefaultQuery("period", "all")
@@ -1888,6 +2210,10 @@ func bind(c *gin.Context, v any) bool {
 	d := json.NewDecoder(c.Request.Body)
 	d.DisallowUnknownFields()
 	if err := d.Decode(v); err != nil {
+		if strings.HasPrefix(err.Error(), "json: unknown field ") {
+			fail(c, 400, "Field payload tidak dikenal: "+strings.TrimPrefix(err.Error(), "json: unknown field "))
+			return false
+		}
 		fail(c, 400, "Payload JSON tidak valid.")
 		return false
 	}

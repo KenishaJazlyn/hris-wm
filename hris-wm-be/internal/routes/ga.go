@@ -53,11 +53,23 @@ func gaAllowed(a *auth.Service, u auth.User, x gaRequest) bool {
 }
 func listGA(c *gin.Context, a *auth.Service) {
 	u, _ := current(c)
+	review := c.Query("view") == "review" || c.Query("view") == "" && a.Can(u, "ga.read_queue")
+	if review && !a.Can(u, "ga.read_queue") {
+		fail(c, 403, "Akses tidak diizinkan.")
+		return
+	}
+	if !review && !a.Can(u, "ga.read_own") {
+		fail(c, 403, "Akses tidak diizinkan.")
+		return
+	}
 	args := []any{}
 	where := "WHERE status <> 'Draft'"
-	if !a.Can(u, "ga.read_queue") {
+	if !review {
 		args = append(args, u.ID)
 		where += " AND owner_id=$1"
+	} else {
+		args = append(args, u.ID)
+		where += " AND owner_id<>$1"
 	}
 	rows, err := a.DB.QueryContext(c, `SELECT id FROM ga_requests `+where+` ORDER BY CASE urgency WHEN 'P0' THEN 1 WHEN 'P1' THEN 2 ELSE 3 END,submitted_at ASC`, args...)
 	if err != nil {
@@ -75,7 +87,7 @@ func listGA(c *gin.Context, a *auth.Service) {
 			}
 		}
 	}
-	ok(c, gin.H{"items": items, "reviewer": a.Can(u, "ga.read_queue")})
+	ok(c, gin.H{"items": items, "reviewer": review})
 }
 func createGA(c *gin.Context, a *auth.Service) {
 	u, _ := current(c)
@@ -313,7 +325,7 @@ func createGA(c *gin.Context, a *auth.Service) {
 					requestLabel = "laporan kerusakan: " + p.ItemName
 				}
 				body := fmt.Sprintf("%s mengajukan request %q (No. %s). Mohon ditinjau.", u.Name, requestLabel, number)
-				_, _ = a.DB.ExecContext(c, `INSERT INTO notifications(id,user_id,notification_type,title,body,target_path) VALUES($1,$2,'ga_review','Pengajuan General Affairs baru',$3,$4)`, ksuid.New().String(), reviewer, body, "/ga/"+id)
+				_, _ = a.DB.ExecContext(c, `INSERT INTO notifications(id,user_id,notification_type,title,body,target_path) VALUES($1,$2,'ga_review','Pengajuan General Affairs baru',$3,$4)`, ksuid.New().String(), reviewer, body, "/ga/"+id+"?view=review")
 			}
 		}
 	}
@@ -396,6 +408,10 @@ func gaAction(c *gin.Context, a *auth.Service, id, next string) {
 	}
 	if err != nil {
 		writeError(c, err)
+		return
+	}
+	if owner == u.ID {
+		fail(c, 403, "Pemohon tidak dapat memverifikasi pengajuan sendiri.")
 		return
 	}
 	if (next == "Under Review" && status != "Submitted") || (next != "Under Review" && status != "Under Review") {

@@ -1,11 +1,15 @@
 "use client";
 
+import { RequestStatusBadge } from "@/components/request-detail";
+import { StatusKpis } from "@/components/status-kpis";
+
 import { useEffect, useMemo, useState } from "react";
 import Link from "next/link";
-import { useRouter } from "next/navigation";
+import { useRouter, useSearchParams } from "next/navigation";
 import { api } from "@/lib/api";
 import { PageBanner } from "@/components/workspace";
 import { useToast } from "@/components/toast";
+import { ActionButton, LoadingState } from "@/components/admin-ui";
 
 type Branch = { id: string; name: string };
 type DamageType = { id: string; code: string; name: string; status: string };
@@ -13,6 +17,7 @@ type DamagePhoto = { file: File; preview: string };
 type Profile = { name: string; department: string; permissions?: string[] };
 type RequestItem = {
   id: string;
+  ownerId: string;
   requestNumber: string;
   requestType: string;
   itemName: string;
@@ -64,8 +69,9 @@ const months = [
 
 export default function GAPage() {
   const router = useRouter();
+  const reviewView = useSearchParams().get("view") === "review";
   const toast = useToast();
-  const [items, setItems] = useState<RequestItem[]>([]);
+  const [items, setItems] = useState<RequestItem[] | null>(null);
   const [branches, setBranches] = useState<Branch[]>([]);
   const [damageTypes, setDamageTypes] = useState<DamageType[]>([]);
   const [photos, setPhotos] = useState<DamagePhoto[]>([]);
@@ -77,6 +83,7 @@ export default function GAPage() {
   const [drawer, setDrawer] = useState(false);
   const [form, setForm] = useState<GAForm>(emptyForm);
   const [query, setQuery] = useState("");
+  const [page, setPage] = useState(1);
   const [filters, setFilters] = useState({
     month: "",
     branch: "",
@@ -88,13 +95,15 @@ export default function GAPage() {
     null,
   );
   const [startingReview, setStartingReview] = useState(false);
-  const canReview = (profile?.permissions ?? []).includes("ga.review");
+  const canReview = reviewView && (profile?.permissions ?? []).includes("ga.review");
 
   async function load() {
+    setItems(null);
     try {
-      const result = await api<{ items: RequestItem[] }>("ga/requests");
+      const result = await api<{ items: RequestItem[] }>(`ga/requests?view=${reviewView ? "review" : "own"}`);
       setItems(result.items);
     } catch (error) {
+      setItems([]);
       toast((error as Error).message);
     }
   }
@@ -109,11 +118,11 @@ export default function GAPage() {
     api<Profile>("me")
       .then(setProfile)
       .catch((error) => toast((error as Error).message));
-  }, []);
+  }, [reviewView]);
 
   const shown = useMemo(
     () =>
-      items.filter((item) => {
+      (items ?? []).filter((item) => {
         const date = item.submittedAt ? new Date(item.submittedAt) : null;
         const search = `${item.requestNumber} ${item.itemName} ${item.status}`
           .toLowerCase()
@@ -130,6 +139,8 @@ export default function GAPage() {
       }),
     [items, tab, query, filters],
   );
+  const totalPages = Math.max(1, Math.ceil(shown.length / 10));
+  useEffect(() => { setPage(1); }, [tab, query, filters]);
   const update = (key: keyof GAForm, value: string | number) =>
     setForm((current) => ({ ...current, [key]: value }));
   const openTypePicker = () => setTypePickerOpen(true);
@@ -270,17 +281,6 @@ export default function GAPage() {
       setStartingReview(false);
     }
   }
-  const stats = [
-    ["Total Request", items.length],
-    [
-      "Menunggu Review",
-      items.filter((item) =>
-        ["Submitted", "Under Review"].includes(item.status),
-      ).length,
-    ],
-    ["Disetujui", items.filter((item) => item.status === "Approved").length],
-    ["Selesai", items.filter((item) => item.status === "Completed").length],
-  ];
   const resetFilters = () => {
     const clear = { month: "", branch: "", status: "", urgency: "" };
     setFilters(clear);
@@ -291,22 +291,15 @@ export default function GAPage() {
     <>
       <PageBanner
         eyebrow="WM CENTER · GENERAL AFFAIRS"
-        title="General Affairs Request"
-        description="Ajukan kebutuhan barang atau laporkan perbaikan fasilitas."
-        action={
+        title={reviewView ? "Verifikasi GA" : "Layanan Umum"}
+        description={reviewView ? "Tinjau pengajuan barang dan perbaikan dari karyawan lain." : "Ajukan kebutuhan barang atau laporkan perbaikan fasilitas."}
+        action={!reviewView ?
           <button className="btn primary" onClick={openTypePicker}>
-            ＋ Add Request
+            ＋ Buat Pengajuan
           </button>
-        }
+        : undefined}
       />
-      <div className="manpower-stats">
-        {stats.map(([label, value]) => (
-          <div key={String(label)}>
-            <small>{label}</small>
-            <strong>{value}</strong>
-          </div>
-        ))}
-      </div>
+      <StatusKpis items={items ?? []} statuses={["Submitted","Under Review","Need Revision","Approved","Rejected","Completed"]} />
       <section className="panel ga-list-panel">
         <div className="ga-tabs" role="tablist">
           <button
@@ -315,7 +308,7 @@ export default function GAPage() {
           >
             Permintaan Barang{" "}
             <span>
-              {items.filter((item) => item.requestType === "Goods").length}
+              {items?.filter((item) => item.requestType === "Goods").length ?? "—"}
             </span>
           </button>
           <button
@@ -324,7 +317,7 @@ export default function GAPage() {
           >
             Perbaikan / Kerusakan{" "}
             <span>
-              {items.filter((item) => item.requestType === "Damage").length}
+              {items?.filter((item) => item.requestType === "Damage").length ?? "—"}
             </span>
           </button>
         </div>
@@ -356,15 +349,16 @@ export default function GAPage() {
             </button>
           </div>
         </div>
-        {shown.length === 0 ? (
+        {items === null ? <LoadingState label="Memuat request…" /> : shown.length === 0 ? (
           <div className="empty-state">
             <h3>Belum ada request</h3>
             <p>Request pada tab ini akan tampil di sini.</p>
-            <button className="btn primary" onClick={openTypePicker}>
-              ＋ Add Request
-            </button>
+            {!reviewView && <button className="btn primary" onClick={openTypePicker}>
+              ＋ Buat Pengajuan
+            </button>}
           </div>
         ) : (
+          <>
           <div className="table-scroll">
             <table>
               <thead>
@@ -374,26 +368,26 @@ export default function GAPage() {
                   <th>Urgensi</th>
                   <th>Status</th>
                   <th>Tanggal</th>
-                  {canReview && <th>Aksi</th>}
+                  <th>Aksi</th>
                 </tr>
               </thead>
               <tbody>
-                {shown.map((item) => (
+                {shown.slice((page - 1) * 10, page * 10).map((item) => (
                   <tr
                     key={item.id}
                     className="clickable-row"
                     tabIndex={0}
-                    onClick={() => router.push(`/ga/${item.id}`)}
+                    onClick={() => router.push(`/ga/${item.id}${reviewView ? "?view=review" : ""}`)}
                     onKeyDown={(event) => {
                       if (event.key === "Enter" || event.key === " ") {
                         event.preventDefault();
-                        router.push(`/ga/${item.id}`);
+                        router.push(`/ga/${item.id}${reviewView ? "?view=review" : ""}`);
                       }
                     }}
                   >
                     <td>
                       <Link
-                        href={`/ga/${item.id}`}
+                        href={`/ga/${item.id}${reviewView ? "?view=review" : ""}`}
                         onClick={(event) => event.stopPropagation()}
                       >
                         {item.requestNumber}
@@ -401,31 +395,30 @@ export default function GAPage() {
                     </td>
                     <td>{item.itemName || "—"}</td>
                     <td>{item.urgency}</td>
-                    <td>{item.status}</td>
+                    <td><RequestStatusBadge status={item.status}/></td>
                     <td>
                       {item.submittedAt
                         ? new Date(item.submittedAt).toLocaleDateString("id-ID")
                         : "—"}
                     </td>
-                    {canReview && (
-                      <td>
-                        <button
-                          className="btn sm primary"
-                          disabled={item.status !== "Submitted"}
+                    <td>
+                      <Link className="btn sm" href={`/ga/${item.id}${reviewView ? "?view=review" : ""}`} onClick={(event) => event.stopPropagation()}>Detail</Link>
+                      {canReview && item.status === "Submitted" ? <ActionButton
+                          variant="activate"
+                          icon="activate"
                           onClick={(event) => {
                             event.stopPropagation();
                             setStartReviewItem(item);
                           }}
-                        >
-                          {item.status === "Submitted" ? "Start Review" : "—"}
-                        </button>
-                      </td>
-                    )}
+                        >Mulai Peninjauan</ActionButton> : null}
+                    </td>
                   </tr>
                 ))}
               </tbody>
             </table>
           </div>
+            <div className="admin-pagination table-pagination"><button className="btn" disabled={page <= 1} onClick={() => setPage(page - 1)}>Sebelumnya</button><span>Halaman {page} dari {totalPages}</span><button className="btn" disabled={page >= totalPages} onClick={() => setPage(page + 1)}>Berikutnya</button></div>
+          </>
         )}
       </section>
       {typePickerOpen && (
@@ -518,9 +511,9 @@ export default function GAPage() {
             <label>
               Bulan
               <select
-                value={draft.month}
+                value={filters.month}
                 onChange={(event) =>
-                  setDraft({ ...draft, month: event.target.value })
+                  setFilters((current) => ({ ...current, month: event.target.value }))
                 }
               >
                 <option value="">Semua bulan</option>
@@ -534,9 +527,9 @@ export default function GAPage() {
             <label>
               Cabang
               <select
-                value={draft.branch}
+                value={filters.branch}
                 onChange={(event) =>
-                  setDraft({ ...draft, branch: event.target.value })
+                  setFilters((current) => ({ ...current, branch: event.target.value }))
                 }
               >
                 <option value="">Semua cabang</option>
@@ -550,9 +543,9 @@ export default function GAPage() {
             <label>
               Status
               <select
-                value={draft.status}
+                value={filters.status}
                 onChange={(event) =>
-                  setDraft({ ...draft, status: event.target.value })
+                  setFilters((current) => ({ ...current, status: event.target.value }))
                 }
               >
                 <option value="">Semua status</option>
@@ -571,9 +564,9 @@ export default function GAPage() {
             <label>
               Urgensi
               <select
-                value={draft.urgency}
+                value={filters.urgency}
                 onChange={(event) =>
-                  setDraft({ ...draft, urgency: event.target.value })
+                  setFilters((current) => ({ ...current, urgency: event.target.value }))
                 }
               >
                 <option value="">Semua urgensi</option>
@@ -585,15 +578,6 @@ export default function GAPage() {
             <div className="filter-drawer-actions">
               <button className="btn" onClick={resetFilters}>
                 Reset
-              </button>
-              <button
-                className="btn primary"
-                onClick={() => {
-                  setFilters(draft);
-                  setDrawer(false);
-                }}
-              >
-                Terapkan Filter
               </button>
             </div>
           </aside>

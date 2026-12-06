@@ -112,12 +112,68 @@
 .hris-admin .master-tabs { display:flex; gap:4px; margin-bottom:16px; border-bottom:1px solid var(--line); }
 .hris-admin .master-tabs button { padding:10px 16px; border:0; border-bottom:3px solid transparent; color:var(--muted); background:transparent; cursor:pointer; font-weight:650; }
 .hris-admin .master-tabs button.active { color:var(--primary); border-bottom-color:var(--primary); }
+.hris-admin .user-management-tabs a { display:inline-flex; padding:10px 16px; border-bottom:3px solid transparent; color:var(--muted); text-decoration:none; font-weight:650; }
+.hris-admin .user-management-tabs a.active { color:var(--primary); border-bottom-color:var(--primary); }
+.hris-admin .user-management-roles { grid-template-columns:1fr; }
+.hris-admin .user-management-roles .permission-matrix-panel { display:none; }
+.hris-admin .user-management-rbac { grid-template-columns:1fr; }
+.hris-admin .roles-rbac-layout.user-management-rbac { grid-template-columns:minmax(260px,.3fr) minmax(0,.7fr); }
+.hris-admin .user-management-rbac .roles-list-panel { display:none; }
+.hris-admin .user-management-rbac .permission-matrix-panel { display:block; min-height:420px; }
+.hris-admin .user-management-rbac { grid-template-columns:minmax(0,1fr) !important; }
+.hris-admin .rbac-role-select-label { display:flex; flex-direction:column; align-items:flex-start; gap:6px; flex:0 0 auto; color:var(--ink); font-size:13px; font-weight:750; }
+.hris-admin .rbac-role-select { min-width:240px; padding:10px 12px; border:1px solid #dbe3ee; border-radius:9px; background:#fff; color:var(--ink); font-weight:600; }
+.hris-admin .rbac-role-summary { min-width:0; flex:1; }
+.hris-admin .rbac-role-summary h2 { margin:0; font-size:20px; }
+.hris-admin .rbac-role-summary p { margin:4px 0 0; color:#77869a; font-size:12px; }
+.hris-admin .rbac-role-actions { display:flex; flex:0 0 auto; align-items:center; gap:8px; }
+.hris-admin .rbac-matrix-footer { display:flex; justify-content:flex-end; gap:10px; margin-top:20px; padding-top:16px; border-top:1px solid #e2e8f0; }
+.hris-admin .permission-matrix-scroll { margin-top:18px; }
+.hris-admin .permission-matrix-table { min-width:760px; }
+.hris-admin .permission-matrix-table th,.hris-admin .permission-matrix-table td { text-align:center; vertical-align:middle; }
+.hris-admin .permission-matrix-table th:first-child,.hris-admin .permission-matrix-table td:first-child { min-width:220px; text-align:left; }
+.hris-admin .permission-matrix-table input { width:19px; height:19px; accent-color:var(--primary); }
+.hris-admin .permission-empty { color:#b5bfcc; }
+.hris-admin .roles-table { min-width:720px; }
+.hris-admin .roles-table td { vertical-align:middle; }
+.hris-admin .roles-table td:first-child { min-width:180px; }
+.hris-admin .roles-table td:nth-child(2) { width:42%; }
+.hris-admin .roles-table .role-item-actions { flex-wrap:wrap; align-items:center; }
 .hris-admin .admin-user-search input { min-height:40px; min-width:240px; padding:8px 11px; border:1px solid var(--line); border-radius:8px; background:var(--paper); }
 .hris-admin .admin-user-note { display:block; color:var(--muted); font-size:11px; }
 .hris-admin .admin-user-actions { display:flex; gap:10px; white-space:nowrap; }
-.hris-admin .admin-pagination { display:flex; justify-content:flex-end; align-items:center; gap:12px; padding-top:18px; color:var(--muted); font-size:12px; }
+.hris-admin .admin-pagination { display:flex; justify-content:flex-end; align-items:center; flex-wrap:wrap; gap:12px; width:100%; max-width:100%; min-width:0; box-sizing:border-box; padding-top:18px; color:var(--muted); font-size:12px; }
+.hris-admin .panel { min-width:0; max-width:100%; }
+.hris-admin .table-scroll { width:100%; max-width:100%; min-width:0; box-sizing:border-box; overflow-x:auto; }
+.hris-admin .table-pagination { position:relative; margin-top:0; padding:16px 0 0; border-top:0; background:var(--surface); }
+@media (max-width:600px) { .hris-admin .admin-pagination { justify-content:center; } .hris-admin .admin-pagination .btn { flex:1 1 auto; } }
+.hris-admin .service-badge { display:inline-flex; align-items:center; white-space:nowrap; padding:5px 9px; border-radius:7px; font-size:11px; font-weight:700; background:#e9f1ff; color:#315f9d; }
+.hris-admin .service-badge[data-tone="violet"] { background:#f0eaff; color:#69469b; }
+.hris-admin .service-badge[data-tone="teal"] { background:#e3f5f1; color:#206e64; }
+.hris-admin .service-badge[data-tone="amber"] { background:#fff1d8; color:#875b18; }
+.hris-admin .service-badge[data-tone="rose"] { background:#ffe9ef; color:#a04463; }
+.hris-admin .service-badge[data-tone="slate"] { background:#edf1f5; color:#52657d; }
+.hris-admin .admin-sidebar-toggle { display:inline-flex; align-items:center; gap:8px; flex:0 0 auto; min-height:38px; padding:7px 11px; border:1px solid rgba(255,255,255,.38); border-radius:9px; background:rgba(255,255,255,.10); color:#fff; font:inherit; font-size:12px; font-weight:700; cursor:pointer; }
+.hris-admin .admin-sidebar-toggle:hover { background:rgba(255,255,255,.20); }
+.hris-admin .admin-sidebar-toggle:focus-visible { outline:2px solid #fff; outline-offset:2px; }
+.hris-admin .admin-sidebar-toggle .admin-icon { width:17px; height:17px; }
+@media (max-width:900px) { .hris-admin .admin-sidebar-toggle { display:none; } }
+@media (max-width:900px) { .hris-admin .admin-mobile-trigger { display:inline-flex; align-items:center; gap:6px; width:auto; min-width:44px; height:38px; flex:0 0 auto; padding:0 9px; border:1px solid rgba(255,255,255,.38); border-radius:9px; background:rgba(255,255,255,.10); color:#fff; font-size:12px; font-weight:700; } }
 .hris-admin .admin-modal-backdrop { position:fixed; inset:0; z-index:30; display:grid; place-items:center; padding:20px; background:#11243d66; }
 .hris-admin .admin-modal { width:min(520px,100%); padding:24px; border:1px solid var(--line); border-radius:14px; background:var(--paper); box-shadow:0 24px 70px #11243d33; }
+.hris-admin .admin-modal:has(.admin-role-picker) { width:min(620px,100%); max-height:min(90vh,760px); overflow:auto; }
+.hris-admin .admin-modal:has(.admin-role-picker) .admin-modal-head { padding-bottom:16px; border-bottom:1px solid var(--line); }
+.hris-admin .assign-role-modal { width:min(680px,100%); }
+.hris-admin .assign-role-modal .admin-modal-head { align-items:flex-start; }
+.hris-admin .assign-role-modal .admin-modal-head h2 { margin-bottom:5px; }
+.hris-admin .assign-role-modal .admin-modal-head .muted { margin:0; font-size:12px; }
+.hris-admin .assign-user-search { display:flex; gap:8px; margin:18px 0 12px; }
+.hris-admin .assign-user-search input { flex:1; min-width:0; margin-top:0; }
+.hris-admin .assign-user-search .btn { flex:0 0 auto; }
+.hris-admin .assign-role-modal .admin-role-picker { max-height:390px; overflow:auto; }
+.hris-admin .assign-role-modal .admin-role-picker label span { min-width:0; }
+.hris-admin .assign-role-modal .admin-role-picker label strong,.hris-admin .assign-role-modal .admin-role-picker label small { display:block; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+.hris-admin .assign-empty { margin:8px 2px; text-align:center; }
 .hris-admin .manpower-modal,.hris-admin .manpower-detail-modal { width:min(780px,100%); max-height:calc(100dvh - 40px); overflow:auto; }
 .hris-admin .manpower-form { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:16px; }
 .hris-admin .manpower-form label { display:grid; gap:6px; color:var(--ink); font-size:13px; font-weight:650; }
@@ -188,13 +244,19 @@
 .hris-admin .admin-user-form { display:grid; gap:16px; }
 .hris-admin .admin-user-form label { color:var(--ink); font-size:13px; font-weight:650; }
 .hris-admin .admin-user-form input,.hris-admin .admin-user-form select { width:100%; min-height:42px; margin-top:6px; padding:8px 10px; border:1px solid var(--muted); border-radius:8px; background:var(--paper); }
-.hris-admin .admin-role-picker { display:grid; gap:8px; border:1px solid var(--line); padding:12px; border-radius:8px; }
-.hris-admin .admin-role-picker legend { padding:0 4px; font-size:13px; font-weight:650; }
-.hris-admin .admin-role-picker label { display:flex; gap:8px; align-items:center; font-weight:500; }
-.hris-admin .admin-role-picker input { width:auto; min-height:auto; margin:0; padding:0; }
-.hris-admin .admin-role-picker small { color:var(--muted); font-weight:400; }
+.hris-admin .admin-role-picker { display:grid; gap:10px; margin:2px 0 0; padding:16px; border:1px solid var(--line); border-radius:12px; background:color-mix(in srgb,var(--surface) 72%,white); }
+.hris-admin .admin-role-picker legend { padding:0 6px; color:var(--ink); font-size:14px; font-weight:750; }
+.hris-admin .admin-role-picker label { display:grid; grid-template-columns:22px minmax(0,1fr); gap:11px; align-items:center; min-height:52px; padding:10px 12px; border:1px solid var(--line); border-radius:10px; background:var(--paper); color:var(--ink); font-weight:650; cursor:pointer; transition:border-color .16s,background .16s,box-shadow .16s; }
+.hris-admin .admin-role-picker label:has(input:checked) { border-color:var(--primary); background:var(--primary-soft); box-shadow:0 0 0 2px color-mix(in srgb,var(--primary) 14%,transparent); }
+.hris-admin .admin-role-picker label:has(input:disabled) { cursor:default; opacity:.8; }
+.hris-admin .admin-role-picker input { appearance:none; width:20px; height:20px; min-height:20px; margin:0; padding:0; border:1.5px solid #aeb9c8; border-radius:6px; background:var(--paper); display:grid; place-content:center; }
+.hris-admin .admin-role-picker input::before { content:""; width:10px; height:10px; border-radius:3px; transform:scale(0); background:white; box-shadow:inset 0 0 0 3px var(--primary); transition:transform .12s ease; }
+.hris-admin .admin-role-picker input:checked { border-color:var(--primary); background:var(--primary); }
+.hris-admin .admin-role-picker input:checked::before { transform:scale(1); }
+.hris-admin .admin-role-picker small { display:block; margin-top:2px; color:var(--muted); font-size:11px; font-weight:450; }
 .hris-admin .admin-modal-actions { display:flex; justify-content:flex-end; gap:8px; padding-top:8px; }
 .hris-admin .manpower-stats { display:grid; grid-template-columns:repeat(4,1fr); gap:12px; margin-bottom:20px; }
+.hris-admin .status-kpis { grid-template-columns:repeat(auto-fit,minmax(140px,1fr)); }
 .hris-admin .manpower-stats > div { padding:18px 20px; border:1px solid var(--line); border-radius:12px; background:var(--surface); }
 .hris-admin .manpower-stats small { display:block; color:var(--muted); font-size:12px; }
 .hris-admin .manpower-stats strong { display:block; margin-top:5px; font-size:24px; }
@@ -272,6 +334,20 @@
 @media (max-width: 680px) { .hris-admin .wegrow-summary-grid { grid-template-columns:1fr; } }
 
 /* WeGrow employee page */
+.idp-money-input { display: flex; align-items: center; gap: 8px; border: 1px solid var(--border, #d8e0e8); border-radius: 8px; padding-left: 12px; background: var(--surface, #fff); }
+.hris-admin .ga-form-grid .idp-field-label { display:inline; }
+.idp-money-input > span { color: #667995; font-weight: 600; }
+.idp-money-input input { border: 0; min-width: 0; flex: 1; }
+.idp-total { display: flex; flex-direction: column; gap: 4px; margin: 4px 0; }
+.idp-total strong { font-size: 1.35rem; }
+.idp-total small { color: #667995; }
+.idp-draft-notice { display:flex; align-items:center; justify-content:space-between; gap:12px; width:100%; box-sizing:border-box; margin:0 0 16px; padding:10px 15px; border:1px solid #f4cf84; border-radius:10px; background:#fff7e5; color:#8a5a08; font-size:13px; font-weight:600; }
+.idp-draft-notice a { color:inherit; font-weight:800; white-space:nowrap; text-decoration:underline; text-underline-offset:2px; }
+.idp-status-badge { display:inline-flex; align-items:center; padding:5px 10px; border-radius:999px; background:#eef1f5; color:#4b5563; font-size:12px; font-weight:700; white-space:nowrap; }
+.idp-status-badge[data-tone="info"] { background:#e8f1ff; color:#245d9c; }
+.idp-status-badge[data-tone="warning"] { background:#fff3d9; color:#946007; }
+.idp-status-badge[data-tone="success"] { background:#e2f5e9; color:#227548; }
+.idp-status-badge[data-tone="danger"] { background:#fde8e7; color:#ad3e3e; }
 .hris-admin .admin-page:has(.stats) { font-family:"DM Sans Variable", "Segoe UI", Arial, sans-serif; }
 .hris-admin .admin-page:has(.stats) button,.hris-admin .admin-page:has(.stats) input,.hris-admin .admin-page:has(.stats) select { font-family:inherit; }
 .hris-admin .stats { display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); gap:14px; margin:0 0 18px; }
@@ -390,6 +466,81 @@
 .shared-toast.success { background:rgba(35,145,89,.94); }
 .shared-toast > span { display:grid; place-items:center; flex:0 0 27px; height:27px; border-radius:50%; background:#ffffff28; font-weight:800; }
 .shared-toast button { margin-left:auto; border:0; color:inherit; background:transparent; cursor:pointer; font-size:20px; }
+.hris-admin .branch-actions { display:flex; flex-wrap:wrap; gap:8px; align-items:center; }
+.hris-admin .branch-actions .text-button { display:inline-flex; align-items:center; gap:6px; min-height:34px; padding:7px 10px; border:1px solid #d7e0ec; border-radius:9px; background:#fff; color:#4e6077; font-size:11px; font-weight:750; text-decoration:none; }
+.hris-admin .branch-actions .text-button:hover { background:#f5f8fc; border-color:#aebed3; }
+.hris-admin .branch-actions .text-button:first-child { color:#52657d; }
+.hris-admin .branch-actions .text-button:last-child { color:#a32d36; border-color:#efc4c7; background:#fff7f7; }
+.hris-admin .action-button { display:inline-flex; align-items:center; justify-content:center; min-height:32px; padding:6px 10px; border:1px solid #d7e0ec; border-radius:8px; background:#fff; color:#52657d; font-size:11px; font-weight:750; cursor:pointer; }
+.hris-admin .action-button + .action-button { margin-left:6px; }
+.hris-admin .action-button:hover { filter:brightness(.98); transform:translateY(-1px); }
+.hris-admin .action-button-edit,.hris-admin .action-button-neutral { color:#47617f; border-color:#cbd8e8; background:#f6f9fd; }
+.hris-admin .action-button-activate { color:#176c49; border-color:#b9dfcc; background:#effaf4; }
+.hris-admin .action-button-deactivate { color:#a23b43; border-color:#efc4c7; background:#fff5f5; }
+.hris-admin .action-button-delete { color:#9d272f; border-color:#e7aeb3; background:#fff0f1; }
+.hris-admin .action-button:disabled { opacity:.5; cursor:not-allowed; transform:none; }
+.hris-admin .action-button .admin-icon { width:15px; height:15px; }
+.hris-admin .action-button-icon-only { width:32px; padding:6px; }
+.hris-admin .branch-actions .text-button:last-child:hover { background:#ffedef; border-color:#d98c92; }
+.hris-admin .grid2 > .panel:first-child .stack { display:grid; gap:0; }
+.hris-admin .grid2 > .panel:first-child .split { display:grid; grid-template-columns:minmax(0,1fr) auto; align-items:center; gap:20px; width:100%; min-height:78px; padding:16px 14px; border:0; border-bottom:1px solid #e3e8f0; border-radius:0; background:transparent; text-align:left; }
+.hris-admin .grid2 > .panel:first-child .split:last-child { border-bottom:0; }
+.hris-admin .grid2 > .panel:first-child .split:hover { background:#f7f9fc; }
+.hris-admin .grid2 > .panel:first-child .split > button:first-child { display:flex; flex-direction:column; align-items:flex-start; gap:4px; min-width:0; padding:0; border:0; background:transparent; color:#1f5bb8; text-align:left; }
+.hris-admin .grid2 > .panel:first-child .split > button:first-child strong { display:block; font-size:14px; line-height:1.25; white-space:nowrap; }
+.hris-admin .grid2 > .panel:first-child .split > button:first-child small { display:block; max-width:310px; overflow:hidden; color:#78869a; font-size:11px; font-weight:500; line-height:1.35; text-overflow:ellipsis; white-space:nowrap; }
+.hris-admin .grid2 > .panel:first-child .split > span { display:flex; flex-direction:column; align-items:flex-end; gap:6px; min-width:126px; color:#637188; font-size:11px; font-weight:700; line-height:1.25; text-align:right; white-space:nowrap; }
+.hris-admin .grid2 > .panel:first-child .split > span .text-button { display:inline-flex; gap:10px; padding:0; border:0; background:transparent; color:#2456a5; font-size:11px; font-weight:750; }
+.hris-admin .grid2 > .panel:first-child .split > span .text-button:hover { text-decoration:underline; }
+.hris-admin .grid2 > .panel:nth-child(2) .table-scroll { max-height:520px; overflow:auto; }
+.hris-admin .grid2 > .panel:nth-child(2) table { min-width:620px; }
+@media (max-width:700px) { .hris-admin .grid2 > .panel:first-child .split { grid-template-columns:1fr; gap:10px; } .hris-admin .grid2 > .panel:first-child .split > span { align-items:flex-start; text-align:left; } }
+.hris-admin .roles-rbac-layout { display:grid; grid-template-columns:minmax(260px, .3fr) minmax(0, .7fr); gap:18px; align-items:start; }
+.hris-admin .roles-rbac-layout.user-management-roles { grid-template-columns:minmax(0,1fr); }
+.hris-admin .roles-rbac-layout.user-management-roles .roles-list-panel { width:100%; }
+.hris-admin .roles-rbac-layout.user-management-roles .roles-table { width:100%; }
+.hris-admin .page-banner:has(+ .roles-rbac-layout) { min-height:112px; margin-bottom:18px; padding:18px 24px; }
+.hris-admin .page-banner:has(+ .roles-rbac-layout) .page-banner-actions { margin-top:14px; }
+.hris-admin .roles-list-panel, .hris-admin .permission-matrix-panel { min-width:0; }
+.hris-admin .roles-panel-heading h2 { margin:0; }
+.hris-admin .roles-panel-heading { display:flex; align-items:flex-start; justify-content:space-between; gap:12px; }
+.hris-admin .roles-count { display:grid; place-items:center; min-width:28px; height:28px; border-radius:8px; background:#eef3fa; color:#50647d; font-size:12px; font-weight:750; }
+.hris-admin .roles-panel-heading p, .hris-admin .permission-panel-heading p { margin:4px 0 0; color:#77869a; font-size:12px; }
+.hris-admin .roles-search { width:100%; min-height:40px; margin:16px 0 8px; padding:9px 12px; border:1px solid #dbe3ee; border-radius:9px; background:#fff; }
+.hris-admin .roles-list { display:grid; }
+.hris-admin .role-list-item { display:grid; grid-template-columns:minmax(0,1fr) auto; align-items:center; gap:12px; padding:14px 10px; border-bottom:1px solid #e5eaf1; border-left:3px solid transparent; }
+.hris-admin .role-list-item:last-child { border-bottom:0; }
+.hris-admin .role-list-item.is-selected { border-left-color:#2456a5; background:#f0f5ff; }
+.hris-admin .role-select-button { display:flex; flex-direction:column; align-items:flex-start; gap:4px; padding:0; border:0; background:transparent; color:#2456a5; text-align:left; cursor:pointer; }
+.hris-admin .role-name-line { display:flex; align-items:center; flex-wrap:wrap; gap:7px; }
+.hris-admin .role-select-button strong { font-size:13px; }
+.hris-admin .role-select-button small { color:#7a8799; font-size:11px; line-height:1.35; }
+.hris-admin .role-item-meta { display:flex; align-items:center; justify-content:space-between; gap:8px; }
+.hris-admin .role-badge { display:inline-flex; padding:4px 8px; border-radius:999px; font-size:10px; font-weight:800; }
+.hris-admin .role-badge.default { background:#edf2f8; color:#596b82; }
+.hris-admin .role-badge.custom { background:#eaf3ff; color:#2456a5; }
+.hris-admin .role-item-actions { display:flex; gap:10px; }
+.hris-admin .role-list-item > .role-item-actions { align-self:center; }
+.hris-admin .permission-panel-heading { display:flex; justify-content:space-between; align-items:flex-start; gap:18px; padding-bottom:16px; border-bottom:1px solid #e2e8f0; }
+.hris-admin .permission-panel-heading h2 { margin:0; font-size:20px; }
+.hris-admin .matrix-kicker { margin:0 0 5px !important; color:#74839a; font-size:10px !important; font-weight:750; letter-spacing:.08em; text-transform:uppercase; }
+.hris-admin .matrix-search { width:100%; min-height:40px; margin:16px 0 2px; padding:9px 12px; border:1px solid #dbe3ee; border-radius:9px; background:#fff; }
+.hris-admin .permission-groups { display:grid; gap:18px; padding-top:18px; }
+.hris-admin .permission-group { border:1px solid #e1e7ef; border-radius:11px; overflow:hidden; background:#fff; }
+.hris-admin .permission-group-heading { display:flex; align-items:center; justify-content:space-between; width:100%; padding:13px 14px; border:0; background:#f6f8fb; color:#263b59; text-align:left; cursor:pointer; }
+.hris-admin .permission-group-heading span { display:flex; align-items:center; gap:10px; }
+.hris-admin .permission-group-heading strong { font-size:13px; font-weight:750; }
+.hris-admin .permission-group-heading small { color:#7a8799; font-size:11px; }
+.hris-admin .permission-group-heading b { color:#2456a5; font-size:18px; font-weight:500; }
+.hris-admin .permission-rows { padding:8px; }
+.hris-admin .permission-group label { display:flex; justify-content:space-between; align-items:center; gap:14px; padding:10px 12px; border:1px solid #e5eaf1; border-radius:8px; background:#fbfcfe; }
+.hris-admin .permission-group label + label { margin-top:6px; }
+.hris-admin .permission-group label span { display:grid; gap:2px; }
+.hris-admin .permission-group label strong { color:#263a58; font-size:12px; }
+.hris-admin .permission-group label small { color:#7a8799; font-size:11px; }
+@media (max-width:820px) { .hris-admin .roles-rbac-layout { grid-template-columns:1fr; } }
+.hris-admin .table-scroll td:has(> button + button) > button { display:inline-flex; align-items:center; min-height:34px; margin-right:7px; padding:7px 11px; border:1px solid #d7e0ec; border-radius:9px; background:#fff; color:#52657d; font-size:11px; font-weight:750; }
+.hris-admin .table-scroll td:has(> button + button) > button + button { color:#a32d36; border-color:#efc4c7; background:#fff7f7; }
 .hris-admin .wegrow-steps .step-grid { grid-template-columns:repeat(4,minmax(0,1fr)); }
 .hris-admin .wegrow-steps .step-card { align-content:start; }
 .hris-admin .wegrow-steps .step-card b { width:42px; height:42px; display:grid; place-items:center; border-radius:12px; background:#edf3ff; font-size:23px; }
@@ -567,3 +718,32 @@
   .hris-admin .ga-detail-grid { grid-template-columns:1fr; }
   .hris-admin .ga-detail-grid .full { grid-column:auto; }
 }
+.hris-admin .pc-list-panel { padding-top:0; }
+.hris-admin .pc-search-controls { width:auto; flex:0 0 auto; }
+.hris-admin .pc-search-controls .ga-search { flex:0 0 220px; width:220px; min-width:0; }
+.hris-admin .pc-search-controls select { flex:0 0 150px; width:150px; min-width:0; min-height:38px; padding:7px 9px; border:1px solid var(--line); border-radius:8px; background:var(--paper); }
+.hris-admin .pc-empty { display:flex; flex-direction:column; align-items:center; padding-bottom:32px; }
+.hris-admin .pc-empty .admin-empty { width:100%; }
+.hris-admin .pc-field-label { display:inline-flex; align-items:baseline; gap:3px; width:max-content; max-width:100%; }
+.hris-admin .pc-required { color:#cf2737; font-size:14px; line-height:1; }
+.hris-admin .pc-form .pc-consent-row { grid-column:1/-1; display:flex; flex-direction:row; align-items:flex-start; gap:10px; width:fit-content; cursor:pointer; }
+.hris-admin .pc-form .pc-consent-row input { flex:0 0 18px; width:18px; height:18px; min-height:18px; margin:1px 0 0; padding:0; accent-color:var(--primary); }
+.hris-admin .pc-form .pc-consent-row span { display:inline; line-height:1.45; }
+.hris-admin .pc-form .pc-consent-statement { margin-bottom:0; }
+@media (max-width:680px) { .hris-admin .pc-search-controls { width:100%; flex-wrap:wrap; } .hris-admin .pc-search-controls .ga-search { flex:1 1 100%; width:100%; } .hris-admin .pc-search-controls select { flex:1 1 150px; width:auto; } }
+
+/* Shared request detail layout (IDP reference). */
+.hris-admin .ga-detail-panel.manpower-review { gap:24px; }
+.hris-admin .ga-detail-panel.manpower-review .ga-detail-section { display:grid; gap:12px; padding:0; border:0; }
+.hris-admin .ga-detail-panel.manpower-review .ga-detail-section h2 { margin:0; padding-bottom:10px; border-bottom:1px solid var(--line); font-size:17px; }
+.hris-admin .request-attachments { display:flex; flex-wrap:wrap; gap:10px; }
+.hris-admin .pc-panel.manpower-review { display:grid; gap:24px; }
+.hris-admin .pc-panel.manpower-review > section { display:grid; gap:12px; }
+.hris-admin .pc-panel.manpower-review > section > h3 { margin:0; padding-bottom:10px; border-bottom:1px solid var(--line); font-size:17px; }
+
+.hris-admin .request-detail-panel .request-revision-grid { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:14px 24px; }
+.hris-admin .request-detail-panel .request-revision-grid label { display:grid; gap:6px; color:var(--muted); font-size:12px; }
+.hris-admin .request-detail-panel input,.hris-admin .request-detail-panel select,.hris-admin .request-detail-panel textarea { max-width:100%; border:1px solid var(--line); border-radius:8px; padding:10px 12px; background:var(--surface); color:var(--ink); font:inherit; }
+.hris-admin .request-detail-panel textarea { width:100%; min-height:90px; }
+.hris-admin .request-detail-panel .request-attachments .btn { overflow-wrap:anywhere; text-align:left; }
+@media(max-width:700px){.hris-admin .request-detail-panel .request-revision-grid{grid-template-columns:1fr}}

@@ -61,7 +61,7 @@ export default function HomePage() {
           <h1>Ruang kerja Anda.</h1>
           <p className="muted">
             Akses layanan, pantau permintaan, dan temukan informasi karyawan
-            dari satu workspace.
+            dari satu ruang kerja.
           </p>
         </div>
         <Link className="btn primary" href="/profile">
@@ -121,25 +121,22 @@ export default function HomePage() {
               </div>
             </div>
             <div className="wegrow-summary-grid">
-              <div className="approved-seeds-card"><span className="home-summary-icon"><AdminIcon name="check" /></span>
-                <div><small>Approved Seeds</small>
+              <div className="approved-seeds-card"><div><small>Seeds Disetujui</small>
                 <strong>{data?.weGrow?.approvedSeeds ?? "—"}</strong></div>
               </div>
-              <div className="approved-seeds-card"><span className="home-summary-icon"><AdminIcon name="hourglass" /></span>
-                <div><small>Pending Seeds</small>
+              <div className="approved-seeds-card"><div><small>Seeds Menunggu</small>
                 <strong>{data?.weGrow?.pendingSeeds ?? "—"}</strong></div>
               </div>
-              <div className="approved-seeds-card"><span className="home-summary-icon"><AdminIcon name="users" /></span>
-                <div><small>Posisi Anda</small>
+              <div className="approved-seeds-card"><div><small>Posisi Anda</small>
                 <strong>{rank || "—"}</strong><span>di Leaderboard</span></div>
               </div>
             </div>
           </section>
           <section className="panel home-leaderboard-panel">
             <div className="home-section-heading"><div><h2>Leaderboard</h2><p className="muted">Top karyawan dalam program WeGrow.</p></div><Link className="home-view-all" href="/wegrow">Lihat semua <AdminIcon name="arrow" /></Link></div>
-            <div className="home-leaderboard-table"><div className="home-leaderboard-row home-leaderboard-header"><b>#</b><b>Karyawan</b><b>Approved Seeds</b></div>
+            <div className="home-leaderboard-table"><div className="home-leaderboard-row home-leaderboard-header"><b>#</b><b>Karyawan</b><b>Seeds Disetujui</b></div>
               {board.slice(0, 5).map((x) => <Link href="/wegrow" className="home-leaderboard-row" key={x.userId}><b className={x.rank <= 3 ? `home-rank-medal medal-${x.rank}` : "home-rank-number"}>{x.rank}</b><span className="home-leaderboard-person"><i>{x.name.split(/\s+/).slice(0,2).map((part) => part[0]).join("").toUpperCase()}</i>{x.name}</span><strong>{x.approvedSeeds}</strong></Link>)}
-              {!board.length && <p className="muted">Belum ada approved Seeds.</p>}
+              {data && !board.length && <p className="muted">Belum ada Seeds yang disetujui.</p>}
             </div>
           </section>
         </div>

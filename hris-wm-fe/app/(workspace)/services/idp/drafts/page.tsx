@@ -1,0 +1,12 @@
+"use client";
+import { useEffect,useState } from "react";
+import Link from "next/link";
+import { PageHeading } from "@/components/workspace";
+import { api } from "@/lib/api";
+import { useToast } from "@/components/toast";
+type Draft={id:string;requestNumber:string;title:string;updatedAt:string;totalCost:number};
+export default function IDPDrafts(){
+ const toast=useToast();const [drafts,setDrafts]=useState<Draft[]|null>(null);const [page,setPage]=useState(1);const totalPages=Math.max(1,Math.ceil((drafts?.length??0)/10));
+ useEffect(()=>{api<{items:Draft[]}>("idp/drafts").then(x=>setDrafts(x.items)).catch(e=>toast((e as Error).message))},[]);
+ return <><PageHeading eyebrow="EMPLOYEE SERVICES / IDP" title="Draft IDP Saya" description="Lanjutkan pengajuan yang belum dikirim." action={<Link className="btn" href="/services/idp">Kembali ke IDP</Link>}/><section className="panel"><div className="list-toolbar"><div><h2>Draft Saya</h2><p>Pilih draft untuk dilanjutkan atau mulai request baru.</p></div><Link className="btn primary" href="/services/idp">Request Baru</Link></div>{drafts===null?<div className="table-skeleton"/>:drafts.length===0?<div className="empty-state"><h3>Belum ada draft</h3><p>Draft yang disimpan akan tampil di sini.</p></div>:<div className="table-scroll"><table><thead><tr><th>Nomor Draft</th><th>Pelatihan</th><th>Total Estimasi</th><th>Terakhir diperbarui</th><th>Aksi</th></tr></thead><tbody>{drafts.slice((page-1)*10,page*10).map(d=><tr key={d.id} className="clickable-row" tabIndex={0} onClick={()=>window.location.assign(`/services/idp?draft=${encodeURIComponent(d.id)}`)} onKeyDown={e=>{if(e.key==="Enter"||e.key===" "){e.preventDefault();window.location.assign(`/services/idp?draft=${encodeURIComponent(d.id)}`)}}}><td>{d.requestNumber}</td><td>{d.title||"Belum diisi"}</td><td>Rp {d.totalCost.toLocaleString("id-ID")}</td><td>{new Date(d.updatedAt).toLocaleString("id-ID")}</td><td><Link className="btn sm" href={`/services/idp?draft=${encodeURIComponent(d.id)}`} onClick={e=>e.stopPropagation()}>Detail</Link></td></tr>)}</tbody></table></div>}{drafts&&drafts.length>0&&<div className="admin-pagination"><button className="btn" disabled={page<=1} onClick={()=>setPage(page-1)}>Sebelumnya</button><span>Halaman {page} dari {totalPages}</span><button className="btn" disabled={page>=totalPages} onClick={()=>setPage(page+1)}>Berikutnya</button></div>}</section></>;
+}

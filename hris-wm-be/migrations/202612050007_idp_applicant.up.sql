@@ -1,0 +1,1 @@
+ALTER TABLE idp_requests ADD COLUMN phone text NOT NULL DEFAULT '', ADD COLUMN email text NOT NULL DEFAULT '', ADD COLUMN position text NOT NULL DEFAULT '', ADD COLUMN division text NOT NULL DEFAULT '';
