@@ -136,10 +136,8 @@ export function Workspace({ children }: { children: React.ReactNode }) {
               ? "WeGrow"
                   : pathname === "/ga" || pathname.startsWith("/ga/")
                 ? "Layanan Umum"
-              : pathname === "/admin/users"
-                ? "Manajemen user"
-                : pathname === "/admin/roles"
-                  ? "Roles & RBAC"
+              : pathname === "/admin/users" || pathname === "/admin/roles"
+                ? "Manajemen User"
                   : pathname === "/admin/audit"
                     ? "Audit Trail"
                 : pathname === "/admin/master-data"
@@ -263,18 +261,17 @@ export function Workspace({ children }: { children: React.ReactNode }) {
         {(can("user.manage") || can("role.read") || can("audit.read")) && (
           <div className="admin-nav-group">
             <p className="admin-nav-label">Administrasi</p>
-            {can("user.manage") && <Link
-              href="/admin/users"
-              aria-current={pathname === "/admin/users" ? "page" : undefined}
+            {(can("user.manage") || can("role.read")) && <Link
+              href={can("user.manage") ? "/admin/users" : "/admin/roles"}
+              aria-current={pathname === "/admin/users" || pathname.startsWith("/admin/roles") ? "page" : undefined}
               onClick={() => setMobile(false)}
             >
               <AdminIcon name="users" />
-              <span className="admin-nav-text">Manajemen user</span>
-              {pathname === "/admin/users" && (
+              <span className="admin-nav-text">Manajemen User</span>
+              {(pathname === "/admin/users" || pathname.startsWith("/admin/roles")) && (
                 <span className="admin-nav-dot" />
               )}
             </Link>}
-            {can("role.read") && <Link href="/admin/roles" aria-current={pathname.startsWith("/admin/roles") ? "page" : undefined} onClick={() => setMobile(false)}><AdminIcon name="users" /><span className="admin-nav-text">Peran &amp; Akses</span>{pathname.startsWith("/admin/roles") && <span className="admin-nav-dot" />}</Link>}
             {can("audit.read") && <Link href="/admin/audit" aria-current={pathname === "/admin/audit" ? "page" : undefined} onClick={() => setMobile(false)}><AdminIcon name="articles" /><span className="admin-nav-text">Audit Trail</span>{pathname === "/admin/audit" && <span className="admin-nav-dot" />}</Link>}
             {can("user.manage") && <Link
               href="/admin/master-data"
