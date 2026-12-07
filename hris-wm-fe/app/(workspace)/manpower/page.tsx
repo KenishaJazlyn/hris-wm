@@ -272,14 +272,14 @@ export default function ManpowerPage() {
                       <td>{x.urgency || "-"}</td>
                       <td>{x.recruitmentStage || "-"}</td>
                       <td>
-                        <RequestStatusBadge status={x.recruitmentStatus || x.approvalStatus}/>
+                        <RequestStatusBadge status={x.approvalStatus}/>
                       </td>
                       <td>
                         {x.submittedAt
                           ? new Date(x.submittedAt).toLocaleDateString("id-ID")
                           : "-"}
                       </td>
-                      <td><a className="btn sm" href={`/manpower/${x.id}${reviewView ? "?view=review" : ""}`} onClick={(event) => event.stopPropagation()}>Detail</a></td>
+                      <td><a className="btn sm" href={`/manpower/${x.id}${reviewView ? "?view=review" : ""}`} onClick={(event) => event.stopPropagation()}>{reviewView && ["Submitted", "Under Review"].includes(x.approvalStatus) ? "Review" : "Detail"}</a></td>
                     </tr>
                   ))}
                 </tbody>

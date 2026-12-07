@@ -185,7 +185,7 @@ func caseList(c *gin.Context, a *auth.Service, kind string) {
 	u, _ := current(c)
 	own := a.Can(u, casePermission(kind, "read_own"))
 	queue := a.Can(u, casePermission(kind, "read_queue"))
-	review := c.Query("view") == "review" || c.Query("view") == "" && queue
+	review := c.Query("view") == "review"
 	if !own && !queue {
 		fail(c, 403, "Akses tidak diizinkan.")
 		return
@@ -203,6 +203,17 @@ func caseList(c *gin.Context, a *auth.Service, kind string) {
 		page = 1
 	}
 	limit := 20
+	reviewCondition := ""
+	if review {
+		switch kind {
+		case "loan":
+			reviewCondition = " AND p.status IN ('Submitted','Under Review')"
+		case "legal":
+			reviewCondition = " AND p.status IN ('Submitted','In Review','Dalam Pembuatan')"
+		case "referral":
+			reviewCondition = " AND (p.status IN ('Submitted','Lolos Seleksi Berkas','Hiring in Progress') OR (p.status='Hired' AND EXISTS (SELECT 1 FROM referral_incentives ri WHERE ri.case_id=p.id AND (ri.eligibility='Pending' OR (ri.eligibility='Eligible' AND ri.payment_status='Not Paid')))))"
+		}
+	}
 	statusCounts := map[string]int{}
 	countQuery := "SELECT p.status,count(*) FROM people_cases p WHERE p.kind=$1"
 	countArgs := []any{kind}
@@ -210,7 +221,7 @@ func caseList(c *gin.Context, a *auth.Service, kind string) {
 		countQuery += " AND p.owner_id=$2"
 		countArgs = append(countArgs, u.ID)
 	} else {
-		countQuery += " AND p.owner_id<>$2"
+		countQuery += " AND p.owner_id<>$2" + reviewCondition
 		countArgs = append(countArgs, u.ID)
 	}
 	countQuery += " GROUP BY p.status"
@@ -241,7 +252,7 @@ func caseList(c *gin.Context, a *auth.Service, kind string) {
 		q += fmt.Sprintf(" AND p.owner_id=$%d", len(args)+1)
 		args = append(args, u.ID)
 	} else {
-		q += fmt.Sprintf(" AND p.owner_id<>$%d", len(args)+1)
+		q += fmt.Sprintf(" AND p.owner_id<>$%d", len(args)+1) + reviewCondition
 		args = append(args, u.ID)
 	}
 	if status := strings.TrimSpace(c.Query("status")); status != "" {

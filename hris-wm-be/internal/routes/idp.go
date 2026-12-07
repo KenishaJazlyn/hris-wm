@@ -118,7 +118,7 @@ func idpAllowed(a *auth.Service, u auth.User, x idpRequest) bool {
 }
 func listIDP(c *gin.Context, a *auth.Service) {
 	u, _ := current(c)
-	review := c.Query("view") == "review" || c.Query("view") == "" && a.Can(u, "idp.read_queue")
+	review := c.Query("view") == "review"
 	if review && !a.Can(u, "idp.read_queue") {
 		fail(c, 403, "Akses tidak diizinkan.")
 		return
@@ -127,13 +127,13 @@ func listIDP(c *gin.Context, a *auth.Service) {
 		fail(c, 403, "Akses tidak diizinkan.")
 		return
 	}
-	where := "status <> 'Draft'"
+	where := "TRUE"
 	args := []any{}
 	if !review {
 		where += " AND owner_id=$1"
 		args = append(args, u.ID)
 	} else {
-		where += " AND owner_id<>$1"
+		where += " AND owner_id<>$1 AND status IN ('Submitted','Under Review')"
 		args = append(args, u.ID)
 	}
 	rows, err := a.DB.QueryContext(c, `SELECT id FROM idp_requests WHERE `+where+` ORDER BY submitted_at DESC`, args...)

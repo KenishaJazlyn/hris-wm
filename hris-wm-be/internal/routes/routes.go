@@ -419,7 +419,7 @@ func validateManpower(c *gin.Context, a *auth.Service, p manpowerRequest) error 
 }
 func listManpower(c *gin.Context, a *auth.Service) {
 	u, _ := current(c)
-	review := c.Query("view") == "review" || c.Query("view") == "" && a.Can(u, "manpower.read_queue")
+	review := c.Query("view") == "review"
 	if review && !a.Can(u, "manpower.read_queue") {
 		fail(c, 403, "Akses tidak diizinkan.")
 		return
@@ -444,7 +444,7 @@ func listManpower(c *gin.Context, a *auth.Service) {
 	}
 	log.Printf("manpower list filters q=%q year=%q month=%q urgency=%q stage=%q status=%q page=%d limit=%d", q, year, month, urgency, stage, status, page, limit)
 	args := []any{"%" + strings.ToLower(q) + "%"}
-	where := "WHERE approval_status <> 'Draft' AND (lower(position) LIKE $1 OR lower(request_number) LIKE $1 OR lower(division) LIKE $1 OR EXISTS(SELECT 1 FROM users hu WHERE hu.id=manpower_requests.hiring_manager_id AND lower(hu.name) LIKE $1))"
+	where := "WHERE (lower(position) LIKE $1 OR lower(request_number) LIKE $1 OR lower(division) LIKE $1 OR EXISTS(SELECT 1 FROM users hu WHERE hu.id=manpower_requests.hiring_manager_id AND lower(hu.name) LIKE $1))"
 	add := func(condition string, value any) {
 		args = append(args, value)
 		where += " AND " + condition + " $" + strconv.Itoa(len(args))
@@ -455,6 +455,7 @@ func listManpower(c *gin.Context, a *auth.Service) {
 	} else {
 		args = append(args, u.ID)
 		where += " AND owner_id<>$" + strconv.Itoa(len(args))
+		where += " AND approval_status IN ('Submitted','Under Review')"
 	}
 	if year != "" {
 		add("EXTRACT(YEAR FROM submitted_at)::int=", year)
@@ -1894,11 +1895,15 @@ func wegrowUpdateCutoff(c *gin.Context, a *auth.Service) {
 func wegrowPeriod(t time.Time) string { return t.In(time.FixedZone("WIB", 7*60*60)).Format("2006-01") }
 func wegrowSubmissions(c *gin.Context, a *auth.Service) {
 	u, _ := current(c)
-	review := a.Can(u, "wegrow.read_verification_queue") && c.Query("scope") != "own"
+	review := c.Query("scope") == "review"
+	if review && !a.Can(u, "wegrow.read_verification_queue") {
+		fail(c, 403, "Akses tidak diizinkan.")
+		return
+	}
 	where := "owner_id=$1"
 	args := []any{u.ID}
 	if review {
-		where = "s.owner_id<>$1"
+		where = "s.owner_id<>$1 AND s.status='Pending'"
 	}
 	rows, err := a.DB.QueryContext(c, `SELECT s.id,u.name,a.name,a.unit,s.quantity,s.rate_snapshot,s.potential_seeds,s.period_key,s.status,s.evidence,s.activity_details,s.note,s.submitted_at,s.updated_at FROM wegrow_submissions s JOIN wegrow_activities a ON a.id=s.activity_id JOIN users u ON u.id=s.owner_id WHERE `+where+` ORDER BY s.submitted_at DESC`, args...)
 	if err != nil {

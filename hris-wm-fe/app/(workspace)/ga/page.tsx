@@ -299,7 +299,7 @@ export default function GAPage() {
           </button>
         : undefined}
       />
-      <StatusKpis items={items ?? []} statuses={["Submitted","Under Review","Need Revision","Approved","Rejected","Completed"]} />
+      <StatusKpis items={items ?? []} statuses={reviewView ? ["Submitted","Under Review"] : ["Draft","Submitted","Under Review","Need Revision","Approved","Rejected","Completed"]} />
       <section className="panel ga-list-panel">
         <div className="ga-tabs" role="tablist">
           <button
@@ -351,8 +351,8 @@ export default function GAPage() {
         </div>
         {items === null ? <LoadingState label="Memuat request…" /> : shown.length === 0 ? (
           <div className="empty-state">
-            <h3>Belum ada request</h3>
-            <p>Request pada tab ini akan tampil di sini.</p>
+            <h3>{reviewView ? "Tidak ada pengajuan untuk diverifikasi" : "Belum ada request"}</h3>
+            <p>{reviewView ? "Pengajuan yang perlu Anda review akan tampil di sini." : "Request pada tab ini akan tampil di sini."}</p>
             {!reviewView && <button className="btn primary" onClick={openTypePicker}>
               ＋ Buat Pengajuan
             </button>}

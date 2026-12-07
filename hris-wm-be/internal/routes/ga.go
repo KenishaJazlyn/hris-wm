@@ -53,7 +53,7 @@ func gaAllowed(a *auth.Service, u auth.User, x gaRequest) bool {
 }
 func listGA(c *gin.Context, a *auth.Service) {
 	u, _ := current(c)
-	review := c.Query("view") == "review" || c.Query("view") == "" && a.Can(u, "ga.read_queue")
+	review := c.Query("view") == "review"
 	if review && !a.Can(u, "ga.read_queue") {
 		fail(c, 403, "Akses tidak diizinkan.")
 		return
@@ -63,13 +63,13 @@ func listGA(c *gin.Context, a *auth.Service) {
 		return
 	}
 	args := []any{}
-	where := "WHERE status <> 'Draft'"
+	where := "WHERE TRUE"
 	if !review {
 		args = append(args, u.ID)
 		where += " AND owner_id=$1"
 	} else {
 		args = append(args, u.ID)
-		where += " AND owner_id<>$1"
+		where += " AND owner_id<>$1 AND status IN ('Submitted','Under Review')"
 	}
 	rows, err := a.DB.QueryContext(c, `SELECT id FROM ga_requests `+where+` ORDER BY CASE urgency WHEN 'P0' THEN 1 WHEN 'P1' THEN 2 ELSE 3 END,submitted_at ASC`, args...)
 	if err != nil {
