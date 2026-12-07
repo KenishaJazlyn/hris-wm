@@ -638,7 +638,9 @@
 @media (max-width:680px) { .hris-admin .manpower-toolbar { width:100%; }.hris-admin .manpower-toolbar input { min-width:0; flex:1; } }
 @media (max-width: 680px) { .hris-admin .manpower-form { grid-template-columns:1fr; } .hris-admin .manpower-form .form-span-2 { grid-column:auto; } .hris-admin .manpower-modal { max-height:calc(100dvh - 24px); } }
 @media (max-width: 900px) { .hris-admin .desktop-filters { display:none; } .hris-admin .mobile-filter-button { display:inline-flex; } }
-.hris-admin .admin-topbar-actions { display: flex; align-items: center; gap: 10px; margin-left: auto; }
+.hris-admin .admin-topbar-actions { display:flex; flex:0 0 auto; align-items:center; gap:10px; margin-left:auto; }
+.hris-admin .admin-topbar-actions .admin-account { flex:0 0 auto; margin-left:0; }
+.hris-admin .admin-account-name { width:max-content; max-width:220px; }
 .hris-admin .admin-notifications { position: relative; }
 .hris-admin .admin-notification-trigger { position: relative; }
 .hris-admin .admin-notification-count { position: absolute; top: 1px; right: -3px; min-width: 17px; height: 17px; display: grid; place-items: center; box-sizing: border-box; padding: 0 4px; border: 2px solid var(--surface, #fff); border-radius: 999px; background: #d94f55; color: #fff; font-size: 9px; font-weight: 800; line-height: 1; }

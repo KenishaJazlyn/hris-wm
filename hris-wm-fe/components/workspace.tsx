@@ -5,7 +5,6 @@ import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { useEffect, useState } from "react";
 import { AdminIcon } from "@/components/admin-ui";
 import { WMBrand } from "@/components/wm-brand";
-import { LanguageSelect, useLanguage } from "@/components/language";
 import { api, type Notification, type User } from "@/lib/api";
 
 const serviceLinks = [
@@ -28,7 +27,6 @@ function notificationIcon(type?: string): "users" | "error" | "check" | "catalog
 }
 
 export function Workspace({ children }: { children: React.ReactNode }) {
-  const { t } = useLanguage();
   const [user, setUser] = useState<User | null>(null);
   const [ready, setReady] = useState(false);
   const [collapsed, setCollapsed] = useState(false);
@@ -342,10 +340,9 @@ export function Workspace({ children }: { children: React.ReactNode }) {
             <div className="admin-breadcrumb">
               <span>People Space</span>
               <span aria-hidden="true">/</span>
-              <strong>{t(activeLabel)}</strong>
+              <strong>{activeLabel}</strong>
             </div>
             <div className="admin-topbar-actions">
-              <LanguageSelect />
               <div className="admin-notifications">
                 <button
                   type="button"

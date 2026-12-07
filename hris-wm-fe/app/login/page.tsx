@@ -4,7 +4,6 @@ import { useState } from "react";
 import { useRouter } from "next/navigation";
 import { AdminIcon } from "@/components/admin-ui";
 import { WMBrand } from "@/components/wm-brand";
-import { LanguageSelect } from "@/components/language";
 import { api } from "@/lib/api";
 
 export default function LoginPage() {
@@ -32,7 +31,6 @@ export default function LoginPage() {
   return <main className="admin admin-ui login hris-login">
     <section className="admin-login-intro" aria-label="People Space"><WMBrand /><div><h2>Ruang kerja untuk<br />semua karyawan.</h2><p>Akses layanan dan informasi karyawan dalam satu workspace.</p></div><span>People Space · WM Center</span></section>
     <div className="admin-login-form"><form className="panel stack" onSubmit={submit}>
-      <LanguageSelect />
       <WMBrand />
       <div className="stack admin-login-heading"><h1>Selamat datang kembali.</h1><p className="muted">Masuk dengan akun People Space Anda.</p></div>
       <label>Email<input type="email" name="email" required disabled={busy} autoComplete="username" maxLength={254} /></label>
