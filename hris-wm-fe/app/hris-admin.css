@@ -159,8 +159,8 @@
 .hris-admin .admin-sidebar-toggle .admin-icon { width:17px; height:17px; }
 @media (max-width:900px) { .hris-admin .admin-sidebar-toggle { display:none; } }
 @media (max-width:900px) { .hris-admin .admin-mobile-trigger { display:inline-flex; align-items:center; gap:6px; width:auto; min-width:44px; height:38px; flex:0 0 auto; padding:0 9px; border:1px solid rgba(255,255,255,.38); border-radius:9px; background:rgba(255,255,255,.10); color:#fff; font-size:12px; font-weight:700; } }
-.hris-admin .admin-modal-backdrop { position:fixed; inset:0; z-index:30; display:grid; place-items:center; padding:20px; background:#11243d66; }
-.hris-admin .admin-modal { width:min(520px,100%); padding:24px; border:1px solid var(--line); border-radius:14px; background:var(--paper); box-shadow:0 24px 70px #11243d33; }
+.hris-admin .admin-modal-backdrop { position:fixed; inset:0; z-index:30; display:grid; place-items:safe center; padding:20px; overflow-y:auto; background:#11243d66; }
+.hris-admin .admin-modal { box-sizing:border-box; width:min(520px,100%); max-height:calc(100dvh - 40px); overflow-y:auto; overscroll-behavior:contain; padding:24px; border:1px solid var(--line); border-radius:14px; background:var(--paper); box-shadow:0 24px 70px #11243d33; }
 .hris-admin .admin-modal:has(.admin-role-picker) { width:min(620px,100%); max-height:min(90vh,760px); overflow:auto; }
 .hris-admin .admin-modal:has(.admin-role-picker) .admin-modal-head { padding-bottom:16px; border-bottom:1px solid var(--line); }
 .hris-admin .assign-role-modal { width:min(680px,100%); }
@@ -378,8 +378,8 @@
 .hris-admin .activity small { color:var(--muted); font-size:11px; line-height:1.25; }
 .hris-admin .field { min-height:38px; padding:8px 10px; border:1px solid var(--line); border-radius:8px; background:var(--surface); color:var(--ink); }
 @media (max-width: 760px) { .hris-admin .stats,.hris-admin .grid2 { grid-template-columns:1fr; } .hris-admin .home-section-heading { flex-direction:column; gap:9px; } }
-.hris-admin .modal-bg { position:fixed; inset:0; z-index:50; display:grid; place-items:center; padding:20px; background:rgba(18,31,52,.48); }
-.hris-admin .modal { width:min(560px,100%); max-height:min(720px,calc(100dvh - 40px)); overflow:auto; border:1px solid var(--line); border-radius:16px; background:var(--surface); box-shadow:0 24px 70px rgba(18,31,52,.24); }
+.hris-admin .modal-bg { position:fixed; inset:0; z-index:50; display:grid; place-items:safe center; padding:20px; overflow-y:auto; background:rgba(18,31,52,.48); }
+.hris-admin .modal { box-sizing:border-box; width:min(560px,100%); max-height:min(720px,calc(100dvh - 40px)); overflow-y:auto; overscroll-behavior:contain; border:1px solid var(--line); border-radius:16px; background:var(--surface); box-shadow:0 24px 70px rgba(18,31,52,.24); }
 .hris-admin .modal-head { display:flex; align-items:flex-start; justify-content:space-between; gap:16px; padding:20px 22px; border-bottom:1px solid var(--line); }
 .hris-admin .modal-head h2 { margin:0; font-size:18px; }
 .hris-admin .modal-head p { margin:5px 0 0; color:var(--muted); font-size:12px; }
