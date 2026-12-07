@@ -205,11 +205,12 @@
 .hris-admin .progress-tracker .active { color:var(--primary); font-weight:750; }.hris-admin .progress-tracker .active span { color:#fff; background:var(--primary); }
 .hris-admin .progress-tracker { grid-template-columns:repeat(3,1fr); gap:0; padding:0 12px; }
 .hris-admin .progress-tracker > div { position:relative; grid-template-columns:32px 1fr; grid-template-rows:auto; justify-items:start; align-items:center; gap:8px; padding:0 8px; text-align:left; }
-.hris-admin .progress-tracker > div:not(:last-child)::after { content:""; position:absolute; top:14px; left:48px; right:-8px; height:2px; background:var(--line); z-index:0; }
+.hris-admin .progress-tracker > div:not(:last-child)::after { content:""; position:absolute; top:calc(100% + 5px); left:8px; right:-8px; height:2px; background:var(--line); }
 .hris-admin .progress-tracker > div.done:not(:last-child)::after { background:var(--primary); }
 .hris-admin .progress-tracker span { position:relative; z-index:1; color:var(--muted); border:2px solid var(--line); background:var(--paper); font-weight:750; }
 .hris-admin .progress-tracker .active span,.hris-admin .progress-tracker .done span { color:#fff; border-color:var(--primary); background:var(--primary); }
-.hris-admin .progress-tracker span { color:#fff; border-color:var(--primary); background:var(--primary); }
+.hris-admin .progress-tracker .done small { color:var(--primary); font-weight:750; }
+.hris-admin .progress-tracker .active small { color:var(--primary); }
 .hris-admin .required-mark { color:#c93636; }
 .hris-admin .manpower-form label > span:first-child { display:block; color:var(--ink); }
 .hris-admin .required-mark { color:#d0342c; font-size:1em; font-weight:800; }
