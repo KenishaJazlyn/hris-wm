@@ -116,7 +116,7 @@ async function handle(req: NextRequest, context: { params: Promise<{ path: strin
       }
     }
     if (path === "notifications/stream") {
-      const response = new NextResponse(upstream.body, { status: upstream.status, headers: { "Content-Type": "text/event-stream", "Cache-Control": "no-cache", Connection: "keep-alive" } });
+      const response = new NextResponse(upstream.body, { status: upstream.status, headers: { "Content-Type": "text/event-stream", "Cache-Control": "no-cache, no-transform", "X-Accel-Buffering": "no", Connection: "keep-alive" } });
       if (rotated) setTokens(response, rotated);
       return attachSessionExpiry(response, rotated?.refreshToken ?? jar.get("hris_refresh")?.value);
     }

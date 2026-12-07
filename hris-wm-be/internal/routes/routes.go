@@ -62,8 +62,16 @@ func notificationStream(c *gin.Context, a *auth.Service) {
 	c.Header("Content-Type", "text/event-stream")
 	c.Header("Cache-Control", "no-cache")
 	c.Header("Connection", "keep-alive")
+	c.Header("X-Accel-Buffering", "no")
+	fmt.Fprint(c.Writer, ": connected\n\n")
+	c.Writer.Flush()
+	heartbeat := time.NewTicker(15 * time.Second)
+	defer heartbeat.Stop()
 	c.Stream(func(w io.Writer) bool {
 		select {
+		case <-heartbeat.C:
+			_, err := fmt.Fprint(w, ": keepalive\n\n")
+			return err == nil
 		case event := <-client:
 			fmt.Fprintf(w, "event: %s\ndata: {}\n\n", event)
 			return true
@@ -734,6 +742,9 @@ func submitManpower(c *gin.Context, a *auth.Service, id string) {
 	}
 	rows.Close()
 	for _, reviewerID := range reviewerIDs {
+		if reviewerID == m.OwnerID {
+			continue
+		}
 		if _, err = tx.ExecContext(c, `INSERT INTO notifications(id,user_id,notification_type,title,body,target_path) VALUES($1,$2,'manpower_review','Manpower request perlu direview',$3,$4) ON CONFLICT DO NOTHING`, ksuid.New().String(), reviewerID, m.RequestNumber+" · "+m.Position, "/manpower/"+m.ID+"?view=review"); err != nil {
 			writeError(c, err)
 			return
@@ -819,8 +830,8 @@ func manpowerApproval(c *gin.Context, a *auth.Service, id string) {
 		writeError(c, err)
 		return
 	}
-	if p.Action == "request_revision" {
-		if _, err = tx.ExecContext(c, `INSERT INTO notifications(id,user_id,notification_type,title,body,target_path) VALUES($1,$2,'manpower_revision','Manpower request perlu direvisi',$3,$4)`, ksuid.New().String(), m.OwnerID, m.RequestNumber+" · "+p.Note, "/manpower/"+m.ID); err != nil {
+	if to != "" {
+		if _, err = tx.ExecContext(c, `INSERT INTO notifications(id,user_id,notification_type,title,body,target_path) VALUES($1,$2,'manpower_update','Status manpower request diperbarui',$3,$4)`, ksuid.New().String(), m.OwnerID, m.RequestNumber+" · "+p.Note, "/manpower/"+m.ID); err != nil {
 			writeError(c, err)
 			return
 		}
@@ -829,9 +840,7 @@ func manpowerApproval(c *gin.Context, a *auth.Service, id string) {
 		writeError(c, err)
 		return
 	}
-	if p.Action == "request_revision" {
-		broadcastNotification()
-	}
+	broadcastNotification()
 	m, _ = scanManpower(c, a, id)
 	ok(c, m)
 }
@@ -1992,6 +2001,15 @@ func wegrowCreateSubmission(c *gin.Context, a *auth.Service) {
 		writeError(c, err)
 		return
 	}
+	_, err = tx.ExecContext(c, `INSERT INTO notifications(id,user_id,notification_type,title,body,target_path)
+ SELECT $1 || '-' || u.id,u.id,'wegrow_review','Aktivitas WeGrow perlu direview',$2,'/wegrow/review'
+ FROM users u WHERE u.status='Active' AND u.id<>$3 AND EXISTS (
+ SELECT 1 FROM user_roles ur JOIN role_permissions rp ON rp.role_id=ur.role_id JOIN permissions p ON p.id=rp.permission_id
+ WHERE ur.user_id=u.id AND p.permission_key='wegrow.verify')`, ksuid.New().String(), u.Name+" mengajukan aktivitas WeGrow.", u.ID)
+	if err != nil {
+		writeError(c, err)
+		return
+	}
 	_, err = tx.ExecContext(c, `INSERT INTO wegrow_events(id,submission_id,actor_id,action,to_status) VALUES($1,$2,$3,'submitted','Pending')`, ksuid.New().String(), id, u.ID)
 	if err != nil {
 		writeError(c, err)
@@ -2001,6 +2019,7 @@ func wegrowCreateSubmission(c *gin.Context, a *auth.Service) {
 		writeError(c, err)
 		return
 	}
+	broadcastNotification()
 	wegrowSubmission(c, a, id)
 }
 
@@ -2143,12 +2162,17 @@ func wegrowDecision(c *gin.Context, a *auth.Service, id, next string) {
 		} else {
 			title = "WeGrow submission disetujui"
 		}
-		_, _ = tx.ExecContext(c, `INSERT INTO notifications(id,user_id,notification_type,title,body,target_path) VALUES($1,$2,$3,$4,$5,$6)`, ksuid.New().String(), owner, "wegrow_"+strings.ToLower(strings.ReplaceAll(next, " ", "_")), title, note, "/wegrow")
+		_, err = tx.ExecContext(c, `INSERT INTO notifications(id,user_id,notification_type,title,body,target_path) VALUES($1,$2,$3,$4,$5,$6)`, ksuid.New().String(), owner, "wegrow_"+strings.ToLower(strings.ReplaceAll(next, " ", "_")), title, note, "/wegrow")
+		if err != nil {
+			writeError(c, err)
+			return
+		}
 	}
 	if err = tx.Commit(); err != nil {
 		writeError(c, err)
 		return
 	}
+	broadcastNotification()
 	wegrowSubmission(c, a, id)
 }
 

@@ -93,7 +93,7 @@ export default function GADetail() {
   }
   if (!data) return <div className="table-skeleton" />;
   const r = data.request;
-  const reviewerActions = canReview && isReviewerQueue && r.ownerId !== me?.id && (r.status === "Submitted" || r.status === "Under Review");
+  const reviewerActions = canReview && r.ownerId !== me?.id && (r.status === "Submitted" || r.status === "Under Review");
   const canStart = r.status === "Submitted";
   const canDecide = r.status === "Under Review";
   return <>
