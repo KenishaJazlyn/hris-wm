@@ -15,6 +15,9 @@ const serviceLinks = [
   { slug: "legal", label: "Layanan Hukum", icon: "pages" },
 ] as const;
 
+// Keep routes and implementations available while only showing MVP prototype services.
+const prototypeServiceSlugs = new Set(["manpower"]);
+
 function notificationIcon(type?: string): "users" | "error" | "check" | "catalog" | "categories" | "info" {
   const key = (type ?? "").toLowerCase();
   if (key.includes("reject")) return "error";
@@ -55,7 +58,7 @@ export function Workspace({ children }: { children: React.ReactNode }) {
 
   useEffect(() => {
     api<User>("auth/session")
-      .then(setUser)
+      .then((user)=>{if(user.mustChangePassword){router.replace("/set-password");return}setUser(user)})
       .catch(() => router.replace("/login"))
       .finally(() => setReady(true));
   }, [router]);
@@ -128,6 +131,8 @@ export function Workspace({ children }: { children: React.ReactNode }) {
       ? "Ringkasan"
       : pathname === "/profile"
         ? "Profil saya"
+        : pathname === "/attendance"
+          ? "Attendance"
         : pathname === "/my-requests"
           ? "Permintaan saya"
           : pathname.startsWith("/my-referrals")
@@ -156,39 +161,10 @@ export function Workspace({ children }: { children: React.ReactNode }) {
         <WMBrand />
       </Link>
       <nav aria-label="Menu People Space">
-        <div className="admin-nav-group">
-          <p className="admin-nav-label">Ruang Kerja Saya</p>
-          {can("requests.read_own") && (
-            <Link
-              href="/my-requests"
-              aria-current={pathname === "/my-requests" ? "page" : undefined}
-              onClick={() => setMobile(false)}
-            >
-              <AdminIcon name="articles" />
-              <span className="admin-nav-text">Permintaan saya</span>
-              {pathname === "/my-requests" && (
-                <span className="admin-nav-dot" />
-              )}
-            </Link>
-          )}
-          {can("referrals.read_own") && (
-            <Link
-              href="/my-referrals"
-              aria-current={pathname.startsWith("/my-referrals") && !reviewView ? "page" : undefined}
-              onClick={() => setMobile(false)}
-            >
-              <AdminIcon name="testimonials" />
-              <span className="admin-nav-text">Referral saya</span>
-              {pathname.startsWith("/my-referrals") && !reviewView && (
-                <span className="admin-nav-dot" />
-              )}
-            </Link>
-          )}
-        </div>
         {can("employee.services.read") && (
           <div className="admin-nav-group">
             <p className="admin-nav-label">Layanan Karyawan</p>
-            {serviceLinks.map((link) => (
+            {serviceLinks.filter((link) => prototypeServiceSlugs.has(link.slug)).map((link) => (
               <Link
                 key={link.slug}
                 href={`/services/${link.slug}`}
@@ -206,6 +182,8 @@ export function Workspace({ children }: { children: React.ReactNode }) {
             ))}
           </div>
         )}
+        {(can("attendance.read_own") || can("attendance.review")) && <div className="admin-nav-group"><p className="admin-nav-label">Attendance</p><Link href="/attendance" aria-current={pathname === "/attendance" ? "page" : undefined} onClick={() => setMobile(false)}><AdminIcon name="check" /><span className="admin-nav-text">Presensi &amp; Shift</span>{pathname === "/attendance" && <span className="admin-nav-dot" />}</Link></div>}
+        {can("directory.employees.read") && <div className="admin-nav-group"><p className="admin-nav-label">People</p><Link href="/directory" aria-current={pathname.startsWith("/directory") ? "page" : undefined} onClick={() => setMobile(false)}><AdminIcon name="users" /><span className="admin-nav-text">Employee Directory</span>{pathname.startsWith("/directory") && <span className="admin-nav-dot" />}</Link></div>}
         {can("programs.wegrow.read") && (
           <div className="admin-nav-group">
             <p className="admin-nav-label">Program Karyawan</p>
@@ -218,30 +196,6 @@ export function Workspace({ children }: { children: React.ReactNode }) {
               <span className="admin-nav-text">WeGrow</span>
               {pathname === "/wegrow" && <span className="admin-nav-dot" />}
             </Link>
-          </div>
-        )}
-        {(can("wegrow.read_verification_queue") || can("referral.read_queue") || can("legal.read_queue") || can("loan.read_queue") || can("ga.read_queue") || can("manpower.read_queue") || can("idp.read_queue")) && (
-          <div className="admin-nav-group">
-            <p className="admin-nav-label">Verifikasi &amp; Persetujuan</p>
-            {can("manpower.read_queue") && <Link href="/manpower?view=review" aria-current={pathname.startsWith("/manpower") && reviewView ? "page" : undefined} onClick={() => setMobile(false)}><AdminIcon name="pages" /><span className="admin-nav-text">Verifikasi Tenaga Kerja</span>{pathname.startsWith("/manpower") && reviewView && <span className="admin-nav-dot" />}</Link>}
-            {can("ga.read_queue") && <Link href="/ga?view=review" aria-current={pathname.startsWith("/ga") && reviewView ? "page" : undefined} onClick={() => setMobile(false)}><AdminIcon name="settings" /><span className="admin-nav-text">Verifikasi GA</span>{pathname.startsWith("/ga") && reviewView && <span className="admin-nav-dot" />}</Link>}
-            {can("loan.read_queue") && <Link href="/services/loan?view=review" aria-current={pathname.startsWith("/services/loan") && reviewView ? "page" : undefined} onClick={() => setMobile(false)}><AdminIcon name="catalog" /><span className="admin-nav-text">Verifikasi Pinjaman</span>{pathname.startsWith("/services/loan") && reviewView && <span className="admin-nav-dot" />}</Link>}
-            {can("legal.read_queue") && <Link href="/services/legal?view=review" aria-current={pathname.startsWith("/services/legal") && reviewView ? "page" : undefined} onClick={() => setMobile(false)}><AdminIcon name="pages" /><span className="admin-nav-text">Verifikasi Hukum</span>{pathname.startsWith("/services/legal") && reviewView && <span className="admin-nav-dot" />}</Link>}
-            {can("idp.read_queue") && <Link href="/services/idp?view=review" aria-current={pathname.startsWith("/services/idp") && reviewView ? "page" : undefined} onClick={() => setMobile(false)}><AdminIcon name="articles" /><span className="admin-nav-text">Verifikasi IDP</span>{pathname.startsWith("/services/idp") && reviewView && <span className="admin-nav-dot" />}</Link>}
-            {can("referral.read_queue") && <Link href="/referrals?view=review" aria-current={(pathname.startsWith("/referrals") || pathname.startsWith("/my-referrals") && reviewView) ? "page" : undefined} onClick={() => setMobile(false)}><AdminIcon name="users" /><span className="admin-nav-text">Verifikasi Referral</span>{(pathname.startsWith("/referrals") || pathname.startsWith("/my-referrals") && reviewView) && <span className="admin-nav-dot" />}</Link>}
-            {can("wegrow.read_verification_queue") && (
-            <Link
-              href="/wegrow/review"
-              aria-current={pathname === "/wegrow/review" ? "page" : undefined}
-              onClick={() => setMobile(false)}
-            >
-              <AdminIcon name="articles" />
-              <span className="admin-nav-text">Verifikasi WeGrow</span>
-              {pathname === "/wegrow/review" && (
-                <span className="admin-nav-dot" />
-              )}
-            </Link>
-            )}
           </div>
         )}
         {can("profile.read_self") && (
@@ -298,6 +252,10 @@ export function Workspace({ children }: { children: React.ReactNode }) {
       ? "role.read"
       : pathname.startsWith("/admin")
         ? "user.manage"
+    : pathname === "/attendance"
+      ? (can("attendance.read_own") || can("attendance.review") ? null : "attendance.read_own")
+    : pathname.startsWith("/directory")
+      ? "directory.employees.read"
     : pathname.startsWith("/manpower") || pathname === "/services/manpower"
       ? reviewView ? "manpower.read_queue" : "manpower.read_own"
       : pathname.startsWith("/ga") || pathname === "/services/ga"
@@ -305,7 +263,7 @@ export function Workspace({ children }: { children: React.ReactNode }) {
       : pathname.startsWith("/wegrow/review")
         ? "wegrow.read_verification_queue"
         : null;
-  const unauthorized = requiredPermission !== null && !can(requiredPermission);
+  const unauthorized = (pathname === "/manpower/new" && (!(user.roles ?? []).includes("line_manager") || !can("manpower.create"))) || (requiredPermission !== null && !can(requiredPermission));
   return (
     <div className="admin admin-ui hris-admin" data-collapsed={collapsed}>
       <a className="admin-skip" href="#admin-content">

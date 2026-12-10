@@ -1,6 +1,6 @@
-export type User = { id: string; name: string; email: string; department: string; branchId: string | null; status: string; roles: string[]; permissions: string[] };
+export type User = { id: string; name: string; email: string; department: string; branchId: string | null; status: string; roles: string[]; permissions: string[]; mustChangePassword?: boolean };
 export type Envelope<T> = { status: number; message: string; data: T; error: { message: string } | null };
-export type AdminUser = User & { systemManaged: boolean; branchName?: string };
+export type AdminUser = User & { systemManaged: boolean; branchName?: string; employeeId?: string|null; activationStatus?: "complete"|"pending"|"sent"|"failed" };
 export type Notification = { id: string; type: string; notificationType?: string; title: string; body: string; targetPath: string; readAt: string | null; createdAt: string };
 
 let sessionExpiryTimer: number | undefined;
@@ -16,7 +16,7 @@ function scheduleSessionExpiry(seconds: number) {
 export async function api<T>(path: string, method = "GET", body?: unknown): Promise<T> {
   const multipart = typeof FormData !== "undefined" && body instanceof FormData;
   const response = await fetch(`/api/hris/${path}`, { method, headers: body === undefined || multipart ? undefined : { "Content-Type": "application/json" }, body: body === undefined ? undefined : multipart ? body : JSON.stringify(body), cache: "no-store" });
-  if (path === "auth/logout") {
+  if (path === "auth/logout" || (path === "auth/change-password" && response.ok)) {
     if (sessionExpiryTimer !== undefined && typeof window !== "undefined") window.clearTimeout(sessionExpiryTimer);
     sessionExpiryTimer = undefined;
   } else {

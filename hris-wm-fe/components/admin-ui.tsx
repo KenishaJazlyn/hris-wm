@@ -135,6 +135,7 @@ export function ConfirmationModal({
   description,
   confirmLabel = "Konfirmasi",
   busy = false,
+  children,
   onCancel,
   onConfirm,
 }: {
@@ -142,10 +143,11 @@ export function ConfirmationModal({
   description: string;
   confirmLabel?: string;
   busy?: boolean;
+  children?: ReactNode;
   onCancel: () => void;
   onConfirm: () => void;
 }) {
-  return <div className="admin-modal-backdrop" role="presentation" onClick={() => !busy && onCancel()}><section className="admin-modal manpower-confirm-modal" role="dialog" aria-modal="true" aria-labelledby="confirmation-modal-title" onClick={(event) => event.stopPropagation()}><div className="admin-modal-head"><div><h2 id="confirmation-modal-title">{title}</h2></div><button type="button" className="admin-icon-button" disabled={busy} onClick={onCancel} aria-label="Tutup dialog">×</button></div><p className="manpower-confirm-description">{description}</p><div className="admin-modal-actions"><button type="button" className="btn" disabled={busy} onClick={onCancel}>Batal</button><button type="button" className="btn primary" disabled={busy} onClick={onConfirm}>{busy ? "Memproses…" : confirmLabel}</button></div></section></div>;
+  return <div className="admin-modal-backdrop" role="presentation" onClick={() => !busy && onCancel()}><section className={`admin-modal manpower-confirm-modal ${children ? "confirmation-with-content" : ""}`} role="dialog" aria-modal="true" aria-labelledby="confirmation-modal-title" onClick={(event) => event.stopPropagation()}><div className="admin-modal-head"><div><h2 id="confirmation-modal-title">{title}</h2></div><button type="button" className="admin-icon-button" disabled={busy} onClick={onCancel} aria-label="Tutup dialog">×</button></div><p className="manpower-confirm-description">{description}</p>{children}<div className="admin-modal-actions"><button type="button" className="btn" disabled={busy} onClick={onCancel}>Batal</button><button type="button" className="btn primary" disabled={busy} onClick={onConfirm}>{busy ? "Memproses…" : confirmLabel}</button></div></section></div>;
 }
 
 export function ActionButton({

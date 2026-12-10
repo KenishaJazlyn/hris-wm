@@ -1,0 +1,14 @@
+{
+  "provinces": [
+    {"name":"DKI Jakarta","regencies":[
+      {"name":"Kota Jakarta Selatan","districts":[{"name":"Kebayoran Baru","villages":[{"name":"Senayan","postalCode":"12190"}]}]},
+      {"name":"Kota Jakarta Timur","districts":[{"name":"Ciracas","villages":[{"name":"Cibubur","postalCode":"13720"}]}]}
+    ]},
+    {"name":"Jawa Barat","regencies":[
+      {"name":"Kota Bandung","districts":[{"name":"Sukasari","villages":[{"name":"Sukarasa","postalCode":"40152"}]}]}
+    ]},
+    {"name":"Banten","regencies":[
+      {"name":"Kota Tangerang Selatan","districts":[{"name":"Pondok Aren","villages":[{"name":"Pondok Jaya","postalCode":"15220"}]}]}
+    ]}
+  ]
+}
