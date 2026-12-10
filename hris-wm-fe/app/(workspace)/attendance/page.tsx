@@ -9,7 +9,7 @@ import { PageHeading } from "@/components/workspace";
 import { ShiftPlanner } from "./shift-planner";
 import "./attendance.css";
 
-export type Shift = { id: string; employeeId?: string; employeeName?: string; workDate: string; branchId: string; branchName?: string; start: string; end: string; off: boolean; version: number };
+export type Shift = { id: string; employeeId?: string; employeeName?: string; workDate: string; branchId: string; branchName?: string; start: string; end: string; off: boolean; version: number; radiusM?: number };
 type ClockEvent = { id: string; workDate: string; type: "IN" | "OUT"; at: string; distanceM: number };
 type Correction = { id: string; employeeId: string; employeeName: string; workDate: string; type: "IN" | "OUT"; requestedTime: string; reason: string; status: string; reviewNote: string; version: number };
 type Location = { branchId: string; branchName: string; latitude: number; longitude: number; radiusM: number };
@@ -22,6 +22,7 @@ const managementTabs = [["requests", "Attendance Request"], ["logs", "Attendance
 const monthNow = () => new Intl.DateTimeFormat("sv-SE", { timeZone: "Asia/Jakarta", year: "numeric", month: "2-digit" }).format(new Date()).slice(0, 7);
 const dayNow = () => new Intl.DateTimeFormat("sv-SE", { timeZone: "Asia/Jakarta", year: "numeric", month: "2-digit", day: "2-digit" }).format(new Date());
 const formatTime = (value: string) => new Intl.DateTimeFormat("id-ID", { timeZone: "Asia/Jakarta", hour: "2-digit", minute: "2-digit" }).format(new Date(value));
+const formatAttendanceDate = (value: string) => new Intl.DateTimeFormat("id-ID", { timeZone: "Asia/Jakarta", weekday: "long", day: "numeric", month: "long", year: "numeric" }).format(new Date(`${value}T12:00:00+07:00`));
 
 function AttendanceTable<T>({ rows, searchText, head, renderRow, empty, className, query = "", onQueryChange }: { rows: T[]; searchText: (row: T) => string; head: ReactNode; renderRow: (row: T) => ReactNode; empty: string; className?: string; query?: string; onQueryChange?: (query: string) => void }) {
   const [page, setPage] = useState(1);
@@ -211,12 +212,12 @@ export default function AttendancePage() {
     } catch (cause) { setError((cause as Error).message); }
     finally { URL.revokeObjectURL(sourceUrl); }
   }
-  async function clock(type: "IN" | "OUT") {
-    if (!qr.trim()) { setError("Scan atau masukkan QR cabang terlebih dahulu."); return; }
+  async function clock(type: "IN" | "OUT", scannedQr = qr) {
+    if (!scannedQr.trim()) { setError("Scan QR cabang terlebih dahulu."); return; }
     if (!navigator.geolocation) { setError("GPS tidak tersedia di perangkat ini."); return; }
     setBusy(true); setError(""); setMessage("");
     navigator.geolocation.getCurrentPosition(async position => {
-      try { const key = `${dayNow()}-${type}`; clockKeys.current[key] ??= crypto.randomUUID(); await api("attendance/clock", "POST", { type, qrValue: qr.trim(), latitude: position.coords.latitude, longitude: position.coords.longitude, accuracyM: position.coords.accuracy, requestKey: clockKeys.current[key] }); delete clockKeys.current[key]; setMessage(`Clock ${type === "IN" ? "In" : "Out"} berhasil.`); await load(); }
+      try { const key = `${dayNow()}-${type}`; clockKeys.current[key] ??= crypto.randomUUID(); await api("attendance/clock", "POST", { type, qrValue: scannedQr.trim(), latitude: position.coords.latitude, longitude: position.coords.longitude, accuracyM: position.coords.accuracy, requestKey: clockKeys.current[key] }); delete clockKeys.current[key]; setMessage(`Clock ${type === "IN" ? "In" : "Out"} berhasil.`); setQr(""); stopScan(); await load(); }
       catch (cause) { setError((cause as Error).message); } finally { setBusy(false); }
     }, cause => { setError(`Gagal mengambil lokasi: ${cause.message}`); setBusy(false); }, { enableHighAccuracy: true, timeout: 15000, maximumAge: 0 });
   }
@@ -235,7 +236,7 @@ export default function AttendancePage() {
       const detector = new Detector({ formats: ["qr_code"] });
       while (streamRef.current === stream) {
         const found = await detector.detect(video);
-        if (found[0]?.rawValue?.startsWith("WMATT:")) { setQr(found[0].rawValue); stopScan(); setMessage("QR berhasil dipindai."); break; }
+        if (found[0]?.rawValue?.startsWith("WMATT:")) { setQr(found[0].rawValue); stopScan(); setMessage("QR terbaca. Mengambil lokasi dan memvalidasi cabang..."); await clock(hasIn ? "OUT" : "IN", found[0].rawValue); break; }
         await new Promise(resolve => setTimeout(resolve, 350));
       }
     } catch (cause) { stopScan(); setError((cause as Error).message); }
@@ -261,7 +262,17 @@ export default function AttendancePage() {
     </nav>
     {error && !requestOpen && tab !== "schedule" && <p className="attendance-alert" role="alert">{error}</p>}
     {message && <p className="attendance-success" role="status">{message}</p>}
-    {personalAccess && tab === "mine" && <div className="attendance-stack attendance-personal-layout"><section className="attendance-request-banner"><div className="attendance-request-copy"><span className="attendance-request-icon"><AdminIcon name="calendar" /></span><div><h2>Attendance Request</h2><p>Ajukan permintaan kehadiran seperti cuti, izin, atau penyesuaian.</p></div></div>{can("attendance.correct") && <button type="button" className="btn" onClick={() => { setError(""); setRequestOpen(true); }}>＋ <span>Request Attendance</span></button>}</section><AttendanceHistoryCalendar month={month} setMonth={setMonth} shifts={me?.shifts ?? []} events={me?.events ?? []} corrections={me?.corrections ?? []} /></div>}
+    {personalAccess && tab === "mine" && <div className="attendance-stack attendance-personal-layout"><section className="panel attendance-clock-card">
+        <div className="attendance-mobile-heading"><div><h2>Today's Attendance</h2><p>{formatAttendanceDate(today)} · WIB</p></div><span className="attendance-shift-badge">{hasOut ? "Presensi Selesai" : hasIn ? "Pending Clock Out" : "Pending Clock In"}</span></div>
+        <div className="attendance-clock-times">
+          <div><span>Clock In</span><b>{todayEvents.find(item => item.type === "IN") ? formatTime(todayEvents.find(item => item.type === "IN")!.at) : "--:--"}</b><small>{hasIn ? "Recorded" : "Not recorded"}</small></div>
+          <div><span>Clock Out</span><b>{todayEvents.find(item => item.type === "OUT") ? formatTime(todayEvents.find(item => item.type === "OUT")!.at) : "--:--"}</b><small>{hasOut ? "Recorded" : "Not recorded"}</small></div>
+        </div>
+        <div className="attendance-assigned-branch"><span className="attendance-location-mark" aria-hidden="true">⌖</span><div><small>Assigned Branch</small><b>{todayShift?.branchName ?? "Belum ada jadwal cabang"}</b><small>Attendance radius: {todayShift?.radiusM ? `${todayShift.radiusM} m` : "Belum dikonfigurasi"}</small></div></div>
+        {scanning && <video ref={videoRef} className="attendance-video" playsInline muted aria-label="Kamera pemindai QR"/>}
+        <div className="attendance-clock-actions"><button type="button" className="btn primary" disabled={busy || hasOut || !todayShift || todayShift.off} onClick={() => { setError(""); setMessage(""); void startScan(); }}>{busy ? "Memproses…" : hasOut ? "Presensi selesai" : hasIn ? "Clock Out" : "Clock In"}</button></div>
+        <small className="attendance-clock-hint">Scan QR branch untuk mencatat presensi. Lokasi diverifikasi otomatis.</small>
+      </section><section className="attendance-request-banner"><div className="attendance-request-copy"><span className="attendance-request-icon"><AdminIcon name="calendar" /></span><div><h2>Attendance Request</h2><p>Ajukan permintaan kehadiran seperti cuti, izin, atau penyesuaian.</p></div></div>{can("attendance.correct") && <button type="button" className="btn" onClick={() => { setError(""); setRequestOpen(true); }}>+ <span>Request Attendance</span></button>}</section><AttendanceHistoryCalendar month={month} setMonth={setMonth} shifts={me?.shifts ?? []} events={me?.events ?? []} corrections={me?.corrections ?? []} /></div>}
     {personalAccess && tab === "myshift" && <section className="panel attendance-history-calendar"><div className="attendance-history-heading"><div><h2>My Shift</h2><p>Lihat jadwal shift Anda di kalender.</p></div><div className="attendance-history-controls"><label aria-label="Bulan"><input type="month" value={shiftMonth} onChange={event => event.target.value && setShiftMonth(event.target.value)} /></label><span className="attendance-timezone">WIB</span></div></div><ShiftCalendar month={shiftMonth} shifts={ownShifts} /></section>}
     {personalAccess && tab === "myRequests" && can("attendance.correct") && <section className="attendance-request-banner"><div className="attendance-request-copy"><span className="attendance-request-icon"><AdminIcon name="calendar" /></span><div><h2>Attendance Request</h2><p>Ajukan permintaan kehadiran seperti cuti, izin, atau penyesuaian.</p></div></div><button type="button" className="btn" onClick={() => { setError(""); setRequestOpen(true); }}>＋ <span>Request Attendance</span></button></section>}
     {(personalAccess && tab === "myRequests" || managementAccess && tab === "requests") && <section className="panel attendance-request-list" key={tab}>

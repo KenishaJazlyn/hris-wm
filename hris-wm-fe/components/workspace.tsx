@@ -402,7 +402,12 @@ export function Workspace({ children }: { children: React.ReactNode }) {
           </main>
         </div>
       </div>
-      {mobile && (
+      <nav className="mobile-bottom-nav" aria-label="Navigasi utama">
+        <Link href="/home" aria-current={pathname === "/home" ? "page" : undefined}><AdminIcon name="home" /><span>Home</span></Link>
+        <Link href="/attendance" aria-current={pathname === "/attendance" ? "page" : undefined}><AdminIcon name="clock" /><span>Attendance</span></Link>
+        <Link href="/wegrow" aria-current={pathname === "/wegrow" || pathname.startsWith("/wegrow/") ? "page" : undefined}><AdminIcon name="sprout" /><span>WeGrow</span></Link>
+        <Link href="/profile" aria-current={pathname === "/profile" ? "page" : undefined}><AdminIcon name="person" /><span>Profile</span></Link>
+      </nav>      {mobile && (
         <>
           <button
             type="button"

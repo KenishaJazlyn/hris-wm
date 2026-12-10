@@ -133,7 +133,7 @@ func attendanceMe(c *gin.Context, a *auth.Service) {
 		return
 	}
 	shifts := []gin.H{}
-	rows, err := a.DB.QueryContext(c, `SELECT s.id,s.work_date::text,s.branch_id,b.name,COALESCE(to_char(s.start_time,'HH24:MI'),''),COALESCE(to_char(s.end_time,'HH24:MI'),''),s.is_off,s.version FROM attendance_shifts s JOIN branches b ON b.id=s.branch_id LEFT JOIN attendance_shift_periods p ON p.branch_id=s.branch_id AND p.month_start=date_trunc('month',s.work_date)::date WHERE (p.status='Published' OR s.source='fixed') AND s.employee_id=$1 AND s.work_date >= $2::date AND s.work_date < $3::date ORDER BY s.work_date`, u.ID, m+"-01", end)
+	rows, err := a.DB.QueryContext(c, `SELECT s.id,s.work_date::text,s.branch_id,b.name,COALESCE(to_char(s.start_time,'HH24:MI'),''),COALESCE(to_char(s.end_time,'HH24:MI'),''),s.is_off,s.version,COALESCE(l.radius_m,0) FROM attendance_shifts s JOIN branches b ON b.id=s.branch_id LEFT JOIN attendance_locations l ON l.branch_id=s.branch_id LEFT JOIN attendance_shift_periods p ON p.branch_id=s.branch_id AND p.month_start=date_trunc('month',s.work_date)::date WHERE (p.status='Published' OR s.source='fixed') AND s.employee_id=$1 AND s.work_date >= $2::date AND s.work_date < $3::date ORDER BY s.work_date`, u.ID, m+"-01", end)
 	if err != nil {
 		writeError(c, err)
 		return
@@ -142,12 +142,12 @@ func attendanceMe(c *gin.Context, a *auth.Service) {
 	for rows.Next() {
 		var id, date, branch, name, start, finish string
 		var off bool
-		var version int
-		if rows.Scan(&id, &date, &branch, &name, &start, &finish, &off, &version) != nil {
+		var version, radius int
+		if rows.Scan(&id, &date, &branch, &name, &start, &finish, &off, &version, &radius) != nil {
 			fail(c, 500, "Gagal membaca jadwal.")
 			return
 		}
-		shifts = append(shifts, gin.H{"id": id, "workDate": date, "branchId": branch, "branchName": name, "start": start, "end": finish, "off": off, "version": version})
+		shifts = append(shifts, gin.H{"id": id, "workDate": date, "branchId": branch, "branchName": name, "start": start, "end": finish, "off": off, "version": version, "radiusM": radius})
 	}
 	if rows.Err() != nil {
 		fail(c, 500, "Gagal membaca jadwal.")

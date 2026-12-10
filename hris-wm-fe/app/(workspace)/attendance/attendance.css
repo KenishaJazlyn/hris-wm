@@ -147,3 +147,79 @@ button.attendance-shift-cell:hover { border-color: var(--primary); }
   .attendance-request-grid { grid-template-columns: 1fr; }
   .attendance-request-modal { max-height: 90dvh; overflow-y: auto; }
 }
+
+.attendance-clock-card { display:grid; gap:12px; }
+.attendance-clock-card .attendance-history-heading { margin:0; }
+.attendance-clock-card h2 { margin:0 0 4px; font-size:17px; }
+.attendance-clock-card p { margin:0; color:var(--muted); font-size:12px; }
+.attendance-scan-controls { display:grid; gap:7px; }
+.attendance-scan-controls > label { font-size:12px; font-weight:600; }
+.attendance-scan-input { display:flex; gap:8px; }
+.attendance-scan-input input { box-sizing:border-box; flex:1; min-width:0; min-height:42px; padding:8px 11px; border:1px solid var(--line); border-radius:8px; background:var(--surface,#fff); color:inherit; font:inherit; }
+.attendance-clock-actions { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:10px; }
+.attendance-clock-actions .btn { min-height:44px; }
+.attendance-clock-hint { color:var(--muted); font-size:11px; }
+@media (max-width:760px) {
+  .attendance-clock-card { padding:16px; }
+  .attendance-clock-card .attendance-clock-times { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); margin:0; }
+  .attendance-clock-card .attendance-clock-times > div { min-width:0; text-align:center; }
+  .attendance-scan-input { flex-direction:column; }
+  .attendance-scan-input .btn { min-height:44px; }
+  .attendance-clock-actions { grid-template-columns:1fr; }
+  .attendance-video { width:100%; max-height:280px; object-fit:cover; }
+}
+
+/* Clock in/out and QR scanning are mobile-only; desktop keeps its existing attendance layout. */
+.attendance-clock-card { display:none !important; }
+@media (max-width:760px) {
+  .attendance-clock-card { display:grid !important; }
+}
+
+@media (max-width:760px) {
+  .hris-admin .attendance-page .attendance-request-banner {
+    box-sizing:border-box;
+    display:flex;
+    align-items:stretch;
+    flex-direction:column;
+    gap:14px;
+    width:100%;
+    min-height:0;
+    margin:0 0 12px !important;
+    padding:16px;
+    border-radius:12px;
+  }
+  .hris-admin .attendance-page .attendance-request-copy {
+    align-items:flex-start;
+    gap:10px;
+  }
+  .hris-admin .attendance-page .attendance-request-copy > div { min-width:0; }
+  .hris-admin .attendance-page .attendance-request-banner > .btn {
+    box-sizing:border-box;
+    justify-content:center;
+    width:100%;
+    min-height:44px;
+    margin:0;
+  }
+}
+
+@media (max-width:760px) {
+  .attendance-clock-card { gap:13px; padding:16px; border:1px solid #e2e8f2; border-radius:16px; background:var(--surface,#fff); }
+  .attendance-mobile-heading { display:flex; align-items:center; justify-content:space-between; gap:10px; }
+  .attendance-mobile-heading h2 { margin:0 0 4px; font-size:16px; }
+  .attendance-mobile-heading p { margin:0; font-size:12px; }
+  .attendance-mobile-heading .attendance-shift-badge { flex:0 0 auto; padding:6px 10px; background:#f0f2f5; border:0; font-size:10px; }
+  .attendance-clock-card .attendance-clock-times { display:grid; grid-template-columns:1fr 1fr; gap:0; padding:14px 0; border-radius:14px; background:#f4f5f8; }
+  .attendance-clock-card .attendance-clock-times > div { display:flex; align-items:center; flex-direction:column; gap:4px; min-width:0; padding:0 8px; border:0; border-radius:0; background:transparent; }
+  .attendance-clock-card .attendance-clock-times > div + div { border-left:1px solid #dbe2ed; }
+  .attendance-clock-card .attendance-clock-times span { color:var(--muted); font-size:12px; }
+  .attendance-clock-card .attendance-clock-times b { color:#163765; font-size:24px; letter-spacing:1px; }
+  .attendance-clock-card .attendance-clock-times small { color:var(--muted); font-size:12px; }
+  .attendance-assigned-branch { display:flex; align-items:center; gap:12px; padding:4px 0 0; }
+  .attendance-location-mark { color:#183d76; font-size:25px; line-height:1; }
+  .attendance-assigned-branch > div { display:grid; gap:3px; }
+  .attendance-assigned-branch small { color:var(--muted); font-size:12px; }
+  .attendance-assigned-branch b { font-size:14px; }
+  .attendance-clock-actions { display:block; }
+  .attendance-clock-actions .btn { width:100%; min-height:52px; border-radius:12px; }
+  .attendance-clock-hint { display:block; text-align:center; font-size:12px; }
+}
