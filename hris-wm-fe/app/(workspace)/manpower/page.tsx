@@ -54,6 +54,8 @@ const stages = [
     "Desember",
   ];
 export default function ManpowerPage() {
+  const [canCreate, setCanCreate] = useState(false);
+  useEffect(() => { api<{roles:string[];permissions:string[]}>("auth/session").then(u => setCanCreate(u.roles.includes("line_manager") && u.permissions.includes("manpower.create"))).catch(() => setCanCreate(false)); }, []);
   const reviewView = useSearchParams().get("view") === "review";
   const [r, setR] = useState<R | null>(null),
     [q, setQ] = useState(""),
@@ -178,7 +180,7 @@ export default function ManpowerPage() {
         eyebrow="LAYANAN KARYAWAN"
         title={reviewView ? "Verifikasi Tenaga Kerja" : "Permintaan Tenaga Kerja"}
         description={reviewView ? "Tinjau permintaan tenaga kerja dari karyawan lain." : "Pantau kebutuhan tenaga kerja dan progres rekrutmen."}
-        action={!reviewView ?
+        action={!reviewView && canCreate ?
           <Link href="/manpower/new" className="btn primary">
             <AdminIcon name="pages" /> Buat Pengajuan
           </Link>
