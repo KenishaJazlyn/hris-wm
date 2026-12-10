@@ -66,6 +66,7 @@ func registerAttendanceRoutes(r *gin.RouterGroup, a *auth.Service) {
 	r.POST("/attendance/corrections/:id/decision", attendanceAccess(a, "attendance.review", true), func(c *gin.Context) { attendanceDecision(c, a) })
 	r.GET("/attendance/corrections/:id/events", func(c *gin.Context) { attendanceCorrectionHistory(c, a) })
 	r.GET("/attendance/report", attendanceAccess(a, "attendance.review", true), func(c *gin.Context) { attendanceReport(c, a) })
+	r.GET("/attendance/logs", attendanceAccess(a, "attendance.review", true), func(c *gin.Context) { attendanceLogs(c, a) })
 	r.GET("/attendance/periods", attendanceAccess(a, "attendance.review", true), func(c *gin.Context) { attendancePeriods(c, a) })
 	r.POST("/attendance/periods/:id/publish", attendanceAccess(a, "attendance.manage", true), func(c *gin.Context) { attendancePublishPeriod(c, a) })
 }
