@@ -67,7 +67,7 @@ export default function ShiftConfigurationPage() {
       <div className="list-toolbar"><div><h2>Shift Types</h2><p>Shift yang sudah dipakai jadwal akan terkunci untuk menjaga riwayat.</p></div></div>
       {error && !open && <p className="form-error" role="alert">{error}</p>}
       <div className="table-scroll"><table><thead><tr><th>SHIFT CODE</th><th>SHIFT NAME</th><th>START TIME</th><th>END TIME</th><th>ACTION</th></tr></thead><tbody>
-        {items.map(item => <tr key={item.id}><td>{item.code}</td><td>{item.name}</td><td>{item.start}</td><td>{item.end}</td><td>{canEdit ? <button type="button" className="btn" onClick={() => showForm(item)}>Edit</button> : <span className="idp-status-badge">Active</span>}</td></tr>)}
+        {items.map(item => <tr key={item.id}><td>{item.code}</td><td>{item.name}</td><td>{item.start}</td><td>{item.end}</td><td>{item.locked ? <span className="idp-status-badge" title="Shift ini sudah dipakai pada jadwal dan tidak dapat diubah.">Locked</span> : canEdit ? <button type="button" className="btn" onClick={() => showForm(item)}>Edit</button> : <span className="idp-status-badge">Active</span>}</td></tr>)}
         <tr><td>M</td><td>Morning Shift</td><td>—</td><td>—</td><td><span className="idp-status-badge">Reserved</span></td></tr>
         <tr><td>A</td><td>Afternoon Shift</td><td>—</td><td>—</td><td><span className="idp-status-badge">Reserved</span></td></tr>
         <tr><td>O</td><td>Off</td><td>—</td><td>—</td><td><span className="idp-status-badge">Reserved</span></td></tr>
@@ -76,13 +76,13 @@ export default function ShiftConfigurationPage() {
       {!loading && !items.length && <p className="muted">Belum ada shift tambahan. Kode M, A, dan O dicadangkan.</p>}
     </section>
     {open && <div className="admin-modal-backdrop"><section className="admin-modal" role="dialog" aria-modal="true" aria-labelledby="shift-config-title"><div className="admin-modal-head"><div><p className="eyebrow">SHIFT CONFIGURATION</p><h2 id="shift-config-title">{editing ? "Edit Shift" : "Add Shift"}</h2><p>Configure shift code, name, and working hours.</p></div><button type="button" className="admin-icon-button" onClick={() => setOpen(false)} aria-label="Close">×</button></div><div className="admin-user-form">
-      <label>Shift Code (1 letter)<input autoFocus maxLength={1} value={form.code} onChange={e => setForm({ ...form, code: e.target.value.toUpperCase() })} placeholder="N" /></label>
-      <label>Shift Name<input maxLength={45} value={form.name} onChange={e => setForm({ ...form, name: e.target.value })} placeholder="Middle Shift" /></label>
-      <label>Start Time<input type="time" required value={form.start} onChange={e => setForm({ ...form, start: e.target.value })} /></label>
-      <label>End Time<input type="time" required value={form.end} onChange={e => setForm({ ...form, end: e.target.value })} /></label>
-      <p className="muted">M, A, dan O dicadangkan. End time harus setelah start time pada hari yang sama.</p>
+      <label>Shift Code (1 letter)<input autoFocus maxLength={1} value={form.code} onChange={e => setForm({ ...form, code: e.target.value.toUpperCase() })} placeholder="N" disabled={!!editing?.locked} /></label>
+      <label>Shift Name<input maxLength={45} value={form.name} onChange={e => setForm({ ...form, name: e.target.value })} placeholder="Middle Shift" disabled={!!editing?.locked} /></label>
+      <label>Start Time<input type="time" required value={form.start} onChange={e => setForm({ ...form, start: e.target.value })} disabled={!!editing?.locked} /></label>
+      <label>End Time<input type="time" required value={form.end} onChange={e => setForm({ ...form, end: e.target.value })} disabled={!!editing?.locked} /></label>
+      <p className="muted">{editing?.locked ? "Shift ini sudah digunakan oleh jadwal. Untuk menjaga histori, detailnya dikunci." : "M, A, dan O dicadangkan. End time harus setelah start time pada hari yang sama."}</p>
       {error && <p className="form-error" role="alert">{error}</p>}
-      <div className="admin-modal-actions"><button type="button" className="btn" onClick={() => setOpen(false)} disabled={busy}>Cancel</button><button type="button" className="btn primary" onClick={() => void save()} disabled={busy}>{busy ? "Saving…" : "Save Shift"}</button></div>
+      <div className="admin-modal-actions"><button type="button" className="btn" onClick={() => setOpen(false)} disabled={busy}>Cancel</button>{!editing?.locked && <button type="button" className="btn primary" onClick={() => void save()} disabled={busy}>{busy ? "Saving…" : "Save Shift"}</button>}</div>
     </div></section></div>}
   </>;
 }

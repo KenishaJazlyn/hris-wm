@@ -57,7 +57,8 @@ func registerAttendanceRoutes(r *gin.RouterGroup, a *auth.Service) {
 	r.PUT("/attendance/shifts", attendanceAccess(a, "attendance.manage", true), func(c *gin.Context) { attendanceSaveShift(c, a) })
 	r.POST("/attendance/shifts/import", attendanceAccess(a, "attendance.manage", true), func(c *gin.Context) { attendanceImportShifts(c, a) })
 	r.GET("/attendance/locations", attendanceAccess(a, "attendance.review", true), func(c *gin.Context) { attendanceLocations(c, a) })
-	r.GET("/attendance/locations/:branch/qr", attendanceAccess(a, "attendance.manage", true), func(c *gin.Context) { attendanceLocationQR(c, a) })
+	r.GET("/attendance/locations/:branch/qr", attendanceAccess(a, "attendance.qr.view", true), func(c *gin.Context) { attendanceLocationQR(c, a) })
+	r.POST("/attendance/corrections/batch", attendanceAccess(a, "attendance.correct", false), func(c *gin.Context) { attendanceCreateCorrectionsBatch(c, a) })
 	r.PUT("/attendance/locations/:branch", attendanceAccess(a, "attendance.manage", true), func(c *gin.Context) { attendanceSaveLocation(c, a) })
 	r.POST("/attendance/clock", attendanceAccess(a, "attendance.clock", false), func(c *gin.Context) { attendanceClock(c, a) })
 	r.GET("/attendance/corrections", attendanceAccess(a, "attendance.review", true), func(c *gin.Context) { attendanceCorrections(c, a, true) })
@@ -622,6 +623,94 @@ func attendanceCreateCorrection(c *gin.Context, a *auth.Service) {
 	}
 	broadcastNotification()
 	ok(c, gin.H{"id": id, "status": "Pending"})
+}
+
+func attendanceCreateCorrectionsBatch(c *gin.Context, a *auth.Service) {
+	u, _ := current(c)
+	if u.Status != "Active" {
+		fail(c, 403, "Akun tidak aktif.")
+		return
+	}
+	var p struct {
+		WorkDate string `json:"workDate"`
+		Reason   string `json:"reason"`
+		Entries  []struct {
+			Type          string `json:"type"`
+			RequestedTime string `json:"requestedTime"`
+		} `json:"entries"`
+	}
+	if !bind(c, &p) {
+		return
+	}
+	p.Reason = strings.TrimSpace(p.Reason)
+	if !attendanceDate(p.WorkDate) || p.WorkDate > attendanceToday() || len(p.Reason) < 10 || len(p.Reason) > 1000 || len(p.Entries) != 2 || p.Entries[0].Type != "IN" || p.Entries[1].Type != "OUT" || !attendanceTime(p.Entries[0].RequestedTime) || !attendanceTime(p.Entries[1].RequestedTime) || p.Entries[1].RequestedTime <= p.Entries[0].RequestedTime {
+		fail(c, 400, "Data koreksi Clock In dan Clock Out tidak valid.")
+		return
+	}
+	workDay, _ := time.Parse("2006-01-02", p.WorkDate)
+	if err := materializeFixedShifts(c, a.DB, p.WorkDate, workDay.AddDate(0, 0, 1).Format("2006-01-02"), u.ID); err != nil {
+		writeError(c, err)
+		return
+	}
+	tx, err := a.DB.BeginTx(c, nil)
+	if err != nil {
+		writeError(c, err)
+		return
+	}
+	defer tx.Rollback()
+	var hasShift bool
+	err = tx.QueryRowContext(c, `SELECT EXISTS(SELECT 1 FROM attendance_shifts s LEFT JOIN attendance_shift_periods p ON p.branch_id=s.branch_id AND p.month_start=date_trunc('month',s.work_date)::date WHERE (p.status='Published' OR s.source='fixed') AND s.employee_id=$1 AND s.work_date=$2 AND NOT s.is_off)`, u.ID, p.WorkDate).Scan(&hasShift)
+	if err != nil {
+		writeError(c, err)
+		return
+	}
+	if !hasShift {
+		fail(c, 422, "Tidak ada shift kerja pada tanggal tersebut.")
+		return
+	}
+	for _, entry := range p.Entries {
+		var duplicate bool
+		err = tx.QueryRowContext(c, `SELECT EXISTS(SELECT 1 FROM attendance_events WHERE employee_id=$1 AND work_date=$2 AND event_type=$3) OR EXISTS(SELECT 1 FROM attendance_corrections WHERE employee_id=$1 AND work_date=$2 AND event_type=$3 AND status IN ('Pending','Approved'))`, u.ID, p.WorkDate, entry.Type).Scan(&duplicate)
+		if err != nil {
+			writeError(c, err)
+			return
+		}
+		if duplicate {
+			fail(c, 409, "Presensi atau koreksi untuk Clock In/Out sudah ada.")
+			return
+		}
+	}
+	ids := make([]string, 0, 2)
+	for _, entry := range p.Entries {
+		id := ksuid.New().String()
+		_, err = tx.ExecContext(c, `INSERT INTO attendance_corrections(id,employee_id,work_date,event_type,requested_time,reason) VALUES($1,$2,$3,$4,$5,$6)`, id, u.ID, p.WorkDate, entry.Type, entry.RequestedTime, p.Reason)
+		if err != nil {
+			writeError(c, err)
+			return
+		}
+		_, err = tx.ExecContext(c, `INSERT INTO attendance_correction_events(id,correction_id,actor_id,action,from_status,to_status,note) VALUES($1,$2,$3,'Requested',NULL,'Pending',$4)`, ksuid.New().String(), id, u.ID, p.Reason)
+		if err != nil {
+			writeError(c, err)
+			return
+		}
+		_, err = tx.ExecContext(c, `INSERT INTO notifications(id,user_id,notification_type,title,body,target_path) SELECT md5($1||usr.id),usr.id,'attendance_review','Koreksi presensi menunggu review',$2,'/attendance' FROM users usr JOIN user_roles ur ON ur.user_id=usr.id JOIN role_permissions rp ON rp.role_id=ur.role_id JOIN permissions perm ON perm.id=rp.permission_id WHERE usr.status='Active' AND usr.id<>$3 AND perm.permission_key='attendance.review' GROUP BY usr.id ON CONFLICT DO NOTHING`, id, p.WorkDate+" · "+entry.Type, u.ID)
+		if err != nil {
+			writeError(c, err)
+			return
+		}
+		_, err = tx.ExecContext(c, `INSERT INTO audit_events(id,actor_id,action,module,target_type,target_id,summary) VALUES($1,$2,'attendance.correction_requested','attendance','attendance_correction',$3,$4)`, ksuid.New().String(), u.ID, id, p.WorkDate+" · "+entry.Type)
+		if err != nil {
+			writeError(c, err)
+			return
+		}
+		ids = append(ids, id)
+	}
+	if err = tx.Commit(); err != nil {
+		writeError(c, err)
+		return
+	}
+	broadcastNotification()
+	ok(c, gin.H{"items": []gin.H{{"id": ids[0], "type": "IN", "status": "Pending"}, {"id": ids[1], "type": "OUT", "status": "Pending"}}})
 }
 func attendanceDecision(c *gin.Context, a *auth.Service) {
 	reviewer, _ := current(c)

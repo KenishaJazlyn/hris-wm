@@ -1,6 +1,8 @@
 package routes
 
 import (
+	"database/sql"
+	"net/http"
 	"regexp"
 	"strings"
 	"time"
@@ -85,7 +87,33 @@ func attendanceUpdateShiftType(c *gin.Context, a *auth.Service) {
 		fail(c, 400, "Kode satu huruf selain M/A/O, nama, dan rentang jam yang valid wajib diisi.")
 		return
 	}
-	result, err := a.DB.ExecContext(c, `UPDATE attendance_shift_types SET code=$2,name=$3,start_time=$4,end_time=$5,updated_by=$6,updated_at=now() WHERE id=$1`, c.Param("id"), p.Code, p.Name, p.Start, p.End, u.ID)
+	tx, err := a.DB.BeginTx(c, nil)
+	if err != nil {
+		writeError(c, err)
+		return
+	}
+	defer tx.Rollback()
+	var oldStart, oldEnd string
+	err = tx.QueryRowContext(c, `SELECT to_char(start_time,'HH24:MI'),to_char(end_time,'HH24:MI') FROM attendance_shift_types WHERE id=$1 FOR UPDATE`, c.Param("id")).Scan(&oldStart, &oldEnd)
+	if err == sql.ErrNoRows {
+		fail(c, 404, "Shift tidak ditemukan.")
+		return
+	}
+	if err != nil {
+		writeError(c, err)
+		return
+	}
+	var locked bool
+	err = tx.QueryRowContext(c, `SELECT EXISTS(SELECT 1 FROM attendance_shifts WHERE start_time=$1::time AND end_time=$2::time)`, oldStart, oldEnd).Scan(&locked)
+	if err != nil {
+		writeError(c, err)
+		return
+	}
+	if locked {
+		fail(c, http.StatusConflict, "Shift sudah dipakai pada jadwal dan tidak dapat diubah.")
+		return
+	}
+	result, err := tx.ExecContext(c, `UPDATE attendance_shift_types SET code=$2,name=$3,start_time=$4,end_time=$5,updated_by=$6,updated_at=now() WHERE id=$1`, c.Param("id"), p.Code, p.Name, p.Start, p.End, u.ID)
 	if err != nil {
 		if strings.Contains(strings.ToLower(err.Error()), "unique") || strings.Contains(strings.ToLower(err.Error()), "duplicate") {
 			fail(c, 409, "Kode atau nama shift sudah digunakan.")
@@ -97,6 +125,10 @@ func attendanceUpdateShiftType(c *gin.Context, a *auth.Service) {
 	n, _ := result.RowsAffected()
 	if n == 0 {
 		fail(c, 404, "Shift tidak ditemukan.")
+		return
+	}
+	if err = tx.Commit(); err != nil {
+		writeError(c, err)
 		return
 	}
 	ok(c, gin.H{"id": c.Param("id"), "code": p.Code, "name": p.Name, "start": p.Start, "end": p.End, "locked": false})
