@@ -19,13 +19,14 @@ func attendanceImportShifts(c *gin.Context, a *auth.Service) {
 			Start      string `json:"start"`
 			End        string `json:"end"`
 			Off        bool   `json:"off"`
+			Version    int    `json:"version"`
 		} `json:"entries"`
 	}
 	if !bind(c, &p) {
 		return
 	}
-	if p.BranchID == "" || !attendanceMonth(p.Month) || len(p.Entries) < 1 || len(p.Entries) > 500 {
-		fail(c, 400, "Cabang, bulan, atau jumlah baris tidak valid (maksimal 500).")
+	if p.BranchID == "" || !attendanceMonth(p.Month) || len(p.Entries) < 1 || len(p.Entries) > 31000 {
+		fail(c, 400, "Cabang, bulan, atau jumlah baris tidak valid (maksimal 31.000).")
 		return
 	}
 	seen := map[string]bool{}
@@ -70,7 +71,7 @@ func attendanceImportShifts(c *gin.Context, a *auth.Service) {
 		return
 	}
 	for _, e := range p.Entries {
-		err = tx.QueryRowContext(c, `SELECT status='Active' AND system_managed=false FROM users WHERE id=$1`, e.EmployeeID).Scan(&active)
+		err = tx.QueryRowContext(c, `SELECT EXISTS(SELECT 1 FROM users u JOIN employee_directory d ON d.linked_user_id=u.id WHERE u.id=$1 AND u.status='Active' AND NOT u.system_managed AND d.employment_status='Active' AND d.deleted_at IS NULL AND d.branch_id=$2 AND (d.join_date IS NULL OR d.join_date <= $3::date))`, e.EmployeeID, p.BranchID, e.WorkDate).Scan(&active)
 		if err == sql.ErrNoRows || !active {
 			fail(c, 400, "Ada karyawan yang tidak aktif atau tidak ditemukan.")
 			return
@@ -84,14 +85,14 @@ func attendanceImportShifts(c *gin.Context, a *auth.Service) {
 			start = e.Start
 			end = e.End
 		}
-		result, execErr := tx.ExecContext(c, `INSERT INTO attendance_shifts(id,employee_id,work_date,branch_id,start_time,end_time,is_off,updated_by) VALUES($1,$2,$3,$4,$5,$6,$7,$8) ON CONFLICT(employee_id,work_date) DO NOTHING`, ksuid.New().String(), e.EmployeeID, e.WorkDate, p.BranchID, start, end, e.Off, actor.ID)
+		result, execErr := tx.ExecContext(c, `INSERT INTO attendance_shifts(id,employee_id,work_date,branch_id,start_time,end_time,is_off,updated_by) VALUES($1,$2,$3,$4,$5,$6,$7,$8) ON CONFLICT(employee_id,work_date) DO UPDATE SET start_time=EXCLUDED.start_time,end_time=EXCLUDED.end_time,is_off=EXCLUDED.is_off,updated_by=EXCLUDED.updated_by,updated_at=now(),version=attendance_shifts.version+1 WHERE attendance_shifts.version=$9 AND attendance_shifts.branch_id=EXCLUDED.branch_id AND attendance_shifts.source<>'fixed'`, ksuid.New().String(), e.EmployeeID, e.WorkDate, p.BranchID, start, end, e.Off, actor.ID, e.Version)
 		if execErr != nil {
 			writeError(c, execErr)
 			return
 		}
 		n, _ := result.RowsAffected()
 		if n != 1 {
-			fail(c, 409, "Ada shift yang sudah tersimpan. Import dibatalkan seluruhnya.")
+			fail(c, 409, "Ada shift yang berubah atau berasal dari cabang lain. Unggah ulang CSV setelah memuat data terbaru.")
 			return
 		}
 	}

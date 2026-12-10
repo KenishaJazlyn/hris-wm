@@ -118,6 +118,8 @@ export function Workspace({ children }: { children: React.ReactNode }) {
 
   const can = (permission: string) =>
     (user.permissions ?? []).includes(permission);
+  // Compatibility while older databases still carry attendance.manage/user.manage grants.
+  const canOpenShiftConfiguration = can("system.shifts.view") || can("attendance.manage") || can("user.manage");
   const initials = user.name
     .split(/\s+/)
     .slice(0, 2)
@@ -133,6 +135,8 @@ export function Workspace({ children }: { children: React.ReactNode }) {
         ? "Profil saya"
         : pathname === "/attendance"
           ? "Attendance"
+          : pathname.startsWith("/admin/shift-configuration")
+            ? "Shift Configuration"
         : pathname === "/my-requests"
           ? "Permintaan saya"
           : pathname.startsWith("/my-referrals")
@@ -182,7 +186,8 @@ export function Workspace({ children }: { children: React.ReactNode }) {
             ))}
           </div>
         )}
-        {(can("attendance.read_own") || can("attendance.review")) && <div className="admin-nav-group"><p className="admin-nav-label">Attendance</p><Link href="/attendance" aria-current={pathname === "/attendance" ? "page" : undefined} onClick={() => setMobile(false)}><AdminIcon name="check" /><span className="admin-nav-text">Presensi &amp; Shift</span>{pathname === "/attendance" && <span className="admin-nav-dot" />}</Link></div>}
+        {(can("attendance.read_own") || can("attendance.review") || can("attendance.manage")) && <div className="admin-nav-group"><p className="admin-nav-label">Attendance</p><Link href="/attendance" aria-current={pathname === "/attendance" ? "page" : undefined} onClick={() => setMobile(false)}><AdminIcon name="check" /><span className="admin-nav-text">Attendance</span>{pathname === "/attendance" && <span className="admin-nav-dot" />}</Link></div>}
+        {(canOpenShiftConfiguration || can("system.shifts.create") || can("system.shifts.edit")) && <div className="admin-nav-group admin-nav-shift-configuration"><p className="admin-nav-label">System Administrator</p><Link href="/admin/shift-configuration" aria-current={pathname.startsWith("/admin/shift-configuration") ? "page" : undefined} onClick={() => setMobile(false)}><AdminIcon name="settings" /><span className="admin-nav-text">Shift Configuration</span>{pathname.startsWith("/admin/shift-configuration") && <span className="admin-nav-dot" />}</Link></div>}
         {can("directory.employees.read") && <div className="admin-nav-group"><p className="admin-nav-label">People</p><Link href="/directory" aria-current={pathname.startsWith("/directory") ? "page" : undefined} onClick={() => setMobile(false)}><AdminIcon name="users" /><span className="admin-nav-text">Employee Directory</span>{pathname.startsWith("/directory") && <span className="admin-nav-dot" />}</Link></div>}
         {can("programs.wegrow.read") && (
           <div className="admin-nav-group">
@@ -246,14 +251,16 @@ export function Workspace({ children }: { children: React.ReactNode }) {
     </>
   );
 
-  const requiredPermission = pathname.startsWith("/admin/audit")
+  const requiredPermission = pathname.startsWith("/admin/shift-configuration")
+    ? (canOpenShiftConfiguration || can("system.shifts.create") || can("system.shifts.edit") ? null : "system.shifts.view")
+    : pathname.startsWith("/admin/audit")
     ? "audit.read"
     : pathname.startsWith("/admin/roles")
       ? "role.read"
       : pathname.startsWith("/admin")
         ? "user.manage"
     : pathname === "/attendance"
-      ? (can("attendance.read_own") || can("attendance.review") ? null : "attendance.read_own")
+      ? (can("attendance.read_own") || can("attendance.review") || can("attendance.manage") ? null : "attendance.read_own")
     : pathname.startsWith("/directory")
       ? "directory.employees.read"
     : pathname.startsWith("/manpower") || pathname === "/services/manpower"
@@ -444,7 +451,7 @@ export function PageHeading({
   description,
   action,
 }: {
-  eyebrow: string;
+  eyebrow?: string;
   title: string;
   description?: string;
   action?: React.ReactNode;

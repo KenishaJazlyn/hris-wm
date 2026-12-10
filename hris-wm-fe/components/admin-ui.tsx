@@ -1,6 +1,7 @@
 import type { ReactNode } from "react";
 
 const paths = {
+  calendar: "M7 3v3m10-3v3M4 9h16M5 5h14a1 1 0 0 1 1 1v13H4V6a1 1 0 0 1 1-1Zm3 8h.01M12 13h.01M16 13h.01M8 17h.01M12 17h.01",
   home: "M3 10 12 3l9 7v11h-6v-7H9v7H3Z",
   pages: "M14 2H5v20h14V7Zm0 0v5h5M8 12h8M8 16h8",
   navigation: "M4 5h16M4 12h10M4 19h16m-3-10 3 3-3 3",

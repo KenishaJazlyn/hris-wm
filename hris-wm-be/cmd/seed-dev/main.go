@@ -63,13 +63,51 @@ func main() {
 			log.Fatal(err)
 		}
 	}
+	if err = seedAttendanceEmployees(ctx, db, string(hash)); err != nil {
+		log.Fatal(err)
+	}
 	if err = seedWeGrow(ctx, db); err != nil {
 		log.Fatal(err)
 	}
 	log.Printf("Development users ensured in %s. Remove DEV_SEED_PASSWORD from the environment.", name)
 }
 
+// seedAttendanceEmployees provides five active, linked directory users in one
+// monthly branch. The fixture is deliberately separate from the general QA users.
+func seedAttendanceEmployees(ctx context.Context, db *sql.DB, passwordHash string) error {
+	tx, err := db.BeginTx(ctx, nil)
+	if err != nil { return err }
+	defer tx.Rollback()
+	const branchID = "attendance-monthly-dev"
+	if _, err = tx.ExecContext(ctx, `INSERT INTO branches(id,code,name,status,schedule_type)
+	 VALUES($1,'ATTQA','QA Attendance Monthly','Active','monthly') ON CONFLICT(id) DO NOTHING`, branchID); err != nil { return err }
+	for i := 1; i <= 5; i++ {
+		id := fmt.Sprintf("attendance-employee-%02d-dev", i)
+		name := fmt.Sprintf("QA Attendance Employee %02d", i)
+		email := fmt.Sprintf("attendance.employee%02d@example.test", i)
+		code := fmt.Sprintf("ATT-QA-%02d", i)
+		if _, err = tx.ExecContext(ctx, `INSERT INTO users(id,name,email,branch_id,status)
+		 VALUES($1,$2,$3,$4,'Active') ON CONFLICT(id) DO NOTHING`, id, name, email, branchID); err != nil { return err }
+		if _, err = tx.ExecContext(ctx, `INSERT INTO user_auth(user_id,password_hash)
+		 VALUES($1,$2) ON CONFLICT(user_id) DO NOTHING`, id, passwordHash); err != nil { return err }
+		if _, err = tx.ExecContext(ctx, `INSERT INTO user_roles(user_id,role_id)
+		 SELECT $1,id FROM roles WHERE role_key='employee' ON CONFLICT DO NOTHING`, id); err != nil { return err }
+		if _, err = tx.ExecContext(ctx, `INSERT INTO employee_directory(id,linked_user_id,employee_code,full_name,email,department,branch_id,employment_status,join_date)
+		 VALUES($1,$2,$3,$4,$5,'QA',$6,'Active',CURRENT_DATE)
+		 ON CONFLICT(linked_user_id) DO NOTHING`, "directory-"+id, id, code, name, email, branchID); err != nil { return err }
+	}
+	return tx.Commit()
+}
+
 func seedWeGrow(ctx context.Context, db *sql.DB) error {
+	if _, err := db.ExecContext(ctx, `INSERT INTO wegrow_activities(id,name,category,unit,description,evidence_requirements,mode,created_by)
+ VALUES('wg-clock-in-streak','Clock In Streak','Do More','6-day streak','Automatic credit from six valid scheduled Clock In days; OFF days preserve the streak.','Attendance integration','Automatic','hr-staff-dev') ON CONFLICT(id) DO NOTHING`); err != nil {
+		return err
+	}
+	if _, err := db.ExecContext(ctx, `INSERT INTO wegrow_rule_versions(id,activity_id,version,seeds_rate,created_by)
+ VALUES('wg-clock-in-streak-v1','wg-clock-in-streak',1,10,'hr-staff-dev') ON CONFLICT(id) DO NOTHING`); err != nil {
+		return err
+	}
 	if _, err := db.ExecContext(ctx, `INSERT INTO wegrow_activities(id,name,category,unit,description,evidence_requirements,mode,created_by) VALUES('wg-weight-management','Weight Management','Be More','activity','Weight Management activity.','Upload evidence of the activity.','Manual','hr-staff-dev') ON CONFLICT (id) DO NOTHING`); err != nil {
 		return err
 	}

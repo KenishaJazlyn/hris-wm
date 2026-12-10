@@ -26,54 +26,64 @@ type attendanceShift struct {
 	Version      int    `json:"version"`
 }
 
-func registerAttendanceRoutes(r *gin.RouterGroup, a *auth.Service) {
-	r.GET("/attendance/employees", requirePermission(a, "attendance.manage"), func(c *gin.Context) { attendanceEmployees(c, a) })
-	r.GET("/attendance/me", func(c *gin.Context) {
+func attendanceRoles(u auth.User) (hr, admin bool) {
+	for _, role := range u.Roles {
+		hr = hr || role == "hr_staff" || role == "hr"
+		admin = admin || role == "superadmin" || role == "admin"
+	}
+	return hr, admin
+}
+
+func attendanceAccess(a *auth.Service, permission string, management bool) gin.HandlerFunc {
+	return func(c *gin.Context) {
 		u, _ := current(c)
-		if !a.Can(u, "attendance.read_own") && !a.Can(u, "attendance.review") {
+		hr, admin := attendanceRoles(u)
+		if !(hr || admin == management) || !a.Can(u, permission) {
 			fail(c, 403, "Akses tidak diizinkan.")
+			c.Abort()
 			return
 		}
-		attendanceMe(c, a)
-	})
-	r.GET("/attendance/shifts", requirePermission(a, "attendance.review"), func(c *gin.Context) { attendanceShifts(c, a) })
-	r.PUT("/attendance/shifts", requirePermission(a, "attendance.manage"), func(c *gin.Context) { attendanceSaveShift(c, a) })
-	r.POST("/attendance/shifts/import", requirePermission(a, "attendance.manage"), func(c *gin.Context) { attendanceImportShifts(c, a) })
-	r.GET("/attendance/locations", requirePermission(a, "attendance.review"), func(c *gin.Context) { attendanceLocations(c, a) })
-	r.GET("/attendance/locations/:branch/qr", func(c *gin.Context) {
-		u, _ := current(c)
-		if !a.Can(u, "attendance.manage") && !a.Can(u, "branch.manage") {
-			fail(c, 403, "Akses QR cabang tidak diizinkan.")
-			return
-		}
-		attendanceLocationQR(c, a)
-	})
-	r.PUT("/attendance/locations/:branch", requirePermission(a, "attendance.manage"), func(c *gin.Context) { attendanceSaveLocation(c, a) })
-	r.POST("/attendance/clock", requirePermission(a, "attendance.clock"), func(c *gin.Context) { attendanceClock(c, a) })
-	r.GET("/attendance/corrections", requirePermission(a, "attendance.review"), func(c *gin.Context) { attendanceCorrections(c, a, true) })
-	r.POST("/attendance/corrections", requirePermission(a, "attendance.correct"), func(c *gin.Context) { attendanceCreateCorrection(c, a) })
-	r.POST("/attendance/corrections/:id/decision", requirePermission(a, "attendance.review"), func(c *gin.Context) { attendanceDecision(c, a) })
+		c.Next()
+	}
+}
+
+func registerAttendanceRoutes(r *gin.RouterGroup, a *auth.Service) {
+	r.GET("/attendance/shift-types", requirePermission(a, "system.shifts.view"), func(c *gin.Context) { attendanceShiftTypes(c, a) })
+	r.POST("/attendance/shift-types", requirePermission(a, "system.shifts.create"), func(c *gin.Context) { attendanceCreateShiftType(c, a) })
+	r.PATCH("/attendance/shift-types/:id", requirePermission(a, "system.shifts.edit"), func(c *gin.Context) { attendanceUpdateShiftType(c, a) })
+	r.GET("/attendance/employees", attendanceAccess(a, "attendance.manage", true), func(c *gin.Context) { attendanceEmployees(c, a) })
+	r.GET("/attendance/me", attendanceAccess(a, "attendance.read_own", false), func(c *gin.Context) { attendanceMe(c, a) })
+	r.GET("/attendance/shifts", attendanceAccess(a, "attendance.review", true), func(c *gin.Context) { attendanceShifts(c, a) })
+	r.PUT("/attendance/shifts", attendanceAccess(a, "attendance.manage", true), func(c *gin.Context) { attendanceSaveShift(c, a) })
+	r.POST("/attendance/shifts/import", attendanceAccess(a, "attendance.manage", true), func(c *gin.Context) { attendanceImportShifts(c, a) })
+	r.GET("/attendance/locations", attendanceAccess(a, "attendance.review", true), func(c *gin.Context) { attendanceLocations(c, a) })
+	r.GET("/attendance/locations/:branch/qr", attendanceAccess(a, "attendance.manage", true), func(c *gin.Context) { attendanceLocationQR(c, a) })
+	r.PUT("/attendance/locations/:branch", attendanceAccess(a, "attendance.manage", true), func(c *gin.Context) { attendanceSaveLocation(c, a) })
+	r.POST("/attendance/clock", attendanceAccess(a, "attendance.clock", false), func(c *gin.Context) { attendanceClock(c, a) })
+	r.GET("/attendance/corrections", attendanceAccess(a, "attendance.review", true), func(c *gin.Context) { attendanceCorrections(c, a, true) })
+	r.POST("/attendance/corrections", attendanceAccess(a, "attendance.correct", false), func(c *gin.Context) { attendanceCreateCorrection(c, a) })
+	r.POST("/attendance/corrections/:id/decision", attendanceAccess(a, "attendance.review", true), func(c *gin.Context) { attendanceDecision(c, a) })
 	r.GET("/attendance/corrections/:id/events", func(c *gin.Context) { attendanceCorrectionHistory(c, a) })
-	r.GET("/attendance/report", requirePermission(a, "attendance.review"), func(c *gin.Context) { attendanceReport(c, a) })
-	r.GET("/attendance/periods", requirePermission(a, "attendance.review"), func(c *gin.Context) { attendancePeriods(c, a) })
-	r.POST("/attendance/periods/:id/publish", requirePermission(a, "attendance.manage"), func(c *gin.Context) { attendancePublishPeriod(c, a) })
+	r.GET("/attendance/report", attendanceAccess(a, "attendance.review", true), func(c *gin.Context) { attendanceReport(c, a) })
+	r.GET("/attendance/periods", attendanceAccess(a, "attendance.review", true), func(c *gin.Context) { attendancePeriods(c, a) })
+	r.POST("/attendance/periods/:id/publish", attendanceAccess(a, "attendance.manage", true), func(c *gin.Context) { attendancePublishPeriod(c, a) })
 }
 
 func attendanceEmployees(c *gin.Context, a *auth.Service) {
 	items := []gin.H{}
-	rows, err := a.DB.QueryContext(c, `SELECT u.id,d.full_name FROM employee_directory d JOIN users u ON u.id=d.linked_user_id WHERE u.status='Active' AND d.employment_status='Active' ORDER BY d.full_name LIMIT 1000`)
+	rows, err := a.DB.QueryContext(c, `SELECT u.id,d.full_name,COALESCE(d.branch_id, ''),COALESCE(d.join_date::text, '') FROM employee_directory d JOIN users u ON u.id=d.linked_user_id WHERE u.status='Active' AND d.employment_status='Active' AND d.deleted_at IS NULL AND NOT u.system_managed ORDER BY d.full_name LIMIT 1000`)
 	if err != nil {
 		writeError(c, err)
 		return
 	}
 	defer rows.Close()
 	for rows.Next() {
-		var id, name string
-		if rows.Scan(&id, &name) != nil {
+		var id, name, branchID, joinDate string
+		if rows.Scan(&id, &name, &branchID, &joinDate) != nil {
 			fail(c, 500, "Gagal membaca karyawan.")
 			return
 		}
-		items = append(items, gin.H{"id": id, "name": name})
+		items = append(items, gin.H{"id": id, "name": name, "branchId": branchID, "joinDate": joinDate})
 	}
 	if rows.Err() != nil {
 		fail(c, 500, "Gagal membaca karyawan.")
@@ -265,7 +275,7 @@ func attendanceSaveShift(c *gin.Context, a *auth.Service) {
 		return
 	}
 	var exists bool
-	err := a.DB.QueryRowContext(c, `SELECT EXISTS(SELECT 1 FROM users WHERE id=$1 AND status='Active') AND EXISTS(SELECT 1 FROM branches WHERE id=$2 AND status='Active' AND schedule_type='monthly')`, p.EmployeeID, p.BranchID).Scan(&exists)
+	err := a.DB.QueryRowContext(c, `SELECT EXISTS(SELECT 1 FROM users u JOIN employee_directory d ON d.linked_user_id=u.id WHERE u.id=$1 AND u.status='Active' AND NOT u.system_managed AND d.employment_status='Active' AND d.deleted_at IS NULL AND d.branch_id=$2 AND (d.join_date IS NULL OR d.join_date <= $3::date)) AND EXISTS(SELECT 1 FROM branches WHERE id=$2 AND status='Active' AND schedule_type='monthly')`, p.EmployeeID, p.BranchID, p.WorkDate).Scan(&exists)
 	if err != nil {
 		writeError(c, err)
 		return
@@ -615,6 +625,11 @@ func attendanceCreateCorrection(c *gin.Context, a *auth.Service) {
 }
 func attendanceDecision(c *gin.Context, a *auth.Service) {
 	reviewer, _ := current(c)
+	hr, admin := attendanceRoles(reviewer)
+	if !hr || admin {
+		fail(c, 403, "Persetujuan presensi hanya tersedia untuk HR.")
+		return
+	}
 	var p struct {
 		Decision string `json:"decision"`
 		Note     string `json:"note"`
