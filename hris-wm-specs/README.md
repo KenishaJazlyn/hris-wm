@@ -6,6 +6,7 @@ The four working specifications below derive requirements from the user-supplied
 2. [Role Permission Matrix](02-role-permission-matrix.md)
 3. [Workflow and Status Transitions](03-workflows-status-transitions.md)
 4. [API Contract Baseline](04-api-contract.md)
+5. [V44 Gap and Attendance Implementation Plan](08-v44-gap-and-attendance-plan.md)
 
 ## Confirmed decisions
 

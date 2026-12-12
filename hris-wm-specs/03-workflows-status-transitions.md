@@ -138,3 +138,24 @@ GA review is performed by GA Reviewer. HR workflow and Manpower recruitment acti
 
 ## Master data note
 Manpower Division will be seeded from current prototype values and maintained as master data with add/edit and safe deactivation/removal behavior. Decide the management role/permission when Module Manpower starts.
+
+## Attendance and Clock In Streak (implemented December 2026)
+
+```mermaid
+flowchart LR
+  A[HR saves daily shifts or imports CSV] --> B[Branch month Draft]
+  B --> C[HR publishes period]
+  C --> D[Employee sees shift]
+  D --> E[QR + GPS + Clock In/Out]
+  E --> F[Raw attendance event]
+  F --> G[Monthly report]
+  F --> H{Six valid scheduled workdays?}
+  H -- yes --> I[Automatic WeGrow Approved credit]
+  D --> J[Employee requests missing clock]
+  J --> K[HR approves or rejects]
+  K --> L[Correction event + notification]
+  L --> G
+  L --> H
+```
+
+Draft periods cannot be used for clocking. Published periods are locked. Correction status is Pending → Approved/Rejected and never reviewed by its owner. The original clock event is never overwritten. Streaks require six valid scheduled Clock In days; represented OFF days preserve the streak, while an absent Clock In or an unrepresented calendar day breaks it. A credited block cannot overlap another credited block. The initial rate is 10 Seeds per block, following the prototype; changes use WeGrow rule versions.

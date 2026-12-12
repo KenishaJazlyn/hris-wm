@@ -101,3 +101,22 @@ Only Superadmin administers branches/users/roles/permissions for now. HR Reviewe
 
 ## Division master data
 User decision: Division is a maintained master, seeded initially from prototype values (HRGA & Legal, Operations, Finance & Data, Brand Communication, Business Development, Physiotherapist, Other); it should support add/edit/delete in administration. Because historical requests refer to a division, implement deletion as inactive/archive when referenced; hard-delete only unused values. Exact managing role/permission is deferred until Manpower module acceptance.
+
+## Attendance physical model (implemented December 2026)
+
+The attendance implementation uses separate tables, not the generic `requests` index. `attendance_shifts` has one row per employee and work date. `attendance_shift_periods` controls Draft/Published by branch and month; clock and employee views require Published. `attendance_events` preserves raw IN/OUT with a unique employee/date/type and idempotency key. `attendance_corrections` stores the current decision, while `attendance_correction_events` preserves the request and decision history. `attendance_wegrow_streaks` links disjoint six-workday blocks to credited WeGrow submissions.
+
+```mermaid
+erDiagram
+  BRANCHES ||--o| ATTENDANCE_LOCATIONS : configures
+  BRANCHES ||--o{ ATTENDANCE_SHIFT_PERIODS : publishes
+  ATTENDANCE_SHIFT_PERIODS ||--o{ ATTENDANCE_SHIFTS : covers_by_branch_month
+  USERS ||--o{ ATTENDANCE_SHIFTS : scheduled
+  USERS ||--o{ ATTENDANCE_EVENTS : clocks
+  USERS ||--o{ ATTENDANCE_CORRECTIONS : requests
+  ATTENDANCE_CORRECTIONS ||--o{ ATTENDANCE_CORRECTION_EVENTS : records
+  USERS ||--o{ ATTENDANCE_WEGROW_STREAKS : earns
+  WEGROW_SUBMISSIONS ||--o| ATTENDANCE_WEGROW_STREAKS : credited_from
+```
+
+The period-to-shift relationship is enforced in API transactions by `branch_id` and calendar month, rather than a foreign key. Coordinates are used for geofence validation; raw employee coordinates are not stored. `attendance_events` stores distance and GPS accuracy. The QR token is fixed per branch and rotated when HR changes that branch's location configuration.

@@ -1,5 +1,9 @@
 # HRIS WM API Contract Baseline
 
+## Attendance implementation note (December 2026)
+
+The attendance endpoints are implemented under `/v1/attendance` and documented with exact paths and permissions in [08-v44-gap-and-attendance-plan.md](08-v44-gap-and-attendance-plan.md). `PUT /shifts` and `POST /shifts/import` create Draft schedules; `POST /periods/{id}/publish` locks and exposes them. `POST /clock` accepts a body `requestKey` for idempotency, QR value and GPS coordinates. Corrections have append-only events and reviewer decisions with a `version` guard. `GET /report` returns rows and summary for published shifts; the frontend exports those rows to CSV. These paths use the application's current `{status,message,data,error}` envelope, superseding the generic proposal below for this module.
+
 ## Purpose and status
 Initial contract proposal for HR001–HR029, not a claim all paths or payloads are final. Confirm paths, fields and errors before implementing a module. Backend (Go) owns validation, authorization and transitions.
 

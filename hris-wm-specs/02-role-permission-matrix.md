@@ -64,6 +64,7 @@ Avoid broad `admin.all` grants unless explicitly approved.
 
 ## Authorization evaluation
 1. Verify active user and valid non-revoked session; reject deactivated account on every request.
+
 2. Resolve grants server-side; never trust client role/permission/owner values.
 3. Check action permission and record scope (owner, reviewer queue, attachment relationship) on every API call.
 4. Derive owner from session for self-service create/update; ignore or reject client owner IDs.
@@ -72,6 +73,18 @@ Avoid broad `admin.all` grants unless explicitly approved.
 7. Reauthorize notification destinations and file downloads against current permissions.
 8. Permission changes take effect after agreed refresh/cache invalidation; HR001 requires updated permission after session or permission refresh.
 9. Standardize 403 vs anti-enumeration 404 behavior; no private existence leakage.
+
+## Attendance grants implemented December 2026
+
+| Permission | Scope | Default seed |
+|---|---|---|
+| `attendance.read_own` | Own published shifts, events, corrections | Employee, HR Staff, GA Staff, Line Manager |
+| `attendance.clock` | Own IN/OUT with QR, GPS, published shift | Employee, HR Staff, GA Staff, Line Manager |
+| `attendance.correct` | Own correction request | Employee, HR Staff, GA Staff, Line Manager |
+| `attendance.review` | HR queue, report, location metadata, periods | HR Staff |
+| `attendance.manage` | Shift, import, publish, location and QR | HR Staff |
+
+Superadmin does not receive attendance data grants by default. Self-review of a correction is denied even when the reviewer has `attendance.review`.
 
 ## Decisions required
 - Map each role/custom role to permission keys and grant actual GA/HR reviewer accounts; titles alone do not imply assignment.
