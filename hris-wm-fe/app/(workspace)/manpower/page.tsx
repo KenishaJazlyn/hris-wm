@@ -1,5 +1,5 @@
 "use client";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useSearchParams } from "next/navigation";
 import Link from "next/link";
 import {
@@ -54,6 +54,11 @@ const stages = [
     "Desember",
   ];
 export default function ManpowerPage() {
+  const requestSequence = useRef(0);
+  const [canCreate, setCanCreate] = useState(false);
+  const [canReview, setCanReview] = useState(false);
+  const [sessionReady, setSessionReady] = useState(false);
+  useEffect(() => { api<{roles:string[];permissions:string[]}>("auth/session").then(u => { setCanCreate(u.roles.includes("line_manager") && u.permissions.includes("manpower.create")); setCanReview(u.permissions.includes("manpower.review")); }).catch(() => { setCanCreate(false); setCanReview(false); }).finally(() => setSessionReady(true)); }, []);
   const reviewView = useSearchParams().get("view") === "review";
   const [r, setR] = useState<R | null>(null),
     [q, setQ] = useState(""),
@@ -69,6 +74,8 @@ export default function ManpowerPage() {
     [drawer, setDrawer] = useState(false),
     [e, setE] = useState("");
   async function load(next = 1) {
+    if (!sessionReady) return;
+    const sequence = ++requestSequence.current;
     try {
       setE("");
       const p = new URLSearchParams({
@@ -76,24 +83,33 @@ export default function ManpowerPage() {
         ...filters,
         page: String(next),
         limit: "25",
-        view: reviewView ? "review" : "own",
+        view: reviewView ? "review" : canReview ? "all" : "own",
       });
-      setR(await api<R>(`manpower/requests?${p}`));
+      const result = await api<R>(`manpower/requests?${p}`);
+      if (sequence !== requestSequence.current) return;
+      setR(result);
       setPage(next);
     } catch (x) {
-      setE((x as Error).message);
+      if (sequence === requestSequence.current) setE((x as Error).message);
     }
   }
   useEffect(() => {
-    load();
+    requestSequence.current++;
+    setR(null);
+    if (!sessionReady) return;
+    const timer = setTimeout(() => { void load(1); }, 250);
+    return () => { clearTimeout(timer); requestSequence.current++; };
   }, [
     filters.year,
     filters.month,
     filters.urgency,
     filters.stage,
     filters.status,
+    q,
+    reviewView,
+    canReview,
+    sessionReady,
   ]);
-  useEffect(() => { const timer=setTimeout(()=>{void load(1)},250); return ()=>clearTimeout(timer); }, [q, reviewView]);
   const reset = () => {
       const z = { year: "", month: "", urgency: "", stage: "", status: "" };
       setFilters(z);
@@ -178,7 +194,7 @@ export default function ManpowerPage() {
         eyebrow="LAYANAN KARYAWAN"
         title={reviewView ? "Manpower Review" : "Manpower Request"}
         description={reviewView ? "Tinjau permintaan tenaga kerja dari karyawan lain." : "Pantau kebutuhan tenaga kerja dan progres rekrutmen."}
-        action={!reviewView ?
+        action={!reviewView && canCreate ?
           <Link href="/manpower/new" className="btn primary">
             <AdminIcon name="pages" /> Buat Pengajuan
           </Link>
@@ -279,7 +295,7 @@ export default function ManpowerPage() {
                           ? new Date(x.submittedAt).toLocaleDateString("id-ID")
                           : "-"}
                       </td>
-                      <td><a className="btn sm" href={`/manpower/${x.id}${reviewView ? "?view=review" : ""}`} onClick={(event) => event.stopPropagation()}>{reviewView && ["Submitted", "Under Review"].includes(x.approvalStatus) ? "Review" : "Detail"}</a></td>
+                      <td><a className="btn sm" href={`/manpower/${x.id}${reviewView ? "?view=review" : ""}`} onClick={(event) => event.stopPropagation()}>{reviewView && ["Not Yet Reviewed", "Under Review"].includes(x.approvalStatus) ? "Review" : "Detail"}</a></td>
                     </tr>
                   ))}
                 </tbody>

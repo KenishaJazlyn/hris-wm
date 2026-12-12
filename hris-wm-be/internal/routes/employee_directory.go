@@ -1,0 +1,882 @@
+package routes
+
+import (
+	"context"
+	"database/sql"
+	"encoding/json"
+	"fmt"
+	"net/http"
+	"net/mail"
+	"regexp"
+	"strconv"
+	"strings"
+	"time"
+
+	"github.com/gin-gonic/gin"
+	"github.com/segmentio/ksuid"
+	"hris-wm-be/internal/auth"
+)
+
+type directoryEmployee struct {
+	ID               string          `json:"id"`
+	EmployeeCode     string          `json:"employeeCode"`
+	FullName         string          `json:"fullName"`
+	Email            string          `json:"email"`
+	Department       string          `json:"department"`
+	BranchID         *string         `json:"branchId"`
+	BranchName       string          `json:"branchName"`
+	Position         string          `json:"position"`
+	EmploymentType   string          `json:"employmentType"`
+	EmploymentStatus string          `json:"employmentStatus"`
+	JoinDate         *string         `json:"joinDate"`
+	ContractEnd      *string         `json:"contractEnd"`
+	ManagerID        *string         `json:"managerId"`
+	ResignDate       *string         `json:"resignDate,omitempty"`
+	ResignReason     string          `json:"resignReason,omitempty"`
+	History          []gin.H         `json:"history,omitempty"`
+	BranchTransfers  []gin.H         `json:"branchTransfers,omitempty"`
+	Personal         json.RawMessage `json:"personal,omitempty"`
+	Identity         json.RawMessage `json:"identity,omitempty"`
+	Payroll          json.RawMessage `json:"payroll,omitempty"`
+	Version          int             `json:"version"`
+}
+
+func directoryCan(a *auth.Service, u auth.User, permission string) bool {
+	return a.Can(u, "user.manage") || a.Can(u, "directory.employees."+permission)
+}
+
+const directoryColumns = `d.id,d.employee_code,d.full_name,d.email,d.department,d.branch_id,COALESCE(b.name,''),d.position,d.employment_type,d.employment_status,TO_CHAR(d.join_date,'YYYY-MM-DD'),TO_CHAR(d.contract_end,'YYYY-MM-DD'),d.manager_id,d.personal,d.identity,d.payroll,d.version,TO_CHAR(d.resignation_date,'YYYY-MM-DD'),d.resignation_reason`
+
+func scanDirectoryEmployee(row interface{ Scan(...any) error }) (directoryEmployee, error) {
+	var e directoryEmployee
+	err := row.Scan(&e.ID, &e.EmployeeCode, &e.FullName, &e.Email, &e.Department, &e.BranchID, &e.BranchName, &e.Position, &e.EmploymentType, &e.EmploymentStatus, &e.JoinDate, &e.ContractEnd, &e.ManagerID, &e.Personal, &e.Identity, &e.Payroll, &e.Version, &e.ResignDate, &e.ResignReason)
+	return e, err
+}
+
+func maskDirectory(e *directoryEmployee, a *auth.Service, u auth.User) {
+	if !directoryCan(a, u, "view_personal") {
+		e.Personal = nil
+	}
+	if !directoryCan(a, u, "view_identity") {
+		e.Identity = nil
+	}
+	if !directoryCan(a, u, "view_payroll") {
+		e.Payroll = nil
+	}
+}
+
+func directoryList(c *gin.Context, a *auth.Service) {
+	u, _ := current(c)
+	if !directoryCan(a, u, "read") {
+		fail(c, 403, "Akses direktori tidak diizinkan.")
+		return
+	}
+	page, _ := strconv.Atoi(c.DefaultQuery("page", "1"))
+	if page < 1 {
+		page = 1
+	}
+	limit, _ := strconv.Atoi(c.DefaultQuery("limit", "25"))
+	if limit < 1 {
+		limit = 25
+	}
+	if limit > 250 {
+		limit = 250
+	}
+	q := "%" + strings.ToLower(strings.TrimSpace(c.Query("q"))) + "%"
+	status := c.DefaultQuery("status", "all")
+	if !directoryCan(a, u, "view_personal") && !directoryCan(a, u, "view_identity") && !directoryCan(a, u, "view_payroll") && !directoryCan(a, u, "edit") {
+		status = "Active"
+	}
+	branch := c.Query("branch")
+	department := c.Query("department")
+	kind := c.Query("type")
+	where := ` WHERE d.deleted_at IS NULL AND ($1='' OR lower(d.full_name||' '||d.employee_code||' '||d.email||' '||d.position||' '||d.department) LIKE $1) AND ($2='all' OR d.employment_status=$2) AND ($3='' OR d.branch_id=$3) AND ($4='' OR d.department=$4) AND ($5='' OR d.employment_type=$5)`
+	var total int
+	if err := a.DB.QueryRowContext(c, "SELECT count(*) FROM employee_directory d"+where, q, status, branch, department, kind).Scan(&total); err != nil {
+		writeError(c, err)
+		return
+	}
+	var totalEmployees, activeEmployees, resignedEmployees, newJoiners int
+	if err := a.DB.QueryRowContext(c, `SELECT count(*), count(*) FILTER (WHERE employment_status='Active'), count(*) FILTER (WHERE employment_status='Resigned'), count(*) FILTER (WHERE join_date BETWEEN CURRENT_DATE - 90 AND CURRENT_DATE) FROM employee_directory WHERE deleted_at IS NULL AND ($1 OR employment_status='Active')`, directoryCan(a, u, "edit") || directoryCan(a, u, "view_personal") || directoryCan(a, u, "view_identity") || directoryCan(a, u, "view_payroll")).Scan(&totalEmployees, &activeEmployees, &resignedEmployees, &newJoiners); err != nil {
+		writeError(c, err)
+		return
+	}
+	rows, err := a.DB.QueryContext(c, "SELECT "+directoryColumns+" FROM employee_directory d LEFT JOIN branches b ON b.id=d.branch_id"+where+fmt.Sprintf(" ORDER BY d.full_name LIMIT %d OFFSET %d", limit, (page-1)*limit), q, status, branch, department, kind)
+	if err != nil {
+		writeError(c, err)
+		return
+	}
+	defer rows.Close()
+	items := []directoryEmployee{}
+	for rows.Next() {
+		e, err := scanDirectoryEmployee(rows)
+		if err != nil {
+			writeError(c, err)
+			return
+		}
+		maskDirectory(&e, a, u)
+		items = append(items, e)
+	}
+	if rows.Err() != nil {
+		writeError(c, rows.Err())
+		return
+	}
+	filterRows, err := a.DB.QueryContext(c, `SELECT DISTINCT d.department,d.employment_type,d.branch_id,COALESCE(b.name,'') FROM employee_directory d LEFT JOIN branches b ON b.id=d.branch_id WHERE d.deleted_at IS NULL AND ($1='all' OR d.employment_status=$1) ORDER BY 1,2,4`, status)
+	if err != nil {
+		writeError(c, err)
+		return
+	}
+	departments, employmentTypes, filterBranches := []string{}, []string{}, []gin.H{}
+	departmentSet, typeSet, branchSet := map[string]bool{}, map[string]bool{}, map[string]bool{}
+	for filterRows.Next() {
+		var department, employmentType, branchName string
+		var branchID sql.NullString
+		if err = filterRows.Scan(&department, &employmentType, &branchID, &branchName); err != nil {
+			filterRows.Close()
+			writeError(c, err)
+			return
+		}
+		if department != "" && !departmentSet[department] {
+			departments = append(departments, department)
+			departmentSet[department] = true
+		}
+		if employmentType != "" && !typeSet[employmentType] {
+			employmentTypes = append(employmentTypes, employmentType)
+			typeSet[employmentType] = true
+		}
+		if branchID.Valid && branchID.String != "" && !branchSet[branchID.String] {
+			filterBranches = append(filterBranches, gin.H{"id": branchID.String, "name": branchName})
+			branchSet[branchID.String] = true
+		}
+	}
+	if err = filterRows.Err(); err != nil {
+		filterRows.Close()
+		writeError(c, err)
+		return
+	}
+	filterRows.Close()
+	ok(c, gin.H{"items": items, "summary": gin.H{"total": totalEmployees, "active": activeEmployees, "resigned": resignedEmployees, "newJoiners": newJoiners}, "pagination": gin.H{"page": page, "limit": limit, "totalItems": total, "totalPages": (total + limit - 1) / limit}, "filters": gin.H{"departments": departments, "employmentTypes": employmentTypes, "branches": filterBranches}})
+}
+
+func directoryDetail(c *gin.Context, a *auth.Service) {
+	u, _ := current(c)
+	if !directoryCan(a, u, "read") {
+		fail(c, 403, "Akses direktori tidak diizinkan.")
+		return
+	}
+	query := `SELECT ` + directoryColumns + ` FROM employee_directory d LEFT JOIN branches b ON b.id=d.branch_id WHERE d.id=$1 AND d.deleted_at IS NULL`
+	if !directoryCan(a, u, "edit") && !directoryCan(a, u, "view_personal") && !directoryCan(a, u, "view_identity") && !directoryCan(a, u, "view_payroll") {
+		query += ` AND d.employment_status='Active'`
+	}
+	e, err := scanDirectoryEmployee(a.DB.QueryRowContext(c, query, c.Param("id")))
+	if err == sql.ErrNoRows {
+		fail(c, 404, "Karyawan tidak ditemukan.")
+		return
+	}
+	if err != nil {
+		writeError(c, err)
+		return
+	}
+	maskDirectory(&e, a, u)
+	if directoryCan(a, u, "edit") {
+		e.History, err = directoryHistory(c, a.DB, e.ID)
+		if err != nil {
+			writeError(c, err)
+			return
+		}
+		e.BranchTransfers, err = directoryTransfers(c, a.DB, e.ID)
+		if err != nil {
+			writeError(c, err)
+			return
+		}
+	}
+	ok(c, e)
+}
+
+func directoryHistory(ctx context.Context, db *sql.DB, employeeID string) ([]gin.H, error) {
+	rows, err := db.QueryContext(ctx, `SELECT e.action,e.details,e.created_at,COALESCE(u.name,'System') FROM employee_directory_events e LEFT JOIN users u ON u.id=e.actor_id WHERE e.employee_id=$1 ORDER BY e.created_at DESC LIMIT 100`, employeeID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []gin.H{}
+	for rows.Next() {
+		var action, actor string
+		var details json.RawMessage
+		var created time.Time
+		if err = rows.Scan(&action, &details, &created, &actor); err != nil {
+			return nil, err
+		}
+		var parsed any
+		_ = json.Unmarshal(details, &parsed)
+		items = append(items, gin.H{"action": action, "details": parsed, "createdAt": created, "actor": actor})
+	}
+	return items, rows.Err()
+}
+func directoryTransfers(ctx context.Context, db *sql.DB, employeeID string) ([]gin.H, error) {
+	rows, err := db.QueryContext(ctx, `SELECT f.name,t.name,x.effective_date::text,x.reason,x.status,x.created_at FROM employee_branch_transfers x JOIN branches f ON f.id=x.from_branch_id JOIN branches t ON t.id=x.to_branch_id WHERE x.employee_id=$1 ORDER BY x.created_at DESC`, employeeID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []gin.H{}
+	for rows.Next() {
+		var from, to, date, reason, status string
+		var created time.Time
+		if err = rows.Scan(&from, &to, &date, &reason, &status, &created); err != nil {
+			return nil, err
+		}
+		items = append(items, gin.H{"from": from, "to": to, "effectiveDate": date, "reason": reason, "status": status, "createdAt": created})
+	}
+	return items, rows.Err()
+}
+
+func directorySave(c *gin.Context, a *auth.Service, create bool) {
+	u, _ := current(c)
+	permission := "edit"
+	if create {
+		permission = "create"
+	}
+	if !directoryCan(a, u, permission) {
+		fail(c, 403, "Akses direktori tidak diizinkan.")
+		return
+	}
+	var e directoryEmployee
+	if !bind(c, &e) {
+		return
+	}
+	e.FullName = strings.TrimSpace(e.FullName)
+	e.Email = strings.TrimSpace(e.Email)
+	e.Department = strings.TrimSpace(e.Department)
+	e.Position = strings.TrimSpace(e.Position)
+	if e.FullName == "" || len(e.FullName) > 160 || !validEmail(e.Email) || e.Department == "" || e.Position == "" || e.BranchID == nil || *e.BranchID == "" || (e.EmploymentType != "Permanent" && e.EmploymentType != "Contract" && e.EmploymentType != "Intern") {
+		fail(c, 400, "Lengkapi nama, email perusahaan, divisi, posisi, cabang, dan tipe pekerjaan.")
+		return
+	}
+	if e.EmploymentStatus == "" {
+		e.EmploymentStatus = "Active"
+	}
+	if e.EmploymentStatus != "Active" && e.EmploymentStatus != "Inactive" && e.EmploymentStatus != "Resigned" {
+		fail(c, 400, "Status karyawan tidak valid.")
+		return
+	}
+	if e.EmploymentType != "Permanent" && (e.ContractEnd == nil || *e.ContractEnd == "" || e.JoinDate == nil || *e.ContractEnd < *e.JoinDate) {
+		fail(c, 400, "Tanggal akhir kontrak wajib dan tidak boleh sebelum tanggal bergabung.")
+		return
+	}
+	if e.JoinDate == nil || *e.JoinDate == "" {
+		fail(c, 400, "Tanggal bergabung wajib diisi.")
+		return
+	}
+	if _, err := time.Parse("2006-01-02", *e.JoinDate); err != nil {
+		fail(c, 400, "Tanggal bergabung tidak valid.")
+		return
+	}
+	if e.ContractEnd != nil && *e.ContractEnd != "" {
+		if _, err := time.Parse("2006-01-02", *e.ContractEnd); err != nil {
+			fail(c, 400, "Tanggal akhir kontrak tidak valid.")
+			return
+		}
+	}
+	if !directoryCan(a, u, "view_personal") || !directoryCan(a, u, "view_identity") || !directoryCan(a, u, "view_payroll") {
+		fail(c, 403, "Akses create/edit harus mencakup kategori Personal, Identity, dan Payroll.")
+		return
+	}
+	personal := map[string]any{}
+	identity := map[string]any{}
+	_ = json.Unmarshal(e.Personal, &personal)
+	_ = json.Unmarshal(e.Identity, &identity)
+	personalEmail, _ := personal["personalEmail"].(string)
+	phone, _ := personal["phone"].(string)
+	birthday, _ := personal["birthday"].(string)
+	for _, key := range []string{"firstName", "lastName", "birthPlace", "birthday", "gender"} {
+		value, _ := personal[key].(string)
+		if strings.TrimSpace(value) == "" {
+			fail(c, 400, "Lengkapi seluruh field wajib pada Data Personal.")
+			return
+		}
+	}
+	if !validEmail(personalEmail) || strings.TrimSpace(phone) == "" {
+		fail(c, 400, "Email pribadi dan nomor handphone wajib diisi dengan format valid.")
+		return
+	}
+	if _, err := time.Parse("2006-01-02", birthday); err != nil {
+		fail(c, 400, "Tanggal lahir tidak valid.")
+		return
+	}
+	nik, _ := identity["nik"].(string)
+	if !regexp.MustCompile(`^\d{16}$`).MatchString(nik) {
+		fail(c, 400, "NIK wajib berisi 16 digit.")
+		return
+	}
+	var duplicate bool
+	if err := a.DB.QueryRowContext(c, `SELECT EXISTS(SELECT 1 FROM employee_directory WHERE lower(email)=lower($1) AND id<>$2 AND deleted_at IS NULL)`, e.Email, c.Param("id")).Scan(&duplicate); err != nil {
+		writeError(c, err)
+		return
+	}
+	if duplicate {
+		fail(c, 409, "Email perusahaan sudah digunakan karyawan lain.")
+		return
+	}
+	if err := a.DB.QueryRowContext(c, `SELECT EXISTS(SELECT 1 FROM employee_directory WHERE identity->>'nik'=$1 AND id<>$2 AND deleted_at IS NULL)`, nik, c.Param("id")).Scan(&duplicate); err != nil {
+		writeError(c, err)
+		return
+	}
+	if duplicate {
+		fail(c, 409, "NIK sudah digunakan karyawan lain.")
+		return
+	}
+	passport, _ := identity["passportNumber"].(string)
+	passportExpiry, _ := identity["passportExpiry"].(string)
+	if (passport == "") != (passportExpiry == "") {
+		fail(c, 400, "Nomor paspor dan masa berlaku harus diisi bersama.")
+		return
+	}
+	if passportExpiry != "" {
+		if _, err := time.Parse("2006-01-02", passportExpiry); err != nil {
+			fail(c, 400, "Tanggal masa berlaku paspor tidak valid.")
+			return
+		}
+	}
+	sameAddress, _ := identity["domicileSame"].(bool)
+	addressPrefix := []string{"ktp"}
+	if !sameAddress {
+		addressPrefix = append(addressPrefix, "domicile")
+	}
+	for _, prefix := range addressPrefix {
+		for _, suffix := range []string{"Province", "Regency", "District", "Village", "Street", "Postal"} {
+			value, _ := identity[prefix+suffix].(string)
+			if strings.TrimSpace(value) == "" {
+				fail(c, 400, "Lengkapi alamat KTP dan alamat domisili pada form.")
+				return
+			}
+			if suffix == "Postal" && !regexp.MustCompile(`^\d{5}$`).MatchString(value) {
+				fail(c, 400, "Kode pos harus berisi 5 digit.")
+				return
+			}
+		}
+	}
+	if e.ManagerID != nil {
+		var managerExists bool
+		if err := a.DB.QueryRowContext(c, `SELECT EXISTS(SELECT 1 FROM employee_directory WHERE id=$1 AND id<>$2 AND employment_status='Active' AND deleted_at IS NULL)`, *e.ManagerID, c.Param("id")).Scan(&managerExists); err != nil {
+			writeError(c, err)
+			return
+		}
+		if !managerExists {
+			fail(c, 400, "Atasan langsung harus karyawan aktif lain.")
+			return
+		}
+	}
+	var branchActive bool
+	if err := a.DB.QueryRowContext(c, `SELECT EXISTS(SELECT 1 FROM branches WHERE id=$1 AND status='Active')`, *e.BranchID).Scan(&branchActive); err != nil {
+		writeError(c, err)
+		return
+	}
+	if !branchActive {
+		fail(c, 400, "Cabang harus aktif.")
+		return
+	}
+	if !directoryCan(a, u, "view_personal") {
+		e.Personal = nil
+	}
+	if !directoryCan(a, u, "view_identity") {
+		e.Identity = nil
+	}
+	if !directoryCan(a, u, "view_payroll") {
+		e.Payroll = nil
+	}
+	if create {
+		tx, err := a.DB.BeginTx(c, nil)
+		if err != nil {
+			writeError(c, err)
+			return
+		}
+		defer tx.Rollback()
+		if e.EmployeeCode == "" {
+			e.EmployeeCode, err = nextDirectoryCode(c, tx, *e.BranchID, e.Position)
+			if err != nil {
+				writeError(c, err)
+				return
+			}
+		}
+		e.ID = "emp-" + ksuid.New().String()
+		if len(e.Personal) == 0 {
+			e.Personal = json.RawMessage(`{}`)
+		}
+		if len(e.Identity) == 0 {
+			e.Identity = json.RawMessage(`{}`)
+		}
+		if len(e.Payroll) == 0 {
+			e.Payroll = json.RawMessage(`{}`)
+		}
+		err = tx.QueryRowContext(c, `INSERT INTO employee_directory(id,employee_code,full_name,email,department,branch_id,position,employment_type,employment_status,join_date,contract_end,manager_id,personal,identity,payroll) VALUES($1,$2,$3,$4,$5,$6,$7,$8,'Active',NULLIF($9,'')::date,NULLIF($10,'')::date,$11,$12,$13,$14) RETURNING version`, e.ID, e.EmployeeCode, e.FullName, e.Email, e.Department, e.BranchID, e.Position, e.EmploymentType, dateString(e.JoinDate), dateString(e.ContractEnd), e.ManagerID, jsonValue(e.Personal), jsonValue(e.Identity), jsonValue(e.Payroll)).Scan(&e.Version)
+		if err != nil {
+			writeError(c, err)
+			return
+		}
+		if err = directoryEvent(c, tx, e.ID, u.ID, "employee.created", gin.H{"employeeCode": e.EmployeeCode}); err != nil {
+			writeError(c, err)
+			return
+		}
+		if err = directoryAudit(c, tx, u.ID, "employee.created", e.ID, "Employee master created"); err != nil {
+			writeError(c, err)
+			return
+		}
+		if err = tx.Commit(); err != nil {
+			writeError(c, err)
+			return
+		}
+	} else {
+		if !directoryCan(a, u, "view_personal") || !directoryCan(a, u, "view_identity") || !directoryCan(a, u, "view_payroll") {
+			fail(c, 403, "Akses edit harus mencakup Personal, Identity, dan Payroll.")
+			return
+		}
+		e.ID = c.Param("id")
+		tx, err := a.DB.BeginTx(c, nil)
+		if err != nil {
+			writeError(c, err)
+			return
+		}
+		defer tx.Rollback()
+		var currentBranch string
+		if err = tx.QueryRowContext(c, `SELECT branch_id FROM employee_directory WHERE id=$1 AND deleted_at IS NULL FOR UPDATE`, e.ID).Scan(&currentBranch); err == sql.ErrNoRows {
+			fail(c, 404, "Karyawan tidak ditemukan.")
+			return
+		} else if err != nil {
+			writeError(c, err)
+			return
+		}
+		if currentBranch != *e.BranchID {
+			fail(c, 400, "Perubahan cabang harus dilakukan melalui Transfer Branch.")
+			return
+		}
+		err = tx.QueryRowContext(c, `UPDATE employee_directory SET full_name=$2,email=$3,department=$4,position=$5,employment_type=$6,join_date=NULLIF($7,'')::date,contract_end=NULLIF($8,'')::date,manager_id=$9,personal=$10::jsonb,identity=$11::jsonb,payroll=$12::jsonb,version=version+1,updated_at=now() WHERE id=$1 AND version=$13 AND deleted_at IS NULL RETURNING employee_code,employment_status,branch_id,version`, e.ID, e.FullName, e.Email, e.Department, e.Position, e.EmploymentType, dateString(e.JoinDate), dateString(e.ContractEnd), e.ManagerID, jsonValue(e.Personal), jsonValue(e.Identity), jsonValue(e.Payroll), e.Version).Scan(&e.EmployeeCode, &e.EmploymentStatus, &currentBranch, &e.Version)
+		if err == sql.ErrNoRows {
+			fail(c, http.StatusConflict, "Data berubah atau karyawan tidak ditemukan. Muat ulang lalu coba lagi.")
+			return
+		}
+		if err != nil {
+			writeError(c, err)
+			return
+		}
+		if _, err = tx.ExecContext(c, `UPDATE users SET name=$2,email=$3,department=$4 WHERE id=(SELECT linked_user_id FROM employee_directory WHERE id=$1)`, e.ID, e.FullName, e.Email, e.Department); err != nil {
+			writeError(c, err)
+			return
+		}
+		if err = directoryEvent(c, tx, e.ID, u.ID, "employee.updated", gin.H{"fullName": e.FullName}); err != nil {
+			writeError(c, err)
+			return
+		}
+		if err = directoryAudit(c, tx, u.ID, "employee.updated", e.ID, "Employee master updated"); err != nil {
+			writeError(c, err)
+			return
+		}
+		if err = tx.Commit(); err != nil {
+			writeError(c, err)
+			return
+		}
+	}
+	ok(c, e)
+}
+
+func directoryTransfer(c *gin.Context, a *auth.Service) {
+	u, _ := current(c)
+	if !directoryCan(a, u, "transfer_branch") {
+		fail(c, 403, "Akses transfer cabang tidak diizinkan.")
+		return
+	}
+	var p struct {
+		DestinationBranchID string `json:"destinationBranchId"`
+		EffectiveDate       string `json:"effectiveDate"`
+		Reason              string `json:"reason"`
+	}
+	if !bind(c, &p) {
+		return
+	}
+	p.Reason = strings.TrimSpace(p.Reason)
+	date, err := time.Parse("2006-01-02", p.EffectiveDate)
+	if err != nil || p.Reason == "" || len(p.Reason) > 1000 {
+		fail(c, 400, "Tanggal efektif dan alasan transfer wajib diisi.")
+		return
+	}
+	today := time.Now().Format("2006-01-02")
+	if p.EffectiveDate < today {
+		fail(c, 400, "Tanggal transfer tidak boleh di masa lalu.")
+		return
+	}
+	tx, err := a.DB.BeginTx(c, nil)
+	if err != nil {
+		writeError(c, err)
+		return
+	}
+	defer tx.Rollback()
+	var from sql.NullString
+	var status string
+	var resignDate sql.NullTime
+	err = tx.QueryRowContext(c, `SELECT branch_id,employment_status,resignation_date FROM employee_directory WHERE id=$1 AND deleted_at IS NULL FOR UPDATE`, c.Param("id")).Scan(&from, &status, &resignDate)
+	if err == sql.ErrNoRows {
+		fail(c, 404, "Karyawan tidak ditemukan.")
+		return
+	}
+	if err != nil {
+		writeError(c, err)
+		return
+	}
+	if status != "Active" || resignDate.Valid {
+		fail(c, 409, "Transfer hanya tersedia untuk karyawan aktif tanpa resign terjadwal.")
+		return
+	}
+	if !from.Valid {
+		fail(c, 400, "Cabang saat ini belum ditetapkan. Tetapkan cabang karyawan sebelum transfer.")
+		return
+	}
+	if from.String == p.DestinationBranchID {
+		fail(c, 400, "Cabang tujuan harus berbeda dari cabang saat ini.")
+		return
+	}
+	var destinationName string
+	if err = tx.QueryRowContext(c, `SELECT name FROM branches WHERE id=$1 AND status='Active'`, p.DestinationBranchID).Scan(&destinationName); err == sql.ErrNoRows {
+		fail(c, 400, "Cabang tujuan tidak aktif atau tidak ditemukan.")
+		return
+	}
+	if err != nil {
+		writeError(c, err)
+		return
+	}
+	var pending bool
+	if err = tx.QueryRowContext(c, `SELECT EXISTS(SELECT 1 FROM employee_branch_transfers WHERE employee_id=$1 AND status='Scheduled')`, c.Param("id")).Scan(&pending); err != nil {
+		writeError(c, err)
+		return
+	}
+	if pending {
+		fail(c, 409, "Karyawan sudah memiliki transfer yang menunggu efektif.")
+		return
+	}
+	id := ksuid.New().String()
+	_, err = tx.ExecContext(c, `INSERT INTO employee_branch_transfers(id,employee_id,from_branch_id,to_branch_id,effective_date,reason,created_by) VALUES($1,$2,$3,$4,$5,$6,$7)`, id, c.Param("id"), from, p.DestinationBranchID, date, p.Reason, u.ID)
+	if err != nil {
+		writeError(c, err)
+		return
+	}
+	if err = directoryEvent(c, tx, c.Param("id"), u.ID, "employee.branch_transfer_scheduled", gin.H{"fromBranchId": from.String, "toBranchId": p.DestinationBranchID, "destination": destinationName, "effectiveDate": p.EffectiveDate, "reason": p.Reason}); err != nil {
+		writeError(c, err)
+		return
+	}
+	if err = directoryAudit(c, tx, u.ID, "employee.branch_transfer_scheduled", c.Param("id"), from.String+" → "+p.DestinationBranchID+" · "+p.EffectiveDate); err != nil {
+		writeError(c, err)
+		return
+	}
+	if err = tx.Commit(); err != nil {
+		writeError(c, err)
+		return
+	}
+	if err = applyDueEmployeeTransitions(c.Request.Context(), a.DB); err != nil {
+		writeError(c, err)
+		return
+	}
+	transferStatus := "Scheduled"
+	if !date.After(time.Now()) {
+		transferStatus = "Applied"
+	}
+	ok(c, gin.H{"id": id, "employeeId": c.Param("id"), "fromBranchId": from.String, "toBranchId": p.DestinationBranchID, "effectiveDate": p.EffectiveDate, "status": transferStatus})
+}
+
+func directoryResign(c *gin.Context, a *auth.Service) {
+	u, _ := current(c)
+	if !directoryCan(a, u, "resign") {
+		fail(c, 403, "Akses resign tidak diizinkan.")
+		return
+	}
+	var p struct {
+		EffectiveDate string `json:"effectiveDate"`
+		Reason        string `json:"reason"`
+	}
+	if !bind(c, &p) {
+		return
+	}
+	p.Reason = strings.TrimSpace(p.Reason)
+	resignDate, err := time.Parse("2006-01-02", p.EffectiveDate)
+	if err != nil || p.Reason == "" || len(p.Reason) > 1000 {
+		fail(c, 400, "Tanggal resign dan alasan wajib diisi.")
+		return
+	}
+	tx, err := a.DB.BeginTx(c, nil)
+	if err != nil {
+		writeError(c, err)
+		return
+	}
+	defer tx.Rollback()
+	var status string
+	var joinDate sql.NullTime
+	var already sql.NullTime
+	var linked sql.NullString
+	err = tx.QueryRowContext(c, `SELECT employment_status,join_date,resignation_date,linked_user_id FROM employee_directory WHERE id=$1 AND deleted_at IS NULL FOR UPDATE`, c.Param("id")).Scan(&status, &joinDate, &already, &linked)
+	if err == sql.ErrNoRows {
+		fail(c, 404, "Karyawan tidak ditemukan.")
+		return
+	}
+	if err != nil {
+		writeError(c, err)
+		return
+	}
+	if status != "Active" || already.Valid {
+		fail(c, 409, "Karyawan sudah tidak aktif atau resign sudah dijadwalkan.")
+		return
+	}
+	if joinDate.Valid && resignDate.Before(joinDate.Time) {
+		fail(c, 400, "Tanggal resign tidak boleh sebelum tanggal bergabung.")
+		return
+	}
+	var pendingTransfer bool
+	if err = tx.QueryRowContext(c, `SELECT EXISTS(SELECT 1 FROM employee_branch_transfers WHERE employee_id=$1 AND status='Scheduled')`, c.Param("id")).Scan(&pendingTransfer); err != nil {
+		writeError(c, err)
+		return
+	}
+	if pendingTransfer {
+		fail(c, 409, "Selesaikan transfer cabang yang masih terjadwal sebelum menjadwalkan resign.")
+		return
+	}
+	_, err = tx.ExecContext(c, `UPDATE employee_directory SET resignation_date=$2,resignation_reason=$3,resignation_by=$4,version=version+1,updated_at=now() WHERE id=$1`, c.Param("id"), resignDate, p.Reason, u.ID)
+	if err != nil {
+		writeError(c, err)
+		return
+	}
+	if err = directoryEvent(c, tx, c.Param("id"), u.ID, "employee.resignation_scheduled", gin.H{"effectiveDate": p.EffectiveDate, "reason": p.Reason}); err != nil {
+		writeError(c, err)
+		return
+	}
+	if err = directoryAudit(c, tx, u.ID, "employee.resignation_scheduled", c.Param("id"), p.EffectiveDate+" · "+p.Reason); err != nil {
+		writeError(c, err)
+		return
+	}
+	if err = tx.Commit(); err != nil {
+		writeError(c, err)
+		return
+	}
+	if err = applyDueEmployeeTransitions(c.Request.Context(), a.DB); err != nil {
+		writeError(c, err)
+		return
+	}
+	resignationStatus := "Scheduled"
+	if !resignDate.After(time.Now()) {
+		resignationStatus = "Resigned"
+	}
+	ok(c, gin.H{"employeeId": c.Param("id"), "effectiveDate": p.EffectiveDate, "reason": p.Reason, "status": resignationStatus})
+}
+
+func directoryDelete(c *gin.Context, a *auth.Service) {
+	u, _ := current(c)
+	if !directoryCan(a, u, "delete") {
+		fail(c, 403, "Akses hapus karyawan tidak diizinkan.")
+		return
+	}
+	tx, err := a.DB.BeginTx(c, nil)
+	if err != nil {
+		writeError(c, err)
+		return
+	}
+	defer tx.Rollback()
+	var status string
+	err = tx.QueryRowContext(c, `SELECT employment_status FROM employee_directory WHERE id=$1 AND deleted_at IS NULL FOR UPDATE`, c.Param("id")).Scan(&status)
+	if err == sql.ErrNoRows {
+		fail(c, 404, "Karyawan tidak ditemukan.")
+		return
+	}
+	if err != nil {
+		writeError(c, err)
+		return
+	}
+	if status != "Resigned" {
+		fail(c, 409, "Hanya karyawan resigned yang dapat dihapus.")
+		return
+	}
+	_, err = tx.ExecContext(c, `UPDATE employee_directory SET deleted_at=now(),version=version+1,updated_at=now() WHERE id=$1`, c.Param("id"))
+	if err != nil {
+		writeError(c, err)
+		return
+	}
+	if err = directoryEvent(c, tx, c.Param("id"), u.ID, "employee.deleted", gin.H{"softDelete": true}); err != nil {
+		writeError(c, err)
+		return
+	}
+	if err = directoryAudit(c, tx, u.ID, "employee.deleted", c.Param("id"), "Employee soft deleted"); err != nil {
+		writeError(c, err)
+		return
+	}
+	if err = tx.Commit(); err != nil {
+		writeError(c, err)
+		return
+	}
+	ok(c, gin.H{"deleted": true})
+}
+
+func applyDueEmployeeTransitions(ctx context.Context, db *sql.DB) error {
+	var due bool
+	if err := db.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM employee_branch_transfers WHERE status='Scheduled' AND effective_date<=CURRENT_DATE) OR EXISTS(SELECT 1 FROM employee_directory WHERE employment_status='Active' AND resignation_date<=CURRENT_DATE AND resignation_by IS NOT NULL AND deleted_at IS NULL)`).Scan(&due); err != nil {
+		return err
+	}
+	if !due {
+		return nil
+	}
+	tx, err := db.BeginTx(ctx, nil)
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+	type transfer struct{ id, employee, from, to, actor string }
+	rows, err := tx.QueryContext(ctx, `SELECT t.id,t.employee_id,t.from_branch_id,t.to_branch_id,t.created_by FROM employee_branch_transfers t JOIN employee_directory d ON d.id=t.employee_id WHERE t.status='Scheduled' AND t.effective_date<=CURRENT_DATE AND d.employment_status='Active' AND d.deleted_at IS NULL FOR UPDATE OF t SKIP LOCKED`)
+	if err != nil {
+		return err
+	}
+	pending := []transfer{}
+	for rows.Next() {
+		var item transfer
+		if err = rows.Scan(&item.id, &item.employee, &item.from, &item.to, &item.actor); err != nil {
+			rows.Close()
+			return err
+		}
+		pending = append(pending, item)
+	}
+	if err = rows.Err(); err != nil {
+		rows.Close()
+		return err
+	}
+	rows.Close()
+	for _, item := range pending {
+		if _, err = tx.ExecContext(ctx, `UPDATE employee_directory SET branch_id=$2,version=version+1,updated_at=now() WHERE id=$1`, item.employee, item.to); err != nil {
+			return err
+		}
+		if _, err = tx.ExecContext(ctx, `UPDATE users SET branch_id=$2 WHERE id=(SELECT linked_user_id FROM employee_directory WHERE id=$1)`, item.employee, item.to); err != nil {
+			return err
+		}
+		if _, err = tx.ExecContext(ctx, `UPDATE employee_branch_transfers SET status='Applied',applied_at=now() WHERE id=$1`, item.id); err != nil {
+			return err
+		}
+		details, _ := json.Marshal(gin.H{"fromBranchId": item.from, "toBranchId": item.to})
+		if err = directoryEvent(ctx, tx, item.employee, item.actor, "employee.branch_transfer_effective", details); err != nil {
+			return err
+		}
+		if err = directoryAudit(ctx, tx, item.actor, "employee.branch_transfer_effective", item.employee, item.from+" → "+item.to); err != nil {
+			return err
+		}
+	}
+	type resignation struct{ employee, actor, reason string }
+	rrows, err := tx.QueryContext(ctx, `SELECT id,resignation_by,resignation_reason FROM employee_directory WHERE employment_status='Active' AND resignation_date<=CURRENT_DATE AND resignation_by IS NOT NULL AND deleted_at IS NULL FOR UPDATE SKIP LOCKED`)
+	if err != nil {
+		return err
+	}
+	resignations := []resignation{}
+	for rrows.Next() {
+		var item resignation
+		if err = rrows.Scan(&item.employee, &item.actor, &item.reason); err != nil {
+			rrows.Close()
+			return err
+		}
+		resignations = append(resignations, item)
+	}
+	if err = rrows.Err(); err != nil {
+		rrows.Close()
+		return err
+	}
+	rrows.Close()
+	for _, item := range resignations {
+		if _, err = tx.ExecContext(ctx, `UPDATE employee_directory SET employment_status='Resigned',version=version+1,updated_at=now() WHERE id=$1`, item.employee); err != nil {
+			return err
+		}
+		if _, err = tx.ExecContext(ctx, `UPDATE users SET status='Inactive' WHERE id=(SELECT linked_user_id FROM employee_directory WHERE id=$1)`, item.employee); err != nil {
+			return err
+		}
+		details, _ := json.Marshal(gin.H{"reason": item.reason})
+		if err = directoryEvent(ctx, tx, item.employee, item.actor, "employee.resigned", details); err != nil {
+			return err
+		}
+		if err = directoryAudit(ctx, tx, item.actor, "employee.resigned", item.employee, item.reason); err != nil {
+			return err
+		}
+	}
+	return tx.Commit()
+}
+
+func nextDirectoryCode(ctx context.Context, tx *sql.Tx, branchID, position string) (string, error) {
+	var branchCode string
+	if err := tx.QueryRowContext(ctx, `SELECT code FROM branches WHERE id=$1 AND status='Active'`, branchID).Scan(&branchCode); err != nil {
+		return "", err
+	}
+	words := strings.Fields(position)
+	initials := ""
+	for _, word := range words {
+		if len(word) > 0 {
+			initials += strings.ToUpper(word[:1])
+		}
+	}
+	if initials == "" {
+		initials = "EMP"
+	}
+	if len(initials) > 4 {
+		initials = initials[:4]
+	}
+	branchCode = strings.ToUpper(regexp.MustCompile(`[^A-Za-z0-9]`).ReplaceAllString(branchCode, ""))
+	if branchCode == "" {
+		branchCode = "BR"
+	}
+	key := branchCode + "-" + initials
+	for range 1000 {
+		var n int
+		if err := tx.QueryRowContext(ctx, `INSERT INTO employee_code_sequences(sequence_key,next_value) VALUES($1,1) ON CONFLICT(sequence_key) DO UPDATE SET next_value=employee_code_sequences.next_value+1 RETURNING next_value`, key).Scan(&n); err != nil {
+			return "", err
+		}
+		code := fmt.Sprintf("%s-%04d", key, n)
+		var exists bool
+		if err := tx.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM employee_directory WHERE employee_code=$1)`, code).Scan(&exists); err != nil {
+			return "", err
+		}
+		if !exists {
+			return code, nil
+		}
+	}
+	return "", fmt.Errorf("employee code sequence exhausted for %s", key)
+}
+
+func validEmail(value string) bool {
+	if value == "" {
+		return false
+	}
+	address, err := mail.ParseAddress(value)
+	return err == nil && address.Address == value
+}
+func directoryEvent(ctx context.Context, tx *sql.Tx, employeeID, actorID, action string, details any) error {
+	raw, err := json.Marshal(details)
+	if err != nil {
+		return err
+	}
+	_, err = tx.ExecContext(ctx, `INSERT INTO employee_directory_events(id,employee_id,actor_id,action,details) VALUES($1,$2,$3,$4,$5::jsonb)`, ksuid.New().String(), employeeID, actorID, action, string(raw))
+	return err
+}
+func directoryAudit(ctx context.Context, tx *sql.Tx, actorID, action, employeeID, summary string) error {
+	_, err := tx.ExecContext(ctx, `INSERT INTO audit_events(id,actor_id,action,target_type,target_id,summary) VALUES($1,$2,$3,'employee',$4,$5)`, ksuid.New().String(), actorID, action, employeeID, summary)
+	return err
+}
+func dateString(value *string) string {
+	if value == nil {
+		return ""
+	}
+	return *value
+}
+func jsonValue(value json.RawMessage) string {
+	if !json.Valid(value) {
+		return "{}"
+	}
+	return string(value)
+}
+
+func registerEmployeeDirectoryRoutes(r *gin.RouterGroup, a *auth.Service) {
+	r.GET("/directory/employees", func(c *gin.Context) { directoryList(c, a) })
+	r.POST("/directory/employees", func(c *gin.Context) { directorySave(c, a, true) })
+	r.POST("/directory/employees/import/preview", func(c *gin.Context) { directoryImport(c, a, false) })
+	r.POST("/directory/employees/import", func(c *gin.Context) { directoryImport(c, a, true) })
+	r.GET("/directory/employees/:id", func(c *gin.Context) { directoryDetail(c, a) })
+	r.PATCH("/directory/employees/:id", func(c *gin.Context) { directorySave(c, a, false) })
+	r.POST("/directory/employees/:id/transfer", func(c *gin.Context) { directoryTransfer(c, a) })
+	r.POST("/directory/employees/:id/resign", func(c *gin.Context) { directoryResign(c, a) })
+	r.DELETE("/directory/employees/:id", func(c *gin.Context) { directoryDelete(c, a) })
+}

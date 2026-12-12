@@ -3,7 +3,7 @@ import { NextRequest, NextResponse } from "next/server";
 
 type Envelope<T> = { status: number; message: string; data: T; error: { message: string } | null };
 type Tokens = { accessToken: string; refreshToken: string; accessExpiresIn: number; refreshExpiresIn: number; user: unknown };
-const allowed = /^(auth\/(login|refresh|logout|session)|me|home|my-requests|notifications(?:\/stream|\/read-all|\/[^/]+\/read)?|branches|divisions|directory\/users|admin\/(users(?:\/[^/]+(?:\/(activate|deactivate|roles))?)?|roles(?:\/[^/]+(?:\/(permissions|assign))?)?|permissions|audit-events|divisions(?:\/[^/]+)?|branches(?:\/[^/]+)?|ga\/damage-types(?:\/[^/]+)?)|manpower\/(drafts|requests(?:\/[^/]+(?:\/(submit|approval-actions|recruitment-actions))?)?)|ga\/(damage-types|requests(?:\/[^/]+(?:\/(start-review|approve|reject|request-revision|resubmit|attachments\/[^/]+))?)?)|idp\/requests(?:\/[^/]+(?:\/(start-review|approve|reject|request-revision|resubmit))?)?|wegrow\/(activities(?:\/[^/]+)?|evidence|submissions(?:\/[^/]+(?:\/(approve|reject|request-revision))?)?|leaderboard|cutoff))$/;
+const allowed = /^(auth\/(login|refresh|logout|session|change-password)|me|home|my-requests|notifications(?:\/stream|\/read-all|\/[^/]+\/read)?|branches|divisions|directory\/(users|employees(?:\/import(?:\/preview)?|\/[^/]+(?:\/(transfer|resign))?)?)|attendance\/(shift-types(?:\/[^/]+)?|employees|me|shifts(?:\/import)?|locations(?:\/[^/]+(?:\/qr)?)?|clock|corrections(?:\/[^/]+(?:\/(decision|events))?)?|report|periods(?:\/[^/]+\/publish)?)|admin\/(users(?:\/eligible-employees|\/[^/]+(?:\/(activate|deactivate|roles|resend-activation))?)?|roles(?:\/[^/]+(?:\/(permissions|assign))?)?|permissions|audit-events|divisions(?:\/[^/]+)?|branches(?:\/[^/]+)?|ga\/damage-types(?:\/[^/]+)?)|manpower\/(drafts|requests(?:\/[^/]+(?:\/(submit|approval-actions|recruitment-actions))?)?)|ga\/(damage-types|requests(?:\/[^/]+(?:\/(start-review|approve|reject|request-revision|resubmit|attachments\/[^/]+))?)?)|idp\/requests(?:\/[^/]+(?:\/(start-review|approve|reject|request-revision|resubmit))?)?|wegrow\/(activities(?:\/[^/]+)?|evidence|submissions(?:\/[^/]+(?:\/(approve|reject|request-revision))?)?|leaderboard|cutoff))$/;
 const fail = (status: number, message: string) => NextResponse.json({ status, message, data: null, error: { message } }, { status, headers: { "Cache-Control": "no-store" } });
 
 function remainingSessionSeconds(token?: string) {
@@ -75,7 +75,7 @@ async function handle(req: NextRequest, context: { params: Promise<{ path: strin
       else if (path === "auth/login" && envelope.data) setTokens(response, envelope.data);
       return attachSessionExpiry(response, path === "auth/logout" ? undefined : jar.get("hris_refresh")?.value);
     }
-    if (!["GET", "POST", "PATCH", "PUT"].includes(method)) return fail(405, "Method tidak didukung.");
+    if (!["GET", "POST", "PATCH", "PUT", "DELETE"].includes(method)) return fail(405, "Method tidak didukung.");
     let token = jar.get("hris_access")?.value;
     let rotated: Tokens | undefined;
     const refreshSession = async (): Promise<Tokens | null> => {
@@ -96,7 +96,7 @@ async function handle(req: NextRequest, context: { params: Promise<{ path: strin
       token = rotated.accessToken;
     }
     const isMultipart = req.headers.get("content-type")?.includes("multipart/form-data");
-    const payload = method === "GET" ? undefined : isMultipart ? await req.arrayBuffer() : await req.json();
+    const payload = method === "GET" || method === "DELETE" ? undefined : isMultipart ? await req.arrayBuffer() : await req.json();
     let requestHeaders: HeadersInit | undefined = isMultipart ? { Authorization: "Bearer " + token, "Content-Type": req.headers.get("content-type") || "application/octet-stream" } : undefined;
     let upstream = await callBackend(path, method, token, payload, search, requestHeaders);
     if (upstream.status === 401) {
@@ -127,6 +127,7 @@ async function handle(req: NextRequest, context: { params: Promise<{ path: strin
     }
     const body = await upstream.json() as Envelope<unknown>;
     const response = NextResponse.json(body, { status: upstream.status, headers: { "Cache-Control": "no-store" } });
+    if (path === "auth/change-password" && upstream.ok) { clearTokens(response); return response; }
     if (rotated) setTokens(response, rotated);
     return attachSessionExpiry(response, rotated?.refreshToken ?? jar.get("hris_refresh")?.value);
   } catch {

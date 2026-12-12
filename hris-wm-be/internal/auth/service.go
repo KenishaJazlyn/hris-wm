@@ -33,14 +33,15 @@ type Claims struct {
 	jwt.RegisteredClaims
 }
 type User struct {
-	ID          string   `json:"id"`
-	Name        string   `json:"name"`
-	Email       string   `json:"email"`
-	Department  string   `json:"department"`
-	BranchID    *string  `json:"branchId"`
-	Status      string   `json:"status"`
-	Roles       []string `json:"roles"`
-	Permissions []string `json:"permissions"`
+	ID                 string   `json:"id"`
+	Name               string   `json:"name"`
+	Email              string   `json:"email"`
+	Department         string   `json:"department"`
+	BranchID           *string  `json:"branchId"`
+	Status             string   `json:"status"`
+	Roles              []string `json:"roles"`
+	Permissions        []string `json:"permissions"`
+	MustChangePassword bool     `json:"mustChangePassword"`
 }
 type Tokens struct {
 	AccessToken      string `json:"accessToken"`
@@ -102,7 +103,7 @@ func (s *Service) issue(userID, session string) (Tokens, string, error) {
 }
 func (s *Service) loadUser(ctx context.Context, id string) (User, error) {
 	u := User{Roles: []string{}, Permissions: []string{}}
-	err := s.DB.QueryRowContext(ctx, `SELECT id,name,email,COALESCE(department,''),branch_id,status FROM users WHERE id=$1`, id).Scan(&u.ID, &u.Name, &u.Email, &u.Department, &u.BranchID, &u.Status)
+	err := s.DB.QueryRowContext(ctx, `SELECT u.id,u.name,u.email,COALESCE(u.department,''),u.branch_id,u.status,COALESCE(a.must_change_password,false) FROM users u LEFT JOIN user_auth a ON a.user_id=u.id WHERE u.id=$1`, id).Scan(&u.ID, &u.Name, &u.Email, &u.Department, &u.BranchID, &u.Status, &u.MustChangePassword)
 	if err != nil {
 		return u, err
 	}
@@ -140,8 +141,10 @@ func (s *Service) Login(ctx context.Context, email, password string) (Tokens, er
 		return Tokens{}, APIError{401, "Email atau password tidak sesuai."}
 	}
 	var id, encoded, status string
-	err := s.DB.QueryRowContext(ctx, `SELECT u.id,a.password_hash,u.status FROM users u JOIN user_auth a ON a.user_id=u.id WHERE lower(u.email)=lower($1)`, strings.TrimSpace(email)).Scan(&id, &encoded, &status)
-	if err != nil || status != "Active" || bcrypt.CompareHashAndPassword([]byte(encoded), []byte(password)) != nil {
+	var mustChange bool
+	var expires sql.NullTime
+	err := s.DB.QueryRowContext(ctx, `SELECT u.id,a.password_hash,u.status,a.must_change_password,a.temporary_expires_at FROM users u JOIN user_auth a ON a.user_id=u.id WHERE lower(u.email)=lower($1)`, strings.TrimSpace(email)).Scan(&id, &encoded, &status, &mustChange, &expires)
+	if err != nil || status != "Active" || (mustChange && (!expires.Valid || !expires.Time.After(s.Now()))) || bcrypt.CompareHashAndPassword([]byte(encoded), []byte(password)) != nil {
 		if err != nil {
 			_ = bcrypt.CompareHashAndPassword([]byte("$2a$10$7EqJtq98hPqEX7fNZaFWoOHiMuETRGoiQIPFsSbGhxo5zzZtiQIYG"), []byte(password))
 		}
@@ -192,6 +195,42 @@ func (s *Service) Logout(ctx context.Context, raw string) error {
 	_, err = s.DB.ExecContext(ctx, `DELETE FROM sessions WHERE user_id=$1 AND session_id=$2 AND refresh_jti_hash=$3`, c.Subject, c.Session, hash(c.ID))
 	return err
 }
+func (s *Service) CompleteFirstLogin(ctx context.Context, userID, currentPassword, newPassword string) error {
+	if len(newPassword) < 12 || len(newPassword) > 72 || strings.TrimSpace(newPassword) != newPassword || newPassword == currentPassword {
+		return APIError{400, "Password baru harus 12–72 karakter, tanpa spasi di tepi, dan berbeda dari password sementara."}
+	}
+	tx, err := s.DB.BeginTx(ctx, nil)
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+	var encoded string
+	var mustChange bool
+	var expires sql.NullTime
+	if err = tx.QueryRowContext(ctx, `SELECT password_hash,must_change_password,temporary_expires_at FROM user_auth WHERE user_id=$1 FOR UPDATE`, userID).Scan(&encoded, &mustChange, &expires); err != nil {
+		return err
+	}
+	if !mustChange || !expires.Valid || !expires.Time.After(s.Now()) || bcrypt.CompareHashAndPassword([]byte(encoded), []byte(currentPassword)) != nil {
+		return APIError{400, "Password sementara tidak valid atau sudah kedaluwarsa."}
+	}
+	hashed, err := bcrypt.GenerateFromPassword([]byte(newPassword), bcrypt.DefaultCost)
+	if err != nil {
+		return err
+	}
+	if _, err = tx.ExecContext(ctx, `UPDATE user_auth SET password_hash=$2,must_change_password=false,temporary_expires_at=NULL,updated_at=now() WHERE user_id=$1`, userID, string(hashed)); err != nil {
+		return err
+	}
+	if _, err = tx.ExecContext(ctx, `UPDATE users SET activation_status='complete',updated_at=now() WHERE id=$1`, userID); err != nil {
+		return err
+	}
+	if _, err = tx.ExecContext(ctx, `DELETE FROM sessions WHERE user_id=$1`, userID); err != nil {
+		return err
+	}
+	if _, err = tx.ExecContext(ctx, `INSERT INTO audit_events(id,actor_id,action,module,target_type,target_id,summary) VALUES($1,$2,'user.activation_completed','system_admin','user',$2,'First login password set')`, ksuid.New().String(), userID); err != nil {
+		return err
+	}
+	return tx.Commit()
+}
 func (s *Service) Verify(ctx context.Context, raw string) (User, error) {
 	c, err := s.parse(raw, "access")
 	if err != nil {
@@ -211,6 +250,17 @@ func (s *Service) UserFromID(ctx context.Context, id string) (User, error) {
 	return s.loadUser(ctx, id)
 }
 func (s *Service) Can(u User, p string) bool {
+	if p == "manpower.create" {
+		lineManager := false
+		for _, role := range u.Roles {
+			if role == "line_manager" {
+				lineManager = true
+			}
+		}
+		if !lineManager {
+			return false
+		}
+	}
 	for _, v := range u.Permissions {
 		if v == p {
 			return true
@@ -260,6 +310,15 @@ func Bootstrap(ctx context.Context, db *sql.DB, email, name, password string) er
 	}
 	if count != 1 {
 		return errors.New("protected Superadmin role is missing; apply migrations first")
+	}
+	if _, err = tx.ExecContext(ctx, `INSERT INTO wegrow_activities(id,name,category,unit,description,evidence_requirements,mode,created_by)
+ VALUES('wg-clock-in-streak','Clock In Streak','Do More','6-day streak','Automatic credit from six valid scheduled Clock In days; OFF days preserve the streak.','Attendance integration','Automatic',$1)
+ ON CONFLICT(id) DO NOTHING`, id); err != nil {
+		return err
+	}
+	if _, err = tx.ExecContext(ctx, `INSERT INTO wegrow_rule_versions(id,activity_id,version,seeds_rate,created_by)
+ VALUES('wg-clock-in-streak-v1','wg-clock-in-streak',1,10,$1) ON CONFLICT(id) DO NOTHING`, id); err != nil {
+		return err
 	}
 	return tx.Commit()
 }

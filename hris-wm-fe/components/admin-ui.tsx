@@ -1,7 +1,11 @@
 import type { ReactNode } from "react";
 
 const paths = {
+  calendar: "M7 3v3m10-3v3M4 9h16M5 5h14a1 1 0 0 1 1 1v13H4V6a1 1 0 0 1 1-1Zm3 8h.01M12 13h.01M16 13h.01M8 17h.01M12 17h.01",
   home: "M3 10 12 3l9 7v11h-6v-7H9v7H3Z",
+  clock: "M12 8v4l3 2m6-2a9 9 0 1 1-18 0 9 9 0 0 1 18 0Z",
+  sprout: "M12 21v-9m0 4C5 16 3 11 3 6c5 0 9 2 9 7m0-1c0-5 3-8 8-9 0 5-2 9-8 9Z",
+  person: "M20 21v-2a7 7 0 0 0-14 0v2m7-11a4 4 0 1 0 0-8 4 4 0 0 0 0 8Z",
   pages: "M14 2H5v20h14V7Zm0 0v5h5M8 12h8M8 16h8",
   navigation: "M4 5h16M4 12h10M4 19h16m-3-10 3 3-3 3",
   articles: "M4 3h16v18H4Zm4 5h8M8 12h8M8 16h5",
@@ -135,6 +139,7 @@ export function ConfirmationModal({
   description,
   confirmLabel = "Konfirmasi",
   busy = false,
+  children,
   onCancel,
   onConfirm,
 }: {
@@ -142,10 +147,11 @@ export function ConfirmationModal({
   description: string;
   confirmLabel?: string;
   busy?: boolean;
+  children?: ReactNode;
   onCancel: () => void;
   onConfirm: () => void;
 }) {
-  return <div className="admin-modal-backdrop" role="presentation" onClick={() => !busy && onCancel()}><section className="admin-modal manpower-confirm-modal" role="dialog" aria-modal="true" aria-labelledby="confirmation-modal-title" onClick={(event) => event.stopPropagation()}><div className="admin-modal-head"><div><h2 id="confirmation-modal-title">{title}</h2></div><button type="button" className="admin-icon-button" disabled={busy} onClick={onCancel} aria-label="Tutup dialog">×</button></div><p className="manpower-confirm-description">{description}</p><div className="admin-modal-actions"><button type="button" className="btn" disabled={busy} onClick={onCancel}>Batal</button><button type="button" className="btn primary" disabled={busy} onClick={onConfirm}>{busy ? "Memproses…" : confirmLabel}</button></div></section></div>;
+  return <div className="admin-modal-backdrop" role="presentation" onClick={() => !busy && onCancel()}><section className={`admin-modal manpower-confirm-modal ${children ? "confirmation-with-content" : ""}`} role="dialog" aria-modal="true" aria-labelledby="confirmation-modal-title" onClick={(event) => event.stopPropagation()}><div className="admin-modal-head"><div><h2 id="confirmation-modal-title">{title}</h2></div><button type="button" className="admin-icon-button" disabled={busy} onClick={onCancel} aria-label="Tutup dialog">×</button></div><p className="manpower-confirm-description">{description}</p>{children}<div className="admin-modal-actions"><button type="button" className="btn" disabled={busy} onClick={onCancel}>Batal</button><button type="button" className="btn primary" disabled={busy} onClick={onConfirm}>{busy ? "Memproses…" : confirmLabel}</button></div></section></div>;
 }
 
 export function ActionButton({

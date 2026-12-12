@@ -1,8 +1,8 @@
 import type { ReactNode } from "react";
 
-const tones:Record<string,string>={Draft:"neutral",Inactive:"neutral",Submitted:"info",Pending:"info","Under Review":"info","In Review":"info","Lolos Seleksi Berkas":"info","Hiring in Progress":"info",Open:"info","Need Revision":"warning","Menunggu Info":"warning","Dalam Pembuatan":"warning",Hold:"warning",Approved:"success",Active:"success",Completed:"success",Done:"success",Hired:"success",Rejected:"danger","Not Selected":"danger",Closed:"danger"};
+const tones:Record<string,string>={Draft:"neutral",Inactive:"neutral",Submitted:"info","Not Yet Reviewed":"info",Pending:"info","Under Review":"info","In Review":"info","Lolos Seleksi Berkas":"info","Hiring in Progress":"info",Open:"info","Need Revision":"warning","Menunggu Info":"warning","Dalam Pembuatan":"warning",Hold:"warning",Approved:"success",Active:"success",Completed:"success",Done:"success",Hired:"success",Rejected:"danger","Not Selected":"danger",Closed:"danger"};
 
-const statusLabels:Record<string,string>={Draft:"Draf",Submitted:"Diajukan",Pending:"Menunggu","Under Review":"Dalam Peninjauan","In Review":"Dalam Peninjauan","Need Revision":"Perlu Revisi",Approved:"Disetujui",Rejected:"Ditolak",Completed:"Selesai",Done:"Selesai",Open:"Dibuka",Hold:"Ditunda",Closed:"Ditutup",Active:"Aktif",Inactive:"Nonaktif","Hiring in Progress":"Proses Perekrutan",Hired:"Diterima","Not Selected":"Tidak Terpilih"};
+const statusLabels:Record<string,string>={Draft:"Draf",Submitted:"Diajukan","Not Yet Reviewed":"Not Yet Reviewed",Pending:"Menunggu","Under Review":"Dalam Peninjauan","In Review":"Dalam Peninjauan","Need Revision":"Perlu Revisi",Approved:"Disetujui",Rejected:"Ditolak",Completed:"Selesai",Done:"Selesai",Open:"Dibuka",Hold:"Ditunda",Closed:"Ditutup",Active:"Aktif",Inactive:"Nonaktif","Hiring in Progress":"Proses Perekrutan",Hired:"Diterima","Not Selected":"Tidak Terpilih"};
 export const requestStatusLabel=(status:string)=>statusLabels[status]??status;
 export function RequestStatusBadge({status}:{status:string}){return <span className="idp-status-badge" data-tone={tones[status]??"neutral"}>{requestStatusLabel(status)}</span>}
 

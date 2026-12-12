@@ -1,16 +1,18 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
 import { AdminIcon } from "@/components/admin-ui";
 import { WMBrand } from "@/components/wm-brand";
-import { api } from "@/lib/api";
+import { api, type User } from "@/lib/api";
 
 export default function LoginPage() {
   const router = useRouter();
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
   const [showPassword, setShowPassword] = useState(false);
+  const [changed,setChanged]=useState(false);
+  useEffect(()=>setChanged(new URLSearchParams(window.location.search).has("password-changed")),[]);
 
   async function submit(event: React.FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -19,8 +21,8 @@ export default function LoginPage() {
     setBusy(true);
     setError("");
     try {
-      await api("auth/login", "POST", { email: data.get("email"), password: data.get("password") });
-      router.replace("/home");
+      const user=await api<User>("auth/login", "POST", { email: data.get("email"), password: data.get("password") });
+      router.replace(user.mustChangePassword ? "/set-password" : "/home");
       router.refresh();
     } catch (e) {
       setError((e as Error).message);
@@ -36,6 +38,7 @@ export default function LoginPage() {
       <label>Email<input type="email" name="email" required disabled={busy} autoComplete="username" maxLength={254} /></label>
       <div className="admin-login-password"><label htmlFor="hris-password">Password</label><span className="admin-password"><input id="hris-password" type={showPassword ? "text" : "password"} name="password" required disabled={busy} autoComplete="current-password" maxLength={72} /><button type="button" disabled={busy} aria-label={showPassword ? "Sembunyikan password" : "Tampilkan password"} aria-pressed={showPassword} onClick={() => setShowPassword((value) => !value)}>{showPassword ? "Sembunyikan" : "Tampilkan"}</button></span></div>
       {error && <p className="form-error" role="alert">{error}</p>}
+      {changed && <p role="status">Password baru tersimpan. Silakan masuk kembali.</p>}
       <button type="submit" className="btn primary" disabled={busy}>{busy ? "Memeriksa…" : "Masuk"}<AdminIcon name="arrow" /></button>
       <p className="link admin-login-footer">Butuh bantuan masuk? Hubungi administrator.</p>
     </form></div>

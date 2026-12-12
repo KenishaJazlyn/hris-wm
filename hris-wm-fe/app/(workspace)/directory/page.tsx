@@ -1,0 +1,115 @@
+"use client";
+
+import { FormEvent, useEffect, useState } from "react";
+import { useRouter } from "next/navigation";
+import { AdminIcon, ConfirmationModal, EmptyState, LoadingState, PendingButton } from "@/components/admin-ui";
+import { PageBanner } from "@/components/workspace";
+import { api } from "@/lib/api";
+import { useToast } from "@/components/toast";
+import { DirectoryImport } from "@/components/directory-import";
+
+type Employee = {
+  id: string;
+  employeeCode: string;
+  fullName: string;
+  email: string;
+  department: string;
+  branchId: string | null;
+  branchName: string;
+  position: string;
+  employmentType: string;
+  employmentStatus: string;
+  joinDate: string | null;
+  contractEnd: string | null;
+  managerId: string | null;
+  personal?: Record<string, unknown>;
+  identity?: Record<string, unknown>;
+  payroll?: Record<string, unknown>;
+  version: number;
+  resignDate?: string | null;
+};
+type Result = { items: Employee[]; summary: { total: number; active: number; resigned: number; newJoiners: number }; pagination: { page: number; totalPages: number; totalItems: number }; filters: { departments: string[]; employmentTypes: string[]; branches: { id: string; name: string }[] } };
+type Branch = { id: string; name: string; status: string };
+type EmployeeAction = "transfer" | "resign";
+type PendingAction = { employee: Employee; action: EmployeeAction; destinationBranchId: string; effectiveDate: string; reason: string };
+
+export default function DirectoryPage() {
+  const [result, setResult] = useState<Result | null>(null);
+  const [query, setQuery] = useState("");
+  const [status, setStatus] = useState("all");
+  const [branch, setBranch] = useState("all");
+  const [department, setDepartment] = useState("all");
+  const [employmentType, setEmploymentType] = useState("all");
+  const [page, setPage] = useState(1);
+  const [permissions, setPermissions] = useState<string[]>([]);
+  const [branches, setBranches] = useState<Branch[]>([]);
+  const [action, setAction] = useState<{ employee: Employee; type: EmployeeAction } | null>(null);
+  const [pending, setPending] = useState<PendingAction | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [importOpen, setImportOpen] = useState(false);
+  const toast = useToast();
+  const router = useRouter();
+  const canCreate = permissions.includes("user.manage") || permissions.includes("directory.employees.create");
+  const canEdit = permissions.includes("user.manage") || permissions.includes("directory.employees.edit");
+  const canExport = permissions.includes("user.manage") || permissions.includes("directory.employees.export");
+  const canImport = (permissions.includes("user.manage") || permissions.includes("directory.employees.import")) && canCreate && ["view_personal","view_identity","view_payroll"].every(key=>permissions.includes("user.manage")||permissions.includes(`directory.employees.${key}`));
+  const canTransfer = permissions.includes("user.manage") || permissions.includes("directory.employees.transfer_branch");
+  const canResign = permissions.includes("user.manage") || permissions.includes("directory.employees.resign");
+
+  async function load() {
+    try {
+      const params = new URLSearchParams({ q: query, status, branch: branch === "all" ? "" : branch, department: department === "all" ? "" : department, type: employmentType === "all" ? "" : employmentType, page: String(page) });
+      setResult(await api<Result>(`directory/employees?${params}`));
+    } catch (error) { toast((error as Error).message); }
+  }
+
+  useEffect(() => { void load(); }, [query, status, branch, department, employmentType, page]);
+  useEffect(() => { api<{permissions:string[] }>("auth/session").then((user) => setPermissions(user.permissions)).catch(() => undefined); }, []);
+  useEffect(() => { api<Branch[]>("branches").then(setBranches).catch(() => undefined); }, []);
+
+  function prepareAction(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (!action) return;
+    const form = new FormData(event.currentTarget);
+    const destinationBranchId = String(form.get("destinationBranchId") || "");
+    const effectiveDate = String(form.get("effectiveDate") || "");
+    const reason = String(form.get("reason") || "").trim();
+    if (!effectiveDate || !reason || (action.type === "transfer" && (!destinationBranchId || destinationBranchId === action.employee.branchId))) return;
+    setPending({ employee: action.employee, action: action.type, destinationBranchId, effectiveDate, reason });
+  }
+
+  async function confirmAction() {
+    if (!pending || busy) return;
+    setBusy(true);
+    try {
+      await api(`directory/employees/${encodeURIComponent(pending.employee.id)}/${pending.action}`, "POST", pending.action === "transfer" ? { destinationBranchId: pending.destinationBranchId, effectiveDate: pending.effectiveDate, reason: pending.reason } : { effectiveDate: pending.effectiveDate, reason: pending.reason });
+      setPending(null);
+      setAction(null);
+      await load();
+      toast(pending.action === "transfer" ? "Transfer cabang tersimpan." : "Resign tersimpan.", "success");
+    } catch (error) { toast((error as Error).message); }
+    finally { setBusy(false); }
+  }
+
+  function exportCSV() {
+    const header = ["employeeCode", "fullName", "email", "department", "branch", "position", "employmentType", "employmentStatus", "joinDate"];
+    const rows = result?.items ?? [];
+    const quote = (value: unknown) => `"${String(value ?? "").replaceAll('"', '""')}"`;
+    const csv = [header, ...rows.map((employee) => [employee.employeeCode, employee.fullName, employee.email, employee.department, employee.branchName, employee.position, employee.employmentType, employee.employmentStatus, employee.joinDate])].map((row) => row.map(quote).join(",")).join("\r\n");
+    const url = URL.createObjectURL(new Blob([csv], { type: "text/csv;charset=utf-8" }));
+    const link = document.createElement("a"); link.href = url; link.download = "employee_directory.csv"; link.click(); URL.revokeObjectURL(url);
+  }
+
+  return <>
+    <PageBanner eyebrow="PEOPLE" title="Employee Directory" description="Cari dan kelola data dasar karyawan." action={<div className="directory-banner-buttons">{canExport && <button className="btn" type="button" onClick={exportCSV}>Export CSV</button>}{canImport && <button className="btn" type="button" onClick={()=>setImportOpen(true)}>Import CSV</button>}{canCreate && <button className="btn primary" type="button" onClick={() => router.push("/directory/new")}><AdminIcon name="users" /> Tambah karyawan</button>}</div>} />
+    <div className="directory-summary" aria-label="Ringkasan karyawan">{([ ["Total karyawan", result?.summary.total], ["Active", result?.summary.active], ["Resigned", result?.summary.resigned], ["New joiner (90 hari)", result?.summary.newJoiners] ] as const).map(([label, value]) => <section className="panel directory-summary-card" key={label}><span>{label}</span><strong>{value ?? "—"}</strong></section>)}</div>
+    <section className="panel">
+      <div className="list-toolbar"><div><h2>Daftar karyawan</h2><p>{result?.pagination.totalItems ?? "—"} karyawan</p></div><div className="admin-user-search"><input aria-label="Cari karyawan" placeholder="Nama, ID, email, posisi" value={query} onChange={(event) => { setQuery(event.target.value); setPage(1); }} /><select aria-label="Filter cabang" value={branch} onChange={(event) => { setBranch(event.target.value); setPage(1); }}><option value="all">Semua cabang</option>{result?.filters?.branches.map((item) => <option key={item.id} value={item.id}>{item.name}</option>)}</select><select aria-label="Filter divisi" value={department} onChange={(event) => { setDepartment(event.target.value); setPage(1); }}><option value="all">Semua divisi</option>{result?.filters?.departments.map((item) => <option key={item}>{item}</option>)}</select><select aria-label="Filter status" value={status} onChange={(event) => { setStatus(event.target.value); setPage(1); }}><option value="all">Semua status</option><option>Active</option><option>Inactive</option><option>Resigned</option></select><select aria-label="Filter tipe karyawan" value={employmentType} onChange={(event) => { setEmploymentType(event.target.value); setPage(1); }}><option value="all">Semua tipe</option>{result?.filters?.employmentTypes.map((item) => <option key={item}>{item}</option>)}</select><button className="btn" type="button" onClick={() => { setQuery(""); setStatus("all"); setBranch("all"); setDepartment("all"); setEmploymentType("all"); setPage(1); }}>Reset</button></div></div>
+      {!result ? <LoadingState label="Memuat direktori…" /> : !result.items.length ? <EmptyState title="Belum ada karyawan">Coba ubah pencarian atau tambahkan karyawan.</EmptyState> : <div className="table-scroll"><table><thead><tr><th>Nama / Email</th><th>Employee ID</th><th>Posisi</th><th>Divisi</th><th>Cabang</th><th>Tipe</th><th>Status</th><th>Aksi</th></tr></thead><tbody>{result.items.map((employee) => <tr key={employee.id} className="clickable-row" tabIndex={0} onClick={() => router.push(`/directory/${employee.id}`)} onKeyDown={(event) => { if (event.target !== event.currentTarget) return; if (event.key === "Enter" || event.key === " ") { event.preventDefault(); router.push(`/directory/${employee.id}`); } }}><td><strong>{employee.fullName}</strong><small>{employee.email || "—"}</small></td><td>{employee.employeeCode}</td><td>{employee.position || "—"}</td><td>{employee.department || "—"}</td><td>{employee.branchName || "—"}</td><td>{employee.employmentType}</td><td>{employee.employmentStatus}</td><td><div className="directory-row-actions"><button className="btn sm" type="button" onClick={(event) => { event.stopPropagation(); router.push(`/directory/${employee.id}`); }}>Lihat info</button>{canEdit&&<button className="btn sm" type="button" onClick={(event) => { event.stopPropagation(); router.push(`/directory/${employee.id}/edit`); }}>Edit</button>}{employee.employmentStatus === "Active" && !!employee.branchId && !employee.resignDate && canTransfer && <button className="btn sm" type="button" onClick={(event) => { event.stopPropagation(); setAction({ employee, type: "transfer" }); }}>Transfer branch</button>}{employee.employmentStatus === "Active" && !employee.resignDate && canResign && <button className="btn sm danger" type="button" onClick={(event) => { event.stopPropagation(); setAction({ employee, type: "resign" }); }}>Resign</button>}</div></td></tr>)}</tbody></table></div>}
+      {result && result.pagination.totalPages > 1 && <div className="admin-pagination"><button className="btn" disabled={page <= 1} onClick={() => setPage(page - 1)}>Sebelumnya</button><span>Halaman {page} dari {result.pagination.totalPages}</span><button className="btn" disabled={page >= result.pagination.totalPages} onClick={() => setPage(page + 1)}>Berikutnya</button></div>}
+    </section>
+    {action && <div className="admin-modal-backdrop" role="presentation" onClick={() => !busy && setAction(null)}><section className="admin-modal directory-action-modal" role="dialog" aria-modal="true" aria-labelledby="directory-action-title" onClick={(event) => event.stopPropagation()}><div className="admin-modal-head"><div><h2 id="directory-action-title">{action.type === "transfer" ? "Transfer Branch" : "Resign Employee"}</h2><p>{action.employee.fullName} · {action.employee.employeeCode}</p></div><button className="admin-icon-button" type="button" aria-label="Tutup form" onClick={() => setAction(null)}>×</button></div><form onSubmit={prepareAction} className="directory-action-form">{action.type === "transfer" && <><label className="employee-form-field"><span>Current branch</span><input disabled value={action.employee.branchName || "Belum ada cabang"} /></label><label className="employee-form-field"><span>Destination branch <b className="employee-required">*</b></span><select name="destinationBranchId" required defaultValue=""><option value="">Pilih cabang</option>{branches.filter((item) => item.status === "Active" && item.id !== action.employee.branchId).map((item) => <option key={item.id} value={item.id}>{item.name}</option>)}</select></label></>}<label className="employee-form-field"><span>{action.type === "transfer" ? "Effective date" : "Resignation date"} <b className="employee-required">*</b></span><input type="date" name="effectiveDate" required min={action.type === "transfer" ? new Date().toLocaleDateString("en-CA") : action.employee.joinDate || undefined} /></label><label className="employee-form-field"><span>Reason <b className="employee-required">*</b></span><textarea name="reason" required maxLength={1000} rows={3} /></label><div className="admin-modal-actions"><button className="btn" type="button" onClick={() => setAction(null)}>Batal</button><PendingButton className="btn primary" type="submit" busy={busy}>Lanjutkan</PendingButton></div></form></section></div>}
+    {pending && <ConfirmationModal title={pending.action === "transfer" ? "Konfirmasi transfer cabang?" : "Konfirmasi resign?"} description={`${pending.employee.fullName} · ${pending.action === "transfer" ? `${pending.employee.branchName || "Belum ada cabang"} → ${branches.find((item) => item.id === pending.destinationBranchId)?.name || "Cabang tujuan"}` : "Resign"} · ${pending.effectiveDate} · ${pending.reason}`} confirmLabel={pending.action === "transfer" ? "Konfirmasi transfer" : "Konfirmasi resign"} busy={busy} onCancel={() => setPending(null)} onConfirm={() => void confirmAction()} />}
+    {importOpen && <DirectoryImport branches={branches} onClose={()=>setImportOpen(false)} onImported={()=>{setImportOpen(false);void load()}} />}
+  </>;
+}

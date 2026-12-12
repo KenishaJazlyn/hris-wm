@@ -1,0 +1,302 @@
+"use client";
+
+import type { ReactNode } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
+import { api, type User } from "@/lib/api";
+import { QRGraphic } from "@/components/attendance-qr";
+import { AdminIcon, EmptyState } from "@/components/admin-ui";
+import { PageHeading } from "@/components/workspace";
+import { ShiftPlanner } from "./shift-planner";
+import "./attendance.css";
+
+export type Shift = { id: string; employeeId?: string; employeeName?: string; workDate: string; branchId: string; branchName?: string; start: string; end: string; off: boolean; version: number; radiusM?: number };
+type ClockEvent = { id: string; workDate: string; type: "IN" | "OUT"; at: string; distanceM: number };
+type Correction = { id: string; employeeId: string; employeeName: string; workDate: string; type: "IN" | "OUT"; requestedTime: string; reason: string; status: string; reviewNote: string; version: number };
+type Location = { branchId: string; branchName: string; latitude: number; longitude: number; radiusM: number };
+type ReportRow = { employeeId: string; employeeName: string; workDate: string; branchId: string; branchName: string; shiftStart: string; shiftEnd: string; off: boolean; clockIn: string; clockOut: string; status: string };
+type MonthlyEmployee = { employeeId: string; employeeName: string; branchId: string; branchName: string; workdays: number; present: number; late: number; earlyOut: number; absent: number; off: number; incomplete: number; unscheduled: number };
+type Report = { items: ReportRow[]; summary: Record<string, number>; monthlyEmployees: MonthlyEmployee[]; metricsAvailable: { late: boolean; earlyOut: boolean; unscheduled: boolean }; truncated: boolean };
+type AttendanceLog = { id: string; employeeId: string; employeeName: string; workDate: string; branchId: string; branchName: string; type: "IN" | "OUT"; at: string; distanceM: number; accuracyM: number };
+export type ShiftPeriod = { id: string; branchId: string; branchName: string; month: string; status: "Draft" | "Published"; version: number; shiftCount: number };
+type CorrectionEvent = { id: string; action: string; toStatus: string; note: string; actor: string; createdAt: string };
+type Me = { month: string; shifts: Shift[]; events: ClockEvent[]; corrections: Correction[] };
+const managementTabs = [["requests", "Attendance Request"], ["logs", "Attendance Logs"], ["report", "Attendance Report"], ["qr", "Branch QR"], ["schedule", "Shift Management"]] as const;
+const monthNow = () => new Intl.DateTimeFormat("sv-SE", { timeZone: "Asia/Jakarta", year: "numeric", month: "2-digit" }).format(new Date()).slice(0, 7);
+const dayNow = () => new Intl.DateTimeFormat("sv-SE", { timeZone: "Asia/Jakarta", year: "numeric", month: "2-digit", day: "2-digit" }).format(new Date());
+const formatTime = (value: string) => new Intl.DateTimeFormat("id-ID", { timeZone: "Asia/Jakarta", hour: "2-digit", minute: "2-digit" }).format(new Date(value));
+const formatAttendanceDate = (value: string) => new Intl.DateTimeFormat("id-ID", { timeZone: "Asia/Jakarta", weekday: "long", day: "numeric", month: "long", year: "numeric" }).format(new Date(`${value}T12:00:00+07:00`));
+
+function AttendanceTable<T>({ rows, searchText, head, renderRow, empty, className, query = "", onQueryChange }: { rows: T[]; searchText: (row: T) => string; head: ReactNode; renderRow: (row: T) => ReactNode; empty: string; className?: string; query?: string; onQueryChange?: (query: string) => void }) {
+  const [page, setPage] = useState(1);
+  const size = 10;
+  const filtered = rows.filter(row => searchText(row).toLowerCase().includes(query.trim().toLowerCase()));
+  const last = Math.max(1, Math.ceil(filtered.length / size));
+  const current = Math.min(page, last);
+  return <div className={className}>{onQueryChange && <div className="attendance-filters"><div className="attendance-search-field"><AdminIcon name="search" /><input aria-label="Cari data" placeholder="Cari data..." value={query} onChange={event => { onQueryChange(event.target.value); setPage(1); }} /></div></div>}{filtered.length ? <><div className="table-scroll"><table>{head}<tbody>{filtered.slice((current - 1) * size, current * size).map(renderRow)}</tbody></table></div><div className="admin-pagination table-pagination"><button className="btn" disabled={current === 1} onClick={() => setPage(current - 1)}>Sebelumnya</button><span>Halaman {current} dari {last}</span><button className="btn" disabled={current === last} onClick={() => setPage(current + 1)}>Berikutnya</button></div></> : <EmptyState title={query ? "Data tidak ditemukan" : empty}>{query ? "Coba kata kunci lain." : "Data akan tampil di sini saat tersedia."}</EmptyState>}</div>;
+}
+
+function ShiftCalendar({ month, shifts }: { month: string; shifts: Shift[] }) {
+  const [selected, setSelected] = useState("");
+  const first = new Date(`${month}-01T12:00:00+07:00`);
+  const count = new Date(Number(month.slice(0, 4)), Number(month.slice(5, 7)), 0).getDate();
+  const offset = (first.getUTCDay() + 6) % 7;
+  const byDate = new Map(shifts.map(item => [item.workDate, item]));
+  return <div className="attendance-calendar-panel attendance-shift-calendar"><h3>Calendar</h3><div className="attendance-calendar-weekdays">{["MON", "TUE", "WED", "THU", "FRI", "SAT", "SUN"].map(day => <span key={day}>{day}</span>)}</div><div className="attendance-history-grid">{Array.from({ length: offset }, (_, index) => <span key={`blank-${index}`} />)}{Array.from({ length: count }, (_, index) => { const date = `${month}-${String(index + 1).padStart(2, "0")}`; const item = byDate.get(date); return <button type="button" key={date} className={`attendance-history-day ${item?.off ? "is-missing" : item ? "is-recorded" : ""} ${selected === date ? "is-selected" : ""}`} onClick={() => setSelected(selected === date ? "" : date)} aria-pressed={selected === date} title={item ? `${item.branchName ?? ""} ${item.off ? "OFF" : `${item.start}–${item.end}`}` : "Belum dijadwalkan"}><b>{index + 1}</b>{item && <small>{item.off ? "OFF" : `${item.start}–${item.end}`}</small>}</button>; })}</div>{selected && <div className="attendance-selected-day"><b>{selected}</b><span>{byDate.get(selected) ? byDate.get(selected)!.off ? "Off" : `Shift ${byDate.get(selected)!.start}–${byDate.get(selected)!.end}` : "Belum dijadwalkan"}</span>{byDate.get(selected)?.branchName && <span>{byDate.get(selected)?.branchName}</span>}</div>}</div>;
+}
+
+function AttendanceHistoryCalendar({ month, setMonth, shifts, events, corrections }: { month: string; setMonth: (month: string) => void; shifts: Shift[]; events: ClockEvent[]; corrections: Correction[] }) {
+  const [filter, setFilter] = useState("all");
+  const [selected, setSelected] = useState("");
+  const year = Number(month.slice(0, 4));
+  const monthIndex = Number(month.slice(5, 7)) - 1;
+  const count = new Date(year, monthIndex + 1, 0).getDate();
+  const offset = (new Date(Date.UTC(year, monthIndex, 1)).getUTCDay() + 6) % 7;
+  const byDate = new Map(shifts.map(item => [item.workDate, item]));
+  const eventDates = new Set(events.map(item => item.workDate));
+  const correctionDates = new Set(corrections.filter(item => item.status === "Pending").map(item => item.workDate));
+  const records = Array.from({ length: count }, (_, index) => {
+    const day = `${month}-${String(index + 1).padStart(2, "0")}`;
+    const shift = byDate.get(day);
+    const hasAttendance = eventDates.has(day) || corrections.some(item => item.workDate === day && item.status === "Approved");
+    const status = correctionDates.has(day) ? "pending" : hasAttendance ? "recorded" : shift ? "missing" : "none";
+    return { day, shift, status };
+  }).filter(item => filter === "all" || item.status === filter);
+  return <section className="panel attendance-history-calendar">
+    <div className="attendance-history-heading"><div><h2>Attendance History</h2><p>Lihat riwayat kehadiran Anda dan kalender.</p></div><div className="attendance-history-controls"><label aria-label="Bulan"><input type="month" value={month} max={monthNow()} onChange={event => event.target.value && setMonth(event.target.value)} /></label><label><span className="sr-only">Filter riwayat</span><select value={filter} onChange={event => setFilter(event.target.value)}><option value="all">All records</option><option value="recorded">Recorded</option><option value="pending">Pending</option><option value="missing">No attendance</option><option value="none">No shift</option></select></label><span className="attendance-timezone">WIB</span></div></div>
+    <div className="attendance-calendar-panel"><h3>Calendar</h3><div className="attendance-calendar-weekdays">{["MON", "TUE", "WED", "THU", "FRI", "SAT", "SUN"].map(day => <span key={day}>{day}</span>)}</div><div className="attendance-history-grid">{Array.from({ length: offset }, (_, index) => <span key={`empty-${index}`} />)}{records.map(item => <button type="button" key={item.day} className={`attendance-history-day is-${item.status} ${selected === item.day ? "is-selected" : ""}`} onClick={() => setSelected(selected === item.day ? "" : item.day)} aria-pressed={selected === item.day} title={item.shift ? item.shift.off ? "Off" : `${item.shift.start}–${item.shift.end}` : "Tidak ada shift"}><b>{Number(item.day.slice(-2))}</b>{item.shift && <small>{item.shift.off ? "OFF" : `${item.shift.start}–${item.shift.end}`}</small>}</button>)}</div>{selected && <div className="attendance-selected-day"><b>{selected}</b><span>{byDate.get(selected) ? byDate.get(selected)!.off ? "Off" : `Shift ${byDate.get(selected)!.start}–${byDate.get(selected)!.end}` : "Tidak ada jadwal shift"}</span><span>{events.filter(item => item.workDate === selected).map(item => `${item.type === "IN" ? "Clock In" : "Clock Out"} ${formatTime(item.at)}`).join(" · ") || "Belum ada catatan presensi"}</span></div>}</div>
+  </section>;
+}
+
+
+function CorrectionHistory({ id }: { id: string }) {
+  const [events, setEvents] = useState<CorrectionEvent[] | null>(null);
+  const [error, setError] = useState("");
+  return <div><button className="btn" type="button" onClick={() => { if (events) { setEvents(null); return; } api<{ items: CorrectionEvent[] }>(`attendance/corrections/${id}/events`).then(result => setEvents(result.items)).catch(cause => setError((cause as Error).message)); }}>{events ? "Tutup riwayat" : "Lihat riwayat"}</button>{error && <p role="alert">{error}</p>}{events?.map(event => <p key={event.id} className="attendance-list"><b>{event.toStatus}</b> · {event.actor} · {formatTime(event.createdAt)}<br/>{event.note}</p>)}</div>;
+}
+
+export default function AttendancePage() {
+  const [user, setUser] = useState<User | null>(null);
+  const [month, setMonth] = useState(monthNow);
+  const [shiftMonth, setShiftMonth] = useState(monthNow);
+  const [ownShifts, setOwnShifts] = useState<Shift[]>([]);
+  const [currentAttendance, setCurrentAttendance] = useState<Me | null>(null);
+  const [me, setMe] = useState<Me | null>(null);
+  const [queue, setQueue] = useState<Correction[]>([]);
+  const [shifts, setShifts] = useState<Shift[]>([]);
+  const [locations, setLocations] = useState<Location[]>([]);
+  const [report, setReport] = useState<Report | null>(null);
+  const [logs, setLogs] = useState<AttendanceLog[]>([]);
+  const [logsTruncated, setLogsTruncated] = useState(false);
+  const [periods, setPeriods] = useState<ShiftPeriod[]>([]);
+  const [reportBranch, setReportBranch] = useState("");
+  const [employees, setEmployees] = useState<{ id: string; name: string; branchId?: string }[]>([]);
+  const [branches, setBranches] = useState<{ id: string; name: string; scheduleType?: string; status?: string }[]>([]);
+  const [tab, setTab] = useState<"mine" | "myRequests" | "requests" | "logs" | "report" | "qr" | "myshift" | "schedule">("mine");
+  const [group, setGroup] = useState<"personal" | "management">("personal");
+  const [qrBranch, setQrBranch] = useState("");
+  const [logDate, setLogDate] = useState(dayNow);
+  const [logQuery, setLogQuery] = useState("");
+  const [reportQuery, setReportQuery] = useState("");
+  const reportMonth = tab === "logs" ? logDate.slice(0, 7) : month;
+  const [requestStatus, setRequestStatus] = useState("all");
+  const [requestDraftStatus, setRequestDraftStatus] = useState("all");
+  const [requestQuery, setRequestQuery] = useState("");
+  const [requestFilterOpen, setRequestFilterOpen] = useState(false);
+  const [requestOpen, setRequestOpen] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
+  const [message, setMessage] = useState("");
+  const [qr, setQr] = useState("");
+  const [qrIssued, setQrIssued] = useState("");
+  const [qrBranchName, setQrBranchName] = useState("");
+  const [qrLoading, setQrLoading] = useState(false);
+  const [scanning, setScanning] = useState(false);
+  const videoRef = useRef<HTMLVideoElement | null>(null);
+  const streamRef = useRef<MediaStream | null>(null);
+  const clockKeys = useRef<Record<string, string>>({});
+  const [correction, setCorrection] = useState({ workDate: dayNow(), type: "IN" as "IN" | "OUT" | "BOTH", requestedTime: "09:00", requestedOutTime: "17:00", reason: "" });
+  const can = (permission: string) => !!user?.permissions.includes(permission);
+  const isAdmin = !!user?.roles.some(role => ["admin", "superadmin"].includes(role.toLowerCase()));
+  const isHR = !!user?.roles.some(role => ["hr", "hr_staff"].includes(role.toLowerCase()));
+  const personalAccess = !!user && (!isAdmin || isHR);
+  const managementAccess = isAdmin || isHR;
+
+  const load = useCallback(async () => {
+    try {
+      if (personalAccess) {
+        const current = await api<Me>(`attendance/me?month=${month}`); setMe(current);
+        setCurrentAttendance(month === monthNow() ? current : await api<Me>("attendance/me?month=" + monthNow()));
+      }
+      if (managementAccess && user?.permissions.includes("attendance.review")) {
+        const [requests, planned, configured, periodList] = await Promise.all([
+          api<{ items: Correction[] }>("attendance/corrections"),
+          api<{ items: Shift[] }>(`attendance/shifts?month=${month}`),
+          api<{ items: Location[] }>("attendance/locations"),
+          api<{ items: ShiftPeriod[] }>(`attendance/periods?month=${month}`),
+        ]);
+        setQueue(requests.items); setShifts(planned.items); setLocations(configured.items); setPeriods(periodList.items);
+      }
+    } catch (cause) { setError((cause as Error).message); }
+  }, [month, user, personalAccess, managementAccess]);
+  useEffect(() => { api<User>("auth/session").then(setUser).catch(cause => setError((cause as Error).message)); }, []);
+  useEffect(() => { if (user) void load(); }, [user, load]);
+  useEffect(() => {
+    if (!managementAccess || !user?.permissions.includes("attendance.review") || (tab !== "logs" && tab !== "report")) return;
+    let active = true;
+    setReport(null);
+    api<Report>("attendance/report?month=" + reportMonth + "&branch=" + encodeURIComponent(reportBranch))
+      .then(result => { if (active) setReport(result); })
+      .catch(cause => { if (active) setError(cause.message); });
+    return () => { active = false; };
+  }, [managementAccess, user, tab, reportMonth, reportBranch]);
+  useEffect(() => {
+    if (!managementAccess || !user?.permissions.includes("attendance.review") || tab !== "logs") return;
+    let active = true;
+    setLogs([]);
+    api<{ items: AttendanceLog[]; truncated: boolean }>("attendance/logs?date=" + encodeURIComponent(logDate) + "&branch=" + encodeURIComponent(reportBranch))
+      .then(result => { if (active) { setLogs(result.items); setLogsTruncated(result.truncated); } })
+      .catch(cause => { if (active) setError((cause as Error).message); });
+    return () => { active = false; };
+  }, [managementAccess, user, tab, logDate, reportBranch]);
+  useEffect(() => { if (!managementAccess || !can("attendance.review")) return;
+    let active = true;
+    api<{ id: string; name: string; scheduleType?: string; status?: string }[]>("branches").then(result => { if (active) setBranches(result); }).catch(cause => { if (active) setError(cause.message); });
+    if (can("attendance.manage")) api<{ id: string; name: string; branchId?: string; joinDate?: string }[]>("attendance/employees").then(result => setEmployees(Array.isArray(result) ? result : [])).catch(cause => setError(cause.message));
+    return () => { active = false; };
+  }, [user, managementAccess]);
+  useEffect(() => { if (isAdmin && !isHR) { setGroup("management"); setTab("requests"); } }, [isAdmin, isHR]);
+  useEffect(() => {
+    if (!qrBranch || !locations.some(item => item.branchId === qrBranch) || !can("attendance.qr.view")) { setQrLoading(false); return; }
+    setQrLoading(true);
+    let active = true;
+        api<{ qrValue: string }>("attendance/locations/" + encodeURIComponent(qrBranch) + "/qr")
+      .then(result => {
+        if (!active) return;
+        setQrIssued(result.qrValue);
+        setQrBranchName(branches.find(item => item.id === qrBranch)?.name ?? qrBranch);
+      })
+      .catch(cause => { if (active) setError(cause.message); })
+      .finally(() => { if (active) setQrLoading(false); });
+    return () => { active = false; };
+  }, [qrBranch, locations, branches, user]);
+  useEffect(() => {
+    if (tab !== "myshift" || !personalAccess) return;
+    let active = true;
+    setOwnShifts([]);
+    api<Me>("attendance/me?month=" + shiftMonth).then(result => { if (active) setOwnShifts(result.shifts ?? []); }).catch(cause => { if (active) setError(cause.message); });
+    return () => { active = false; };
+  }, [tab, personalAccess, shiftMonth]);
+  async function act(operation: () => Promise<unknown>, success: string): Promise<boolean> {
+    setBusy(true); setError(""); setMessage("");
+    try {
+      await operation();
+    } catch (cause) {
+      setError((cause as Error).message);
+      await load();
+      setBusy(false);
+      return false;
+    }
+    setMessage(success);
+    await load();
+    setBusy(false);
+    return true;
+  }
+  function exportReport() {
+    if (!report) return;
+    const safeCell = (value: string) => { const safe = /^[=+\-@]/.test(value) ? `'${value}` : value; return `"${safe.replaceAll('"', '""')}"`; };
+    const rows = [["Employee ID", "Employee", "Branch", "Workdays", "Present", "Late", "Early Out", "Absent", "Off", "Incomplete", "Unscheduled"], ...(report.monthlyEmployees ?? []).map(row => [row.employeeId, row.employeeName, row.branchName, String(row.workdays), String(row.present), report.metricsAvailable?.late ? String(row.late) : "Not configured", report.metricsAvailable?.earlyOut ? String(row.earlyOut) : "Not configured", String(row.absent), String(row.off), String(row.incomplete), report.metricsAvailable?.unscheduled ? String(row.unscheduled) : "Not configured"])];
+    const blob = new Blob(["\uFEFF", rows.map(row => row.map(safeCell).join(",")).join("\r\n")], { type: "text/csv;charset=utf-8" });
+    const url = URL.createObjectURL(blob); const link = document.createElement("a"); link.href = url; link.download = `attendance-summary-${month}.csv`; link.click(); URL.revokeObjectURL(url);
+  }
+  async function downloadBranchQr() {
+    const svg = document.querySelector<SVGSVGElement>("svg.attendance-qr");
+    if (!svg || !qrIssued) return;
+    const source = new XMLSerializer().serializeToString(svg);
+    const sourceUrl = URL.createObjectURL(new Blob([source], { type: "image/svg+xml;charset=utf-8" }));
+    try {
+      const image = new Image(); image.src = sourceUrl; await image.decode();
+      const canvas = document.createElement("canvas");
+      const modules = svg.viewBox.baseVal.width;
+      canvas.width = canvas.height = modules * Math.max(1, Math.floor(1200 / modules));
+      const context = canvas.getContext("2d"); if (!context) throw Error("QR image could not be prepared.");
+      context.fillStyle = "#fff"; context.fillRect(0, 0, canvas.width, canvas.height); context.imageSmoothingEnabled = false; context.drawImage(image, 0, 0, canvas.width, canvas.height);
+      const png = await new Promise<Blob>((resolve, reject) => canvas.toBlob(blob => blob ? resolve(blob) : reject(Error("QR PNG export failed.")), "image/png"));
+      const url = URL.createObjectURL(png); const link = document.createElement("a"); link.href = url; link.download = `attendance-qr-${qrBranchName.replace(/[^a-z0-9-]/gi, "-").toLowerCase()}.png`; link.click(); URL.revokeObjectURL(url);
+    } catch (cause) { setError((cause as Error).message); }
+    finally { URL.revokeObjectURL(sourceUrl); }
+  }
+  async function clock(type: "IN" | "OUT", scannedQr = qr) {
+    if (!scannedQr.trim()) { setError("Scan QR cabang terlebih dahulu."); return; }
+    if (!navigator.geolocation) { setError("GPS tidak tersedia di perangkat ini."); return; }
+    setBusy(true); setError(""); setMessage("");
+    navigator.geolocation.getCurrentPosition(async position => {
+      try { const key = `${dayNow()}-${type}`; clockKeys.current[key] ??= crypto.randomUUID(); await api("attendance/clock", "POST", { type, qrValue: scannedQr.trim(), latitude: position.coords.latitude, longitude: position.coords.longitude, accuracyM: position.coords.accuracy, requestKey: clockKeys.current[key] }); delete clockKeys.current[key]; setMessage(`Clock ${type === "IN" ? "In" : "Out"} berhasil.`); setQr(""); stopScan(); await load(); }
+      catch (cause) { setError((cause as Error).message); } finally { setBusy(false); }
+    }, cause => { setError(`Gagal mengambil lokasi: ${cause.message}`); setBusy(false); }, { enableHighAccuracy: true, timeout: 15000, maximumAge: 0 });
+  }
+  function stopScan() { streamRef.current?.getTracks().forEach(track => track.stop()); streamRef.current = null; setScanning(false); }
+  async function startScan() {
+    const Detector = (window as unknown as { BarcodeDetector?: new (options: { formats: string[] }) => { detect: (source: HTMLVideoElement) => Promise<{ rawValue: string }[]> } }).BarcodeDetector;
+    if (!Detector || !navigator.mediaDevices?.getUserMedia) { setError("Pemindai QR belum tersedia di browser ini. Masukkan kode QR secara manual."); return; }
+    setError(""); setScanning(true);
+    try {
+      const stream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: "environment" }, audio: false });
+      streamRef.current = stream;
+      await new Promise(resolve => setTimeout(resolve, 50));
+      const video = videoRef.current;
+      if (!video) { stopScan(); return; }
+      video.srcObject = stream; await video.play();
+      const detector = new Detector({ formats: ["qr_code"] });
+      while (streamRef.current === stream) {
+        const found = await detector.detect(video);
+        if (found[0]?.rawValue?.startsWith("WMATT:")) { setQr(found[0].rawValue); stopScan(); setMessage("QR terbaca. Mengambil lokasi dan memvalidasi cabang..."); await clock(hasIn ? "OUT" : "IN", found[0].rawValue); break; }
+        await new Promise(resolve => setTimeout(resolve, 350));
+      }
+    } catch (cause) { stopScan(); setError((cause as Error).message); }
+  }
+  useEffect(() => () => streamRef.current?.getTracks().forEach(track => track.stop()), []);
+  useEffect(() => {
+    if (!requestOpen) return;
+    const closeOnEscape = (event: KeyboardEvent) => { if (event.key === "Escape" && !busy) setRequestOpen(false); };
+    window.addEventListener("keydown", closeOnEscape);
+    return () => window.removeEventListener("keydown", closeOnEscape);
+  }, [requestOpen, busy]);
+  const today = dayNow(); const todayShift = currentAttendance?.shifts.find(item => item.workDate === today); const requestShift = me?.shifts.find(item => item.workDate === correction.workDate); const todayEvents = currentAttendance?.events.filter(item => item.workDate === today) ?? [];
+  const hasIn = todayEvents.some(item => item.type === "IN"); const hasOut = todayEvents.some(item => item.type === "OUT");
+  return <main className="attendance-page">
+    <PageHeading eyebrow="PRESENSI" title="Attendance" description="Jadwal, presensi, dan koreksi kehadiran." />
+    {user && <nav className="master-tabs attendance-groups" aria-label="Attendance sections">
+      {personalAccess && <button className={group === "personal" ? "active" : ""} aria-pressed={group === "personal"} onClick={() => { if (group !== "personal") { setGroup("personal"); setTab("mine"); } }}>Personal</button>}
+      {managementAccess && <button className={group === "management" ? "active" : ""} aria-pressed={group === "management"} onClick={() => { if (group !== "management") { setGroup("management"); setTab("requests"); } }}>Management</button>}
+    </nav>}
+    <nav className="master-tabs attendance-tabs" aria-label={group === "personal" ? "Personal attendance" : "Attendance management"}>
+      {group === "personal" && personalAccess && <><button className={tab === "mine" ? "active" : ""} aria-pressed={tab === "mine"} onClick={() => setTab("mine")}>My Attendance</button><button className={tab === "myRequests" ? "active" : ""} aria-pressed={tab === "myRequests"} onClick={() => setTab("myRequests")}>My Request</button><button className={tab === "myshift" ? "active" : ""} aria-pressed={tab === "myshift"} onClick={() => setTab("myshift")}>My Shift</button></>}
+      {group === "management" && managementAccess && <>{managementTabs.map(([value, label]) => <button key={value} className={tab === value ? "active" : ""} aria-pressed={tab === value} onClick={() => { setError(""); setMessage(""); setTab(value); }}>{label}</button>)}</>}
+    </nav>
+    {error && !requestOpen && tab !== "schedule" && <p className="attendance-alert" role="alert">{error}</p>}
+    {message && <p className="attendance-success" role="status">{message}</p>}
+    {personalAccess && tab === "mine" && <div className="attendance-stack attendance-personal-layout"><section className="panel attendance-clock-card">
+        <div className="attendance-mobile-heading"><div><h2>Today's Attendance</h2><p>{formatAttendanceDate(today)} · WIB</p></div><span className="attendance-shift-badge">{hasOut ? "Presensi Selesai" : hasIn ? "Pending Clock Out" : "Pending Clock In"}</span></div>
+        <div className="attendance-clock-times">
+          <div><span>Clock In</span><b>{todayEvents.find(item => item.type === "IN") ? formatTime(todayEvents.find(item => item.type === "IN")!.at) : "--:--"}</b><small>{hasIn ? "Recorded" : "Not recorded"}</small></div>
+          <div><span>Clock Out</span><b>{todayEvents.find(item => item.type === "OUT") ? formatTime(todayEvents.find(item => item.type === "OUT")!.at) : "--:--"}</b><small>{hasOut ? "Recorded" : "Not recorded"}</small></div>
+        </div>
+        <div className="attendance-assigned-branch"><span className="attendance-location-mark" aria-hidden="true">⌖</span><div><small>Assigned Branch</small><b>{todayShift?.branchName ?? "Belum ada jadwal cabang"}</b><small>Attendance radius: {todayShift?.radiusM ? `${todayShift.radiusM} m` : "Belum dikonfigurasi"}</small></div></div>
+        {scanning && <video ref={videoRef} className="attendance-video" playsInline muted aria-label="Kamera pemindai QR"/>}
+        <div className="attendance-clock-actions"><button type="button" className="btn primary" disabled={busy || hasOut || !todayShift || todayShift.off} onClick={() => { setError(""); setMessage(""); void startScan(); }}>{busy ? "Memproses…" : hasOut ? "Presensi selesai" : hasIn ? "Clock Out" : "Clock In"}</button></div>
+        <small className="attendance-clock-hint">Scan QR branch untuk mencatat presensi. Lokasi diverifikasi otomatis.</small>
+      </section><section className="attendance-request-banner"><div className="attendance-request-copy"><span className="attendance-request-icon"><AdminIcon name="calendar" /></span><div><h2>Attendance Request</h2><p>Ajukan permintaan kehadiran seperti cuti, izin, atau penyesuaian.</p></div></div>{can("attendance.correct") && <button type="button" className="btn" onClick={() => { setError(""); setRequestOpen(true); }}>+ <span>Request Attendance</span></button>}</section><AttendanceHistoryCalendar month={month} setMonth={setMonth} shifts={me?.shifts ?? []} events={me?.events ?? []} corrections={me?.corrections ?? []} /></div>}
+    {personalAccess && tab === "myshift" && <section className="panel attendance-history-calendar"><div className="attendance-history-heading"><div><h2>My Shift</h2><p>Lihat jadwal shift Anda di kalender.</p></div><div className="attendance-history-controls"><label aria-label="Bulan"><input type="month" value={shiftMonth} onChange={event => event.target.value && setShiftMonth(event.target.value)} /></label><span className="attendance-timezone">WIB</span></div></div><ShiftCalendar month={shiftMonth} shifts={ownShifts} /></section>}
+    {personalAccess && tab === "myRequests" && can("attendance.correct") && <section className="attendance-request-banner"><div className="attendance-request-copy"><span className="attendance-request-icon"><AdminIcon name="calendar" /></span><div><h2>Attendance Request</h2><p>Ajukan permintaan kehadiran seperti cuti, izin, atau penyesuaian.</p></div></div><button type="button" className="btn" onClick={() => { setError(""); setRequestOpen(true); }}>＋ <span>Request Attendance</span></button></section>}
+    {(personalAccess && tab === "myRequests" || managementAccess && tab === "requests") && <section className="panel attendance-request-list" key={tab}>
+      <div className="list-toolbar"><div><h2>{tab === "requests" ? "Attendance Request" : "My Request"}</h2><p>{tab === "requests" ? "Review request kehadiran karyawan." : "Pantau permintaan kehadiran Anda."}</p></div><div className="manpower-toolbar"><input aria-label="Cari request attendance" placeholder="Cari request atau tanggal" value={requestQuery} onChange={event => setRequestQuery(event.target.value)} /><button className="btn" onClick={() => { setRequestDraftStatus(requestStatus); setRequestFilterOpen(true); }}>Filter</button><button className="btn" onClick={() => { setRequestStatus("all"); setRequestDraftStatus("all"); setRequestQuery(""); }}>Reset</button></div></div>
+      <AttendanceTable rows={(tab === "requests" ? queue : me?.corrections ?? []).filter(item => requestStatus === "all" || item.status === requestStatus)} query={requestQuery} searchText={item => [item.employeeName, item.employeeId, item.workDate, item.reason, item.status].join(" ")} empty="Belum ada attendance request." head={<thead><tr>{tab === "requests" && <th>Employee</th>}<th>Attendance Date</th><th>Request</th><th>Reason</th><th>Status</th><th>Action</th></tr></thead>} renderRow={item => <tr key={item.id}>{tab === "requests" && <td>{item.employeeName}</td>}<td>{item.workDate}</td><td>{item.type} · {item.requestedTime}</td><td>{item.reason}</td><td>{item.status}</td><td>{tab === "requests" && isHR && !isAdmin && item.status === "Pending" && item.employeeId !== user?.id ? <details><summary>Review</summary><form onSubmit={event => { event.preventDefault(); const form = new FormData(event.currentTarget); const decision = (event.nativeEvent as SubmitEvent).submitter?.getAttribute("value"); void act(() => api("attendance/corrections/" + item.id + "/decision", "POST", { decision, note: form.get("note"), version: item.version }), "Keputusan tersimpan."); }}><label>Catatan HR<input name="note" minLength={5} required /></label><div className="attendance-actions"><button className="btn primary" name="decision" value="Approved" disabled={busy}>Setujui</button><button className="btn" name="decision" value="Rejected" disabled={busy}>Tolak</button></div></form></details> : null}<CorrectionHistory id={item.id} /></td></tr>} />
+      {requestFilterOpen && <div className="filter-drawer-backdrop" onClick={() => setRequestFilterOpen(false)}><aside className="manpower-filter-drawer" onClick={event => event.stopPropagation()}><div className="admin-modal-head"><h2>Filter Attendance Request</h2><button className="admin-icon-button" aria-label="Close filter" onClick={() => setRequestFilterOpen(false)}><AdminIcon name="close" /></button></div><label>Status<select value={requestDraftStatus} onChange={event => setRequestDraftStatus(event.target.value)}><option value="all">Semua</option><option value="Pending">Pending</option><option value="Approved">Approved</option><option value="Rejected">Rejected</option><option value="Cancelled">Cancelled</option></select></label><div className="filter-drawer-actions"><button className="btn" onClick={() => { setRequestDraftStatus("all"); setRequestStatus("all"); }}>Reset</button><button className="btn primary" onClick={() => { setRequestStatus(requestDraftStatus); setRequestFilterOpen(false); }}>Terapkan Filter</button></div></aside></div>}
+    </section>}
+    {managementAccess && tab === "schedule" && <ShiftPlanner month={month} setMonth={setMonth} branches={branches} employees={employees} shifts={shifts} periods={periods} busy={busy} actionError={error} canEdit={can("attendance.manage")} act={act} today={today} />}
+    {managementAccess && tab === "report" && <><section className="manpower-stats attendance-report-stats">{Object.entries(report?.summary ?? {}).map(([status, count]) => <div key={status}><small>{status}</small><strong>{count}</strong></div>)}</section><section className="panel attendance-card attendance-management-card"><div className="list-toolbar"><div><h2>Monthly Employee Summary</h2><p>Rekap per karyawan dari jadwal yang dipublikasikan.</p></div><div className="attendance-management-controls"><input aria-label="Filter bulan report" title="Bulan" type="month" value={month} max={monthNow()} onChange={event => event.target.value && setMonth(event.target.value)} /><select aria-label="Filter cabang report" title="Cabang" value={reportBranch} onChange={event => setReportBranch(event.target.value)}><option value="">Semua cabang</option>{branches.map(branch => <option key={branch.id} value={branch.id}>{branch.name}</option>)}</select><button className="btn" type="button" onClick={exportReport} disabled={!report?.monthlyEmployees?.length || report.truncated}>Unduh CSV</button></div></div>{(report?.metricsAvailable?.late === false || report?.metricsAvailable?.earlyOut === false || report?.metricsAvailable?.unscheduled === false) && <p className="muted">Late, Early Out, dan Unscheduled belum dihitung karena aturan ambang/sumber jadwal belum ditetapkan.</p>}<AttendanceTable key={"monthly-" + month + reportBranch + reportQuery} query={reportQuery} rows={report?.monthlyEmployees ?? []} searchText={row => [row.employeeId,row.employeeName,row.branchName].join(" ")} empty="Belum ada rekap pada filter ini." head={<thead><tr><th>Employee ID</th><th>Employee</th><th>Branch</th><th>Workdays</th><th>Present</th><th>Late</th><th>Early Out</th><th>Absent</th><th>Off</th><th>Incomplete</th><th>Unscheduled</th></tr></thead>} renderRow={row => <tr key={row.employeeId}><td>{row.employeeId}</td><td>{row.employeeName}</td><td>{row.branchName}</td><td>{row.workdays}</td><td>{row.present}</td><td>{report?.metricsAvailable?.late ? row.late : "—"}</td><td>{report?.metricsAvailable?.earlyOut ? row.earlyOut : "—"}</td><td>{row.absent}</td><td>{row.off}</td><td>{row.incomplete}</td><td>{report?.metricsAvailable?.unscheduled ? row.unscheduled : "—"}</td></tr>} /></section><section className="panel attendance-card attendance-management-card"><div className="list-toolbar"><div><h2>Attendance Report</h2></div><div className="attendance-management-controls"><input className="attendance-management-search" aria-label="Cari attendance report" placeholder="Cari karyawan atau cabang" value={reportQuery} onChange={event => setReportQuery(event.target.value)} /><input aria-label="Filter bulan report" title="Bulan" type="month" value={month} max={monthNow()} onChange={event => event.target.value && setMonth(event.target.value)} /><select aria-label="Filter cabang report" title="Cabang" value={reportBranch} onChange={event => setReportBranch(event.target.value)}><option value="">Semua cabang</option>{branches.map(branch => <option key={branch.id} value={branch.id}>{branch.name}</option>)}</select><button className="btn" type="button" onClick={exportReport} disabled={!report?.items.length}>Unduh CSV</button></div></div>{report?.truncated && <p className="attendance-alert">Hasil mencapai batas 10.000 baris; ringkasan dan ekspor dapat belum mencakup semua data. Saring berdasarkan cabang.</p>}<AttendanceTable key={reportMonth + reportBranch + reportQuery} query={reportQuery} rows={report?.items ?? []} searchText={row => [row.employeeName,row.branchName,row.workDate,row.status].join(" ")} empty="Belum ada jadwal pada filter ini." head={<thead><tr><th>Tanggal</th><th>Karyawan</th><th>Cabang</th><th>Shift</th><th>IN</th><th>OUT</th><th>Status</th></tr></thead>} renderRow={row => <tr key={`${row.employeeId}-${row.workDate}`}><td>{row.workDate}</td><td>{row.employeeName}</td><td>{row.branchName}</td><td>{row.off ? "OFF" : `${row.shiftStart}-${row.shiftEnd}`}</td><td>{row.clockIn || "-"}</td><td>{row.clockOut || "-"}</td><td>{row.status}</td></tr>} /></section></>}
+    {managementAccess && tab === "qr" && <section className="panel attendance-branch-qr"><div className="list-toolbar"><h2>Branch QR</h2></div>{!can("attendance.qr.view") ? <EmptyState title="Akses QR tidak tersedia">Anda tidak memiliki izin untuk menampilkan QR cabang.</EmptyState> : <><label>Branch<select value={qrBranch} onChange={event => { setError(""); setQrIssued(""); setQrBranch(event.target.value); }}><option value="">Pilih cabang</option>{branches.map(branch => <option key={branch.id} value={branch.id}>{branch.name}</option>)}</select></label>{qrLoading && <p className="muted" role="status">Memuat QR...</p>}{qrBranch && !locations.some(location => location.branchId === qrBranch) && <EmptyState title="Lokasi/QR belum dikonfigurasi">Atur lokasi cabang melalui Master Data oleh admin.</EmptyState>}{qrIssued && <div className="attendance-qr-panel"><h3>{qrBranchName}</h3><QRGraphic value={qrIssued} /><button className="btn primary" type="button" onClick={() => void downloadBranchQr()}>Download QR (PNG)</button></div>}</>}</section>}
+    {managementAccess && tab === "logs" && <section className="panel attendance-card attendance-management-card"><div className="list-toolbar"><div><h2>Attendance Logs</h2><p>Event Clock In/Out yang tercatat.</p></div><div className="attendance-management-controls"><input className="attendance-management-search" aria-label="Cari attendance logs" placeholder="Cari karyawan atau cabang" value={logQuery} onChange={event => setLogQuery(event.target.value)} /><input aria-label="Filter tanggal logs" title="Tanggal" type="date" value={logDate} onChange={event => { if (event.target.value) setLogDate(event.target.value); }} /><select aria-label="Filter cabang logs" title="Cabang" value={reportBranch} onChange={event => setReportBranch(event.target.value)}><option value="">Semua cabang</option>{branches.map(branch => <option key={branch.id} value={branch.id}>{branch.name}</option>)}</select></div></div>{logsTruncated && <p className="attendance-alert">Hasil mencapai batas 10.000 event. Saring berdasarkan cabang atau tanggal.</p>}<AttendanceTable key={logDate + reportBranch + logQuery} query={logQuery} rows={logs} searchText={row => [row.employeeId,row.employeeName,row.branchName,row.type,row.workDate].join(" ")} empty="Tidak ada event presensi untuk filter ini." head={<thead><tr><th>Employee ID</th><th>Employee Name</th><th>Date</th><th>Branch</th><th>Event</th><th>Time (WIB)</th><th>Distance</th><th>GPS Accuracy</th></tr></thead>} renderRow={row => <tr key={row.id}><td>{row.employeeId}</td><td>{row.employeeName}</td><td>{row.workDate}</td><td>{row.branchName}</td><td>{row.type === "IN" ? "Clock In" : "Clock Out"}</td><td>{formatTime(row.at)}</td><td>{row.distanceM} m</td><td>{Math.round(row.accuracyM)} m</td></tr>} /></section>}
+    {requestOpen && personalAccess && can("attendance.correct") && <div className="admin-modal-backdrop attendance-request-backdrop" role="presentation" onMouseDown={event => { if (event.target === event.currentTarget && !busy) setRequestOpen(false); }}><section className="admin-modal attendance-request-modal" role="dialog" aria-modal="true" aria-labelledby="attendance-request-title" onMouseDown={event => event.stopPropagation()}><div className="admin-modal-head"><div><h2 id="attendance-request-title">Request Attendance</h2><p>Pengajuan akan masuk ke HR untuk ditinjau.</p></div><button type="button" className="admin-icon-button" aria-label="Tutup form" disabled={busy} onClick={() => setRequestOpen(false)}>×</button></div><form className="attendance-request-form" onSubmit={event => { event.preventDefault(); const entries = correction.type === "BOTH" ? [{ type: "IN", requestedTime: correction.requestedTime }, { type: "OUT", requestedTime: correction.requestedOutTime }] : [{ type: correction.type, requestedTime: correction.type === "OUT" ? correction.requestedOutTime : correction.requestedTime }]; const currentTime = new Intl.DateTimeFormat("en-GB", { timeZone: "Asia/Jakarta", hour: "2-digit", minute: "2-digit", hourCycle: "h23" }).format(new Date()); if (correction.workDate === today && entries.some(entry => entry.requestedTime > currentTime)) { setError("Jam presensi tidak boleh melewati waktu sekarang."); return; } if (correction.type === "BOTH" && correction.requestedOutTime <= correction.requestedTime) { setError("Jam Clock Out harus setelah Clock In."); return; } setError(""); void act(async () => { if (correction.type === "BOTH") { await api("attendance/corrections/batch", "POST", { workDate: correction.workDate, reason: correction.reason, entries }); return; } await api("attendance/corrections", "POST", { workDate: correction.workDate, ...entries[0], reason: correction.reason }); }, correction.type === "BOTH" ? "Pengajuan Clock In dan Clock Out dikirim ke HR." : "Koreksi dikirim ke HR.").then(ok => { if (ok) { setRequestOpen(false); setCorrection({ workDate: today, type: "IN", requestedTime: "09:00", requestedOutTime: "17:00", reason: "" }); } }); }}><div className="attendance-request-grid"><label className="attendance-full-field">Assigned Branch<input value={requestShift?.branchName ?? "Mengikuti cabang pada tanggal pengajuan"} readOnly /></label><label>Attendance Date<input type="date" max={today} value={correction.workDate} onChange={event => setCorrection({ ...correction, workDate: event.target.value })} required /></label><label>Request Type<select value={correction.type} onChange={event => setCorrection({ ...correction, type: event.target.value as "IN" | "OUT" | "BOTH" })}><option value="IN">Clock In</option><option value="OUT">Clock Out</option><option value="BOTH">Clock In &amp; Clock Out</option></select></label><label className={correction.type === "OUT" ? "attendance-full-field" : ""}>Clock In Time (WIB)<input type="time" value={correction.requestedTime} onChange={event => setCorrection({ ...correction, requestedTime: event.target.value })} disabled={correction.type === "OUT"} required={correction.type !== "OUT"} /></label>{correction.type !== "IN" && <label>Clock Out Time (WIB)<input type="time" value={correction.requestedOutTime} onChange={event => setCorrection({ ...correction, requestedOutTime: event.target.value })} required /></label>}<label className="attendance-full-field">Reason<textarea value={correction.reason} onChange={event => setCorrection({ ...correction, reason: event.target.value })} minLength={10} maxLength={1000} placeholder="Jelaskan kenapa presensi normal tidak dapat dilakukan..." required /></label></div>{error && <p className="attendance-alert" role="alert">{error}</p>}<p className="attendance-request-note">Pengajuan tidak langsung mencatat presensi. HR akan memeriksa alasan dan waktu yang diajukan.</p><div className="admin-modal-actions"><button className="btn" type="button" disabled={busy} onClick={() => setRequestOpen(false)}>Batal</button><button className="btn primary" type="submit" disabled={busy}>{busy ? "Mengirim…" : "Kirim Request"}</button></div></form></section></div>}
+  </main>;
+}
