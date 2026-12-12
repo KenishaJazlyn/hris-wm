@@ -248,13 +248,9 @@ func deliverTemporaryPassword(ctx context.Context, db *sql.DB, userID, name, ema
 }
 
 func resendUserActivation(c *gin.Context, a *auth.Service) {
-	if _, _, _, _, _, err := activationMailConfig(); err != nil {
-		fail(c, 503, "Layanan email belum dikonfigurasi.")
-		return
-	}
 	id := c.Param("id")
 	var name, email, status string
-	err := a.DB.QueryRowContext(c, `SELECT name,email,activation_status FROM users WHERE id=$1 AND system_managed=false`, id).Scan(&name, &email, &status)
+	err := a.DB.QueryRowContext(c, `SELECT name,email,status FROM users WHERE id=$1 AND system_managed=false`, id).Scan(&name, &email, &status)
 	if err == sql.ErrNoRows {
 		fail(c, 404, "User tidak ditemukan.")
 		return
@@ -263,8 +259,8 @@ func resendUserActivation(c *gin.Context, a *auth.Service) {
 		writeError(c, err)
 		return
 	}
-	if status != "failed" && status != "pending" && status != "sent" {
-		fail(c, 409, "Akun sudah aktif tanpa password sementara.")
+	if _, _, _, _, _, err := activationMailConfig(); err != nil {
+		fail(c, 503, "Layanan email belum dikonfigurasi.")
 		return
 	}
 	password, err := temporaryPassword()
@@ -283,11 +279,26 @@ func resendUserActivation(c *gin.Context, a *auth.Service) {
 		return
 	}
 	defer tx.Rollback()
-	if _, err = tx.ExecContext(c, `UPDATE user_auth SET password_hash=$2,must_change_password=true,temporary_expires_at=now()+interval '24 hours',updated_at=now() WHERE user_id=$1`, id, string(hash)); err != nil {
+	// Lock the account and auth record so concurrent reset submissions cannot
+	// leave more than one temporary credential valid.
+	var lockedID string
+	if err = tx.QueryRowContext(c, `SELECT u.id FROM users u JOIN user_auth a ON a.user_id=u.id WHERE u.id=$1 AND u.system_managed=false FOR UPDATE OF u,a`, id).Scan(&lockedID); err == sql.ErrNoRows {
+		fail(c, 404, "User tidak ditemukan.")
+		return
+	} else if err != nil {
 		writeError(c, err)
 		return
 	}
-	if _, err = tx.ExecContext(c, `UPDATE users SET status='Inactive',activation_status='pending',updated_at=now() WHERE id=$1`, id); err != nil {
+	result, err := tx.ExecContext(c, `UPDATE user_auth SET password_hash=$2,must_change_password=true,temporary_expires_at=now()+interval '24 hours',updated_at=now() WHERE user_id=$1`, id, string(hash))
+	if err != nil {
+		writeError(c, err)
+		return
+	}
+	if changed, _ := result.RowsAffected(); changed != 1 {
+		fail(c, 404, "User tidak ditemukan.")
+		return
+	}
+	if _, err = tx.ExecContext(c, `UPDATE users SET activation_status='pending',updated_at=now() WHERE id=$1`, id); err != nil {
 		writeError(c, err)
 		return
 	}
@@ -296,7 +307,7 @@ func resendUserActivation(c *gin.Context, a *auth.Service) {
 		return
 	}
 	actor, _ := current(c)
-	if _, err = tx.ExecContext(c, `INSERT INTO audit_events(id,actor_id,action,module,target_type,target_id,summary) VALUES($1,$2,'user.activation_resent','system_admin','user',$3,$4)`, ksuid.New().String(), actor.ID, id, email); err != nil {
+	if _, err = tx.ExecContext(c, `INSERT INTO audit_events(id,actor_id,action,module,target_type,target_id,summary) VALUES($1,$2,'user.password_reset_requested','system_admin','user',$3,$4)`, ksuid.New().String(), actor.ID, id, fmt.Sprintf("Password reset diminta untuk %s (%s).", name, email)); err != nil {
 		writeError(c, err)
 		return
 	}
@@ -304,6 +315,22 @@ func resendUserActivation(c *gin.Context, a *auth.Service) {
 		writeError(c, err)
 		return
 	}
-	delivery := deliverTemporaryPassword(c, a.DB, id, name, email, password, actor.ID)
-	ok(c, gin.H{"activationStatus": delivery})
+	delivery := deliverResetPassword(c, a.DB, id, name, email, password, actor.ID)
+	ok(c, gin.H{"deliveryStatus": delivery})
+}
+
+func deliverResetPassword(ctx context.Context, db *sql.DB, userID, name, email, password, actorID string) string {
+	delivery := "sent"
+	if err := sendActivationMail(email, name, password); err != nil {
+		delivery = "failed"
+	}
+	_, err := db.ExecContext(ctx, `UPDATE users SET activation_status=$2,updated_at=now() WHERE id=$1`, userID, delivery)
+	if err != nil {
+		return "pending"
+	}
+	action := "user.password_reset_delivery_" + delivery
+	if _, err = db.ExecContext(ctx, `INSERT INTO audit_events(id,actor_id,action,module,target_type,target_id,summary) VALUES($1,$2,$3,'system_admin','user',$4,$5)`, ksuid.New().String(), actorID, action, userID, fmt.Sprintf("Pengiriman credential reset ke %s.", email)); err != nil {
+		return "pending"
+	}
+	return delivery
 }
