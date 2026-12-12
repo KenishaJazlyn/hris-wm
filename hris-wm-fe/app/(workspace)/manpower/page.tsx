@@ -178,7 +178,7 @@ export default function ManpowerPage() {
     <>
       <PageHeading
         eyebrow="LAYANAN KARYAWAN"
-        title={reviewView ? "Verifikasi Tenaga Kerja" : "Permintaan Tenaga Kerja"}
+        title={reviewView ? "Manpower Review" : "Manpower Request"}
         description={reviewView ? "Tinjau permintaan tenaga kerja dari karyawan lain." : "Pantau kebutuhan tenaga kerja dan progres rekrutmen."}
         action={!reviewView && canCreate ?
           <Link href="/manpower/new" className="btn primary">
@@ -254,7 +254,7 @@ export default function ManpowerPage() {
                     <th>Tahap</th>
                     <th>Status</th>
                     <th>Tanggal</th>
-                    <th>Aksi</th>
+                    <th>Action</th>
                   </tr>
                 </thead>
                 <tbody>

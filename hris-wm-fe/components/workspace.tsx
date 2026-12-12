@@ -8,11 +8,11 @@ import { WMBrand } from "@/components/wm-brand";
 import { api, type Notification, type User } from "@/lib/api";
 
 const serviceLinks = [
-  { slug: "manpower", label: "Permintaan Tenaga Kerja", icon: "pages" },
-  { slug: "loan", label: "Pinjaman Karyawan", icon: "catalog" },
-  { slug: "ga", label: "Layanan Umum", icon: "settings" },
-  { slug: "idp", label: "Rencana Pengembangan Individu", icon: "articles" },
-  { slug: "legal", label: "Layanan Hukum", icon: "pages" },
+  { slug: "manpower", label: "Manpower Request", icon: "pages" },
+  { slug: "loan", label: "Employee Loan", icon: "catalog" },
+  { slug: "ga", label: "General Affairs Request", icon: "settings" },
+  { slug: "idp", label: "Individual Development Plan", icon: "articles" },
+  { slug: "legal", label: "Legal Request", icon: "pages" },
 ] as const;
 
 // Keep routes and implementations available while only showing MVP prototype services.
@@ -144,7 +144,7 @@ export function Workspace({ children }: { children: React.ReactNode }) {
             : pathname.startsWith("/wegrow")
               ? "WeGrow"
                   : pathname === "/ga" || pathname.startsWith("/ga/")
-                ? "Layanan Umum"
+                ? "General Affairs Request"
               : pathname === "/admin/users" || pathname === "/admin/roles"
                 ? "Manajemen User"
                   : pathname === "/admin/audit"
