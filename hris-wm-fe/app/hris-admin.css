@@ -160,6 +160,8 @@
 .hris-admin .user-account-badge[data-tone="violet"] { background:#f0eaff; color:#69469b; }
 .hris-admin .user-account-badge[data-tone="warning"] { background:#fff1d8; color:#875b18; }
 .hris-admin .admin-pagination { display:flex; justify-content:flex-end; align-items:center; flex-wrap:wrap; gap:12px; width:100%; max-width:100%; min-width:0; box-sizing:border-box; padding-top:18px; color:var(--muted); font-size:12px; }
+.hris-admin .directory-pagination { display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:10px 18px; padding-top:16px; color:var(--muted); font-size:12px; }
+.hris-admin .directory-pagination .admin-pagination { width:auto; padding-top:0; }
 .hris-admin .panel { min-width:0; max-width:100%; }
 .hris-admin .table-scroll { width:100%; max-width:100%; min-width:0; box-sizing:border-box; overflow-x:auto; }
 .hris-admin .table-pagination { position:relative; margin-top:0; padding:16px 0 0; border-top:0; background:var(--surface); }

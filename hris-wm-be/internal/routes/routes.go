@@ -1074,6 +1074,7 @@ func scanAdminUser(c *gin.Context, a *auth.Service, id string) (adminUser, error
 func listUsers(c *gin.Context, a *auth.Service) {
 	q := strings.TrimSpace(c.Query("q"))
 	status := strings.TrimSpace(c.Query("status"))
+	role := strings.TrimSpace(c.Query("role"))
 	page, _ := strconv.Atoi(c.DefaultQuery("page", "1"))
 	if page < 1 {
 		page = 1
@@ -1097,6 +1098,10 @@ func listUsers(c *gin.Context, a *auth.Service) {
 	if status != "" {
 		args = append(args, status)
 		where += " AND status=$" + strconv.Itoa(len(args))
+	}
+	if role != "" {
+		args = append(args, role)
+		where += " AND EXISTS (SELECT 1 FROM user_roles ur JOIN roles r ON r.id=ur.role_id WHERE ur.user_id=users.id AND r.role_key=$" + strconv.Itoa(len(args)) + ")"
 	}
 	var total int
 	if err := a.DB.QueryRowContext(c, "SELECT count(*) FROM users "+where, args...).Scan(&total); err != nil {
