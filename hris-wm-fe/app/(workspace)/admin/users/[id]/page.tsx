@@ -5,7 +5,6 @@ import { useParams } from "next/navigation";
 import { useEffect, useState } from "react";
 import { EmptyState, LoadingState } from "@/components/admin-ui";
 import { PageBanner } from "@/components/workspace";
-import { UserManagementTabs } from "@/components/user-management-tabs";
 import { api, type AdminUser } from "@/lib/api";
 import { useToast } from "@/components/toast";
 
@@ -37,7 +36,6 @@ export default function UserDetailPage() {
   const assignedRoles = user.roles.map((key) => roles.find((role) => role.key === key)?.name ?? key.replace(/[_-]+/g, " ").replace(/\b\w/g, (letter) => letter.toUpperCase()));
   return <div className="user-detail-page">
     <PageBanner eyebrow="USER MANAGEMENT" title={user.employeeName || user.name} description="Detail akun CMS dan akses pengguna." action={<Link className="btn" href="/admin/users">Kembali ke User List</Link>} />
-    <UserManagementTabs />
     <section className="panel user-detail-panel">
       <div className="user-detail-heading"><div><p className="eyebrow">ACCOUNT DETAILS</p><h2>{user.employeeName || user.name}</h2><p>{user.employeeCode || "Employee belum tertaut"}</p></div><span className="idp-status-badge" data-tone={user.status === "Active" ? "success" : "danger"}>{user.status === "Active" ? "Active" : "Inactive"}</span></div>
       <div className="user-detail-grid">
