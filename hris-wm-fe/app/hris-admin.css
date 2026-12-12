@@ -743,6 +743,7 @@
 .hris-admin .admin-dashboard-intro p { max-width: 720px; margin: 12px 0 0; color: #5b6b83; font-size: 16px; font-weight: 400; }
 .hris-admin .page-banner-actions,
 .hris-admin .admin-dashboard-intro > .btn { margin-top: 22px; }
+.hris-admin .user-detail-actions { display:flex; flex-direction:row; align-items:center; flex-wrap:wrap; gap:12px; }
 .hris-admin .directory-banner-buttons { display:flex; align-items:center; flex-wrap:wrap; gap:12px; }
 .hris-admin .employee-form-page,.hris-admin .employee-detail-page { width:100%; max-width:1480px; margin:0 auto; padding-bottom:18px; }
 .hris-admin .employee-back { margin-bottom:14px; }

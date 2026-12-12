@@ -60,7 +60,7 @@ export default function UserDetailPage() {
     finally { setStatusBusy(false); }
   }
   return <div className="user-detail-page">
-    <PageBanner eyebrow="USER MANAGEMENT" title={user.employeeName || user.name} description="Detail akun CMS dan akses pengguna." action={<div className="stack horizontal"><button className="btn" type="button" disabled={user.systemManaged} onClick={() => setConfirmStatus(true)}>{user.status === "Active" ? "Deactivate User" : "Activate User"}</button><button className="btn" type="button" disabled={user.systemManaged} onClick={() => setConfirmReset(true)}>Reset Password</button><Link className="btn" href="/admin/users">Kembali ke User List</Link></div>} />
+    <PageBanner eyebrow="USER MANAGEMENT" title={user.employeeName || user.name} description="Detail akun CMS dan akses pengguna." action={<div className="user-detail-actions"><button className="btn" type="button" disabled={user.systemManaged} onClick={() => setConfirmStatus(true)}>{user.status === "Active" ? "Deactivate User" : "Activate User"}</button><button className="btn" type="button" disabled={user.systemManaged} onClick={() => setConfirmReset(true)}>Reset Password</button><Link className="btn" href="/admin/users">Kembali ke User List</Link></div>} />
     <section className="panel user-detail-panel">
       <div className="user-detail-heading"><div><p className="eyebrow">ACCOUNT DETAILS</p><h2>{user.employeeName || user.name}</h2><p>{user.employeeCode || "Employee belum tertaut"}</p></div><span className="idp-status-badge" data-tone={user.status === "Active" ? "success" : "danger"}>{user.status === "Active" ? "Active" : "Inactive"}</span></div>
       <div className="user-detail-grid">
