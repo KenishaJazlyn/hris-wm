@@ -453,7 +453,7 @@ func createCase(c *gin.Context, a *auth.Service, kind string) {
 	}
 	if _, e = tx.ExecContext(c, `INSERT INTO notifications(id,user_id,notification_type,title,body,target_path)
  SELECT md5($1||u.id),u.id,$2,$3,$4,$5 FROM users u JOIN user_roles ur ON ur.user_id=u.id JOIN role_permissions rp ON rp.role_id=ur.role_id JOIN permissions p ON p.id=rp.permission_id
- WHERE u.status='Active' AND p.permission_key=$6 GROUP BY u.id`, id, kind+"_new", "Request baru perlu direview", number+" · "+title, caseHref(kind, id)+"?view=review", casePermission(kind, "review")); e != nil {
+ WHERE u.status='Active' AND p.permission_key=$6 GROUP BY u.id`, id, kind+"_new", "Request baru perlu direview", u.Name+" mengajukan "+caseKindName(kind)+" "+number+" untuk "+title+". Mohon ditinjau.", caseHref(kind, id)+"?view=review", casePermission(kind, "review")); e != nil {
 		writeError(c, e)
 		return
 	}
@@ -620,9 +620,9 @@ func caseAction(c *gin.Context, a *auth.Service, id, action string) {
 		return
 	}
 	defer tx.Rollback()
-	var kind, owner, status string
+	var kind, owner, status, title string
 	var version int
-	e = tx.QueryRowContext(c, `SELECT kind,owner_id,status,version FROM people_cases WHERE id=$1 FOR UPDATE`, id).Scan(&kind, &owner, &status, &version)
+	e = tx.QueryRowContext(c, `SELECT kind,owner_id,status,title,version FROM people_cases WHERE id=$1 FOR UPDATE`, id).Scan(&kind, &owner, &status, &title, &version)
 	if e == sql.ErrNoRows {
 		fail(c, 404, "Request tidak ditemukan.")
 		return
@@ -683,7 +683,7 @@ func caseAction(c *gin.Context, a *auth.Service, id, action string) {
 		return
 	}
 	if !isOwner {
-		_, e = tx.ExecContext(c, `INSERT INTO notifications(id,user_id,notification_type,title,body,target_path) VALUES($1,$2,$3,$4,$5,$6)`, ksuid.New().String(), owner, kind+"_update", "Request diperbarui", fmt.Sprintf("%s: %s. %s", kind, next, p.Note), caseHref(kind, id))
+		_, e = tx.ExecContext(c, `INSERT INTO notifications(id,user_id,notification_type,title,body,target_path) VALUES($1,$2,$3,$4,$5,$6)`, ksuid.New().String(), owner, kind+"_update", "Request diperbarui", notificationBody(caseKindName(kind), title, next, u.Name, p.Note), caseHref(kind, id))
 		if e != nil {
 			writeError(c, e)
 			return
@@ -691,7 +691,7 @@ func caseAction(c *gin.Context, a *auth.Service, id, action string) {
 	} else {
 		if _, e = tx.ExecContext(c, `INSERT INTO notifications(id,user_id,notification_type,title,body,target_path)
  SELECT md5($1||u.id||$2),u.id,$3,$4,$5,$6 FROM users u JOIN user_roles ur ON ur.user_id=u.id JOIN role_permissions rp ON rp.role_id=ur.role_id JOIN permissions p ON p.id=rp.permission_id
- WHERE u.status='Active' AND p.permission_key=$7 GROUP BY u.id`, id, action, kind+"_response", "Request diperbarui oleh pemohon", p.Note, caseHref(kind, id)+"?view=review", casePermission(kind, "review")); e != nil {
+ WHERE u.status='Active' AND p.permission_key=$7 GROUP BY u.id`, id, action, kind+"_response", "Request diperbarui oleh pemohon", notificationBody(caseKindName(kind), title, next, u.Name, p.Note), caseHref(kind, id)+"?view=review", casePermission(kind, "review")); e != nil {
 			writeError(c, e)
 			return
 		}
@@ -735,9 +735,9 @@ func incentiveAction(c *gin.Context, a *auth.Service, id string) {
 		return
 	}
 	defer tx.Rollback()
-	var owner, kind, status, fromE, fromP string
+	var owner, kind, status, title, fromE, fromP string
 	var version int
-	e = tx.QueryRowContext(c, `SELECT kind,owner_id,status FROM people_cases WHERE id=$1 FOR UPDATE`, id).Scan(&kind, &owner, &status)
+	e = tx.QueryRowContext(c, `SELECT kind,owner_id,status,title FROM people_cases WHERE id=$1 FOR UPDATE`, id).Scan(&kind, &owner, &status, &title)
 	if e == sql.ErrNoRows {
 		fail(c, 404, "Referral tidak ditemukan.")
 		return
@@ -775,7 +775,7 @@ func incentiveAction(c *gin.Context, a *auth.Service, id string) {
 		writeError(c, e)
 		return
 	}
-	if _, e = tx.ExecContext(c, `INSERT INTO notifications(id,user_id,notification_type,title,body,target_path) VALUES($1,$2,'referral_incentive','Status insentif diperbarui',$3,$4)`, ksuid.New().String(), owner, fmt.Sprintf("%s / %s. %s", p.Eligibility, p.PaymentStatus, p.Note), caseHref("referral", id)); e != nil {
+	if _, e = tx.ExecContext(c, `INSERT INTO notifications(id,user_id,notification_type,title,body,target_path) VALUES($1,$2,'referral_incentive','Status insentif diperbarui',$3,$4)`, ksuid.New().String(), owner, fmt.Sprintf("Insentif referral %q diperbarui oleh %s: kelayakan %s, pembayaran %s. Catatan: %s", title, u.Name, p.Eligibility, p.PaymentStatus, p.Note), caseHref("referral", id)); e != nil {
 		writeError(c, e)
 		return
 	}

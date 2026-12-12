@@ -772,7 +772,7 @@ func submitManpower(c *gin.Context, a *auth.Service, id string) {
 		if reviewerID == m.OwnerID {
 			continue
 		}
-		if _, err = tx.ExecContext(c, `INSERT INTO notifications(id,user_id,notification_type,title,body,target_path) VALUES($1,$2,'manpower_review','Manpower request perlu direview',$3,$4) ON CONFLICT DO NOTHING`, ksuid.New().String(), reviewerID, m.RequestNumber+" · "+m.Position, "/manpower/"+m.ID+"?view=review"); err != nil {
+		if _, err = tx.ExecContext(c, `INSERT INTO notifications(id,user_id,notification_type,title,body,target_path) VALUES($1,$2,'manpower_review','Manpower request perlu direview',$3,$4) ON CONFLICT DO NOTHING`, ksuid.New().String(), reviewerID, u.Name+" mengajukan Manpower Request "+m.RequestNumber+" untuk posisi "+m.Position+". Mohon ditinjau.", "/manpower/"+m.ID+"?view=review"); err != nil {
 			writeError(c, err)
 			return
 		}
@@ -858,7 +858,7 @@ func manpowerApproval(c *gin.Context, a *auth.Service, id string) {
 		return
 	}
 	if to != "" {
-		if _, err = tx.ExecContext(c, `INSERT INTO notifications(id,user_id,notification_type,title,body,target_path) VALUES($1,$2,'manpower_update','Status manpower request diperbarui',$3,$4)`, ksuid.New().String(), m.OwnerID, m.RequestNumber+" · "+p.Note, "/manpower/"+m.ID); err != nil {
+		if _, err = tx.ExecContext(c, `INSERT INTO notifications(id,user_id,notification_type,title,body,target_path) VALUES($1,$2,'manpower_update','Status manpower request diperbarui',$3,$4)`, ksuid.New().String(), m.OwnerID, notificationBody("Manpower Request", m.RequestNumber+" untuk posisi "+m.Position, to, u.Name, p.Note), "/manpower/"+m.ID); err != nil {
 			writeError(c, err)
 			return
 		}
@@ -1112,7 +1112,7 @@ func updateUser(c *gin.Context, a *auth.Service, id string) {
 	u, _ := scanAdminUser(c, a, id)
 	beforeData, _ := json.Marshal(before)
 	afterData, _ := json.Marshal(u)
-	_, _ = a.DB.ExecContext(c, `INSERT INTO audit_events(id,actor_id,action,module,target_type,target_id,before_data,after_data,summary) VALUES($1,$2,'user.updated','system_admin','user',$3,$4,$5,'profile updated')`, ksuid.New().String(), actor.ID, id, beforeData, afterData)
+	_, _ = a.DB.ExecContext(c, `INSERT INTO audit_events(id,actor_id,action,module,target_type,target_id,before_data,after_data,summary) VALUES($1,$2,'user.updated','system_admin','user',$3,$4,$5,$6)`, ksuid.New().String(), actor.ID, id, beforeData, afterData, auditDisplaySummary(actor.Name, "user.updated", "user", id, u.Name, beforeData, afterData))
 	ok(c, u)
 }
 func setUserStatus(c *gin.Context, a *auth.Service, id, status string) {
@@ -1148,7 +1148,7 @@ func setUserStatus(c *gin.Context, a *auth.Service, id, status string) {
 	u, _ := scanAdminUser(c, a, id)
 	beforeData, _ := json.Marshal(before)
 	afterData, _ := json.Marshal(u)
-	_, _ = a.DB.ExecContext(c, `INSERT INTO audit_events(id,actor_id,action,module,target_type,target_id,before_data,after_data,summary) VALUES($1,$2,'user.status_changed','system_admin','user',$3,$4,$5,'status changed')`, ksuid.New().String(), actor.ID, id, beforeData, afterData)
+	_, _ = a.DB.ExecContext(c, `INSERT INTO audit_events(id,actor_id,action,module,target_type,target_id,before_data,after_data,summary) VALUES($1,$2,'user.status_changed','system_admin','user',$3,$4,$5,$6)`, ksuid.New().String(), actor.ID, id, beforeData, afterData, auditDisplaySummary(actor.Name, "user.status_changed", "user", id, u.Name, beforeData, afterData))
 	ok(c, u)
 }
 func assignRolesTx(c *gin.Context, tx *sql.Tx, id string, roles []string) error {
@@ -1206,7 +1206,13 @@ func setUserRoles(c *gin.Context, a *auth.Service, id string) {
 		return
 	}
 	actor, _ := current(c)
-	_, err = tx.ExecContext(c, `INSERT INTO audit_events(id,actor_id,action,module,target_type,target_id,summary) VALUES($1,$2,'user.roles_changed','system_admin','user',$3,'roles updated')`, ksuid.New().String(), actor.ID, id)
+	var targetName string
+	if err = tx.QueryRowContext(c, `SELECT name FROM users WHERE id=$1`, id).Scan(&targetName); err != nil {
+		writeError(c, err)
+		return
+	}
+	roleData, _ := json.Marshal(p.Roles)
+	_, err = tx.ExecContext(c, `INSERT INTO audit_events(id,actor_id,action,module,target_type,target_id,after_data,summary) VALUES($1,$2,'user.roles_changed','system_admin','user',$3,$4,$5)`, ksuid.New().String(), actor.ID, id, roleData, auditDisplaySummary(actor.Name, "user.roles_changed", "user", id, targetName, nil, roleData))
 	if err != nil {
 		writeError(c, err)
 		return
@@ -1265,7 +1271,7 @@ func createRole(c *gin.Context, a *auth.Service) {
 	}
 	actor, _ := current(c)
 	after, _ := json.Marshal(gin.H{"name": p.Name, "description": p.Description})
-	_, _ = a.DB.ExecContext(c, `INSERT INTO audit_events(id,actor_id,action,module,target_type,target_id,after_data,summary) VALUES($1,$2,'role.created','system_admin','role',$3,$4,$5)`, ksuid.New().String(), actor.ID, id, after, p.Name)
+	_, _ = a.DB.ExecContext(c, `INSERT INTO audit_events(id,actor_id,action,module,target_type,target_id,after_data,summary) VALUES($1,$2,'role.created','system_admin','role',$3,$4,$5)`, ksuid.New().String(), actor.ID, id, after, auditDisplaySummary(actor.Name, "role.created", "role", id, p.Name, nil, after))
 	listRoles(c, a)
 }
 
@@ -1299,7 +1305,7 @@ func updateRole(c *gin.Context, a *auth.Service, id string) {
 	actor, _ := current(c)
 	before, _ := json.Marshal(gin.H{"name": beforeName, "description": beforeDescription})
 	after, _ := json.Marshal(gin.H{"name": p.Name, "description": p.Description})
-	_, _ = a.DB.ExecContext(c, `INSERT INTO audit_events(id,actor_id,action,module,target_type,target_id,before_data,after_data,summary) VALUES($1,$2,'role.updated','system_admin','role',$3,$4,$5,'role metadata updated')`, ksuid.New().String(), actor.ID, id, before, after)
+	_, _ = a.DB.ExecContext(c, `INSERT INTO audit_events(id,actor_id,action,module,target_type,target_id,before_data,after_data,summary) VALUES($1,$2,'role.updated','system_admin','role',$3,$4,$5,$6)`, ksuid.New().String(), actor.ID, id, before, after, auditDisplaySummary(actor.Name, "role.updated", "role", id, beforeName, before, after))
 	listRoles(c, a)
 }
 
@@ -1370,11 +1376,15 @@ func createDivision(c *gin.Context, a *auth.Service) {
 	if status == "" {
 		status = "Active"
 	}
-	_, err := a.DB.ExecContext(c, `INSERT INTO divisions(id,code,name,status) VALUES($1,$2,$3,$4)`, ksuid.New().String(), strings.ToUpper(strings.TrimSpace(p.Code)), strings.TrimSpace(p.Name), status)
+	id := ksuid.New().String()
+	_, err := a.DB.ExecContext(c, `INSERT INTO divisions(id,code,name,status) VALUES($1,$2,$3,$4)`, id, strings.ToUpper(strings.TrimSpace(p.Code)), strings.TrimSpace(p.Name), status)
 	if err != nil {
 		fail(c, 409, "Code atau nama division sudah digunakan.")
 		return
 	}
+	actor, _ := current(c)
+	after, _ := json.Marshal(gin.H{"code": p.Code, "name": p.Name, "status": status})
+	_, _ = a.DB.ExecContext(c, `INSERT INTO audit_events(id,actor_id,action,module,target_type,target_id,after_data,summary) VALUES($1,$2,'division.created','system_admin','division',$3,$4,$5)`, ksuid.New().String(), actor.ID, id, after, auditDisplaySummary(actor.Name, "division.created", "division", id, p.Name, nil, after))
 	listDivisions(c, a)
 }
 func updateDivision(c *gin.Context, a *auth.Service, id string) {
@@ -1385,11 +1395,20 @@ func updateDivision(c *gin.Context, a *auth.Service, id string) {
 	if !bind(c, &p) {
 		return
 	}
+	var before []byte
+	if err := a.DB.QueryRowContext(c, `SELECT json_build_object('code',code,'name',name,'status',status) FROM divisions WHERE id=$1`, id).Scan(&before); err != nil {
+		fail(c, 404, "Divisi tidak ditemukan.")
+		return
+	}
 	_, err := a.DB.ExecContext(c, `UPDATE divisions SET name=COALESCE($2,name),status=COALESCE($3,status),updated_at=now() WHERE id=$1`, id, p.Name, p.Status)
 	if err != nil {
 		writeError(c, err)
 		return
 	}
+	actor, _ := current(c)
+	var after []byte
+	_ = a.DB.QueryRowContext(c, `SELECT json_build_object('code',code,'name',name,'status',status) FROM divisions WHERE id=$1`, id).Scan(&after)
+	_, _ = a.DB.ExecContext(c, `INSERT INTO audit_events(id,actor_id,action,module,target_type,target_id,before_data,after_data,summary) VALUES($1,$2,'division.updated','system_admin','division',$3,$4,$5,$6)`, ksuid.New().String(), actor.ID, id, before, after, auditDisplaySummary(actor.Name, "division.updated", "division", id, "", before, after))
 	listDivisions(c, a)
 }
 func listBranches(c *gin.Context, a *auth.Service) {
@@ -1473,7 +1492,7 @@ func createBranch(c *gin.Context, a *auth.Service) {
 		writeError(c, err)
 		return
 	}
-	if _, err = tx.ExecContext(c, `INSERT INTO audit_events(id,actor_id,action,module,target_type,target_id,summary) VALUES($1,$2,'branch.created','system_admin','branch',$3,$4)`, ksuid.New().String(), actor.ID, id, p.Name); err != nil {
+	if _, err = tx.ExecContext(c, `INSERT INTO audit_events(id,actor_id,action,module,target_type,target_id,summary) VALUES($1,$2,'branch.created','system_admin','branch',$3,$4)`, ksuid.New().String(), actor.ID, id, auditDisplaySummary(actor.Name, "branch.created", "branch", id, p.Name, nil, nil)); err != nil {
 		writeError(c, err)
 		return
 	}
@@ -1548,7 +1567,7 @@ func updateBranch(c *gin.Context, a *auth.Service, id string) {
 	}
 	var after []byte
 	_ = tx.QueryRowContext(c, `SELECT json_build_object('code',code,'name',name,'status',status,'scheduleType',schedule_type,'description',description,'fixedStart',fixed_start,'fixedEnd',fixed_end,'fixedDays',fixed_days) FROM branches WHERE id=$1`, id).Scan(&after)
-	if _, err = tx.ExecContext(c, `INSERT INTO audit_events(id,actor_id,action,module,target_type,target_id,before_data,after_data,summary) VALUES($1,$2,$3,'system_admin','branch',$4,$5,$6,'')`, ksuid.New().String(), actor.ID, "branch.updated", id, before, after); err != nil {
+	if _, err = tx.ExecContext(c, `INSERT INTO audit_events(id,actor_id,action,module,target_type,target_id,before_data,after_data,summary) VALUES($1,$2,$3,'system_admin','branch',$4,$5,$6,$7)`, ksuid.New().String(), actor.ID, "branch.updated", id, before, after, auditDisplaySummary(actor.Name, "branch.updated", "branch", id, "", before, after)); err != nil {
 		writeError(c, err)
 		return
 	}
@@ -1561,37 +1580,38 @@ func updateBranch(c *gin.Context, a *auth.Service, id string) {
 
 func auditActionLabel(action string) string {
 	switch action {
-	case "branch.updated", "user.updated", "role.updated":
-		return "mengubah"
-	case "branch.created", "user.created", "role.created":
-		return "membuat"
+	case "branch.updated", "division.updated", "user.updated", "role.updated":
+		return "Mengubah data"
+	case "branch.created", "division.created", "user.created", "role.created":
+		return "Membuat"
 	case "role.permissions_changed":
-		return "mengubah permission"
+		return "Mengubah izin"
 	case "role.users_assigned":
-		return "memberikan role"
+		return "Memberikan role"
 	case "user.roles_changed":
-		return "mengubah role"
+		return "Mengubah role"
 	case "user.status_changed":
-		return "mengubah status"
+		return "Mengubah status"
+	case "attendance.shift_saved":
+		return "Menyimpan shift"
+	case "attendance.shifts_imported":
+		return "Mengimpor shift"
+	case "attendance.shift_published":
+		return "Menerbitkan shift"
+	case "attendance.correction_requested":
+		return "Mengajukan koreksi"
+	case "attendance.correction_decided":
+		return "Memutuskan koreksi"
+	case "wegrow.approved":
+		return "Menyetujui aktivitas"
+	case "wegrow.rejected":
+		return "Menolak aktivitas"
+	case "wegrow.need_revision":
+		return "Meminta revisi"
 	default:
-		return strings.ReplaceAll(strings.TrimPrefix(action, "system_admin."), "_", " ")
+		return strings.ReplaceAll(strings.ReplaceAll(action, ".", " "), "_", " ")
 	}
 }
-func auditJSON(data []byte) string {
-	if len(data) == 0 {
-		return "{}"
-	}
-	var v any
-	if json.Unmarshal(data, &v) != nil {
-		return "{}"
-	}
-	out, _ := json.Marshal(v)
-	return string(out)
-}
-func auditDisplaySummary(actor, action, typ, target string, before, after []byte) string {
-	return fmt.Sprintf("%s %s %s/%s %s -> %s", actor, auditActionLabel(action), typ, target, auditJSON(before), auditJSON(after))
-}
-
 func setRolePermissions(c *gin.Context, a *auth.Service, id string) {
 	var p struct {
 		PermissionKeys []string `json:"permissionKeys"`
@@ -1600,7 +1620,8 @@ func setRolePermissions(c *gin.Context, a *auth.Service, id string) {
 		return
 	}
 	var system bool
-	if err := a.DB.QueryRowContext(c, `SELECT is_system_default FROM roles WHERE id=$1`, id).Scan(&system); err != nil {
+	var roleName string
+	if err := a.DB.QueryRowContext(c, `SELECT is_system_default,name FROM roles WHERE id=$1`, id).Scan(&system, &roleName); err != nil {
 		fail(c, 404, "Role tidak ditemukan.")
 		return
 	}
@@ -1644,7 +1665,7 @@ func setRolePermissions(c *gin.Context, a *auth.Service, id string) {
 	actor, _ := current(c)
 	before, _ := json.Marshal(old)
 	after, _ := json.Marshal(p.PermissionKeys)
-	_, err = tx.ExecContext(c, `INSERT INTO audit_events(id,actor_id,action,module,target_type,target_id,before_data,after_data,summary) VALUES($1,$2,'role.permissions_changed','system_admin','role',$3,$4,$5,'permissions replaced')`, ksuid.New().String(), actor.ID, id, before, after)
+	_, err = tx.ExecContext(c, `INSERT INTO audit_events(id,actor_id,action,module,target_type,target_id,before_data,after_data,summary) VALUES($1,$2,'role.permissions_changed','system_admin','role',$3,$4,$5,$6)`, ksuid.New().String(), actor.ID, id, before, after, auditDisplaySummary(actor.Name, "role.permissions_changed", "role", id, roleName, before, after))
 	if err != nil {
 		writeError(c, err)
 		return
@@ -1664,8 +1685,8 @@ func assignRoleToUsers(c *gin.Context, a *auth.Service, roleID string) {
 		return
 	}
 	var assignable bool
-	var roleKey string
-	if err := a.DB.QueryRowContext(c, `SELECT is_assignable,role_key FROM roles WHERE id=$1`, roleID).Scan(&assignable, &roleKey); err != nil {
+	var roleKey, roleName string
+	if err := a.DB.QueryRowContext(c, `SELECT is_assignable,role_key,name FROM roles WHERE id=$1`, roleID).Scan(&assignable, &roleKey, &roleName); err != nil {
 		fail(c, 404, "Role tidak ditemukan.")
 		return
 	}
@@ -1696,7 +1717,7 @@ func assignRoleToUsers(c *gin.Context, a *auth.Service, roleID string) {
 	}
 	actor, _ := current(c)
 	after, _ := json.Marshal(p.UserIDs)
-	if _, err = tx.ExecContext(c, `INSERT INTO audit_events(id,actor_id,action,module,target_type,target_id,after_data,summary) VALUES($1,$2,'role.users_assigned','system_admin','role',$3,$4,'role assigned to users')`, ksuid.New().String(), actor.ID, roleID, after); err != nil {
+	if _, err = tx.ExecContext(c, `INSERT INTO audit_events(id,actor_id,action,module,target_type,target_id,after_data,summary) VALUES($1,$2,'role.users_assigned','system_admin','role',$3,$4,$5)`, ksuid.New().String(), actor.ID, roleID, after, auditDisplaySummary(actor.Name, "role.users_assigned", "role", roleID, roleName, nil, after)); err != nil {
 		writeError(c, err)
 		return
 	}
@@ -1749,10 +1770,7 @@ func listAudit(c *gin.Context, a *auth.Service) {
 		if rows.Scan(&id, &action, &module, &typ, &target, &summary, &at, &actor, &before, &after) != nil {
 			continue
 		}
-		displaySummary := summary
-		if strings.TrimSpace(displaySummary) == "" {
-			displaySummary = auditDisplaySummary(actor, action, typ, target, before, after)
-		}
+		displaySummary := auditDisplaySummary(actor, action, typ, target, summary, before, after)
 		items = append(items, gin.H{"id": id, "action": action, "actionLabel": auditActionLabel(action), "module": module, "targetType": typ, "targetId": target, "summary": displaySummary, "actor": actor, "createdAt": at, "beforeData": json.RawMessage(before), "afterData": json.RawMessage(after)})
 	}
 	ok(c, gin.H{"items": items, "pagination": gin.H{"page": page, "limit": limit, "totalItems": total, "totalPages": (total + limit - 1) / limit}})
@@ -2055,7 +2073,7 @@ func wegrowCreateSubmission(c *gin.Context, a *auth.Service) {
  SELECT $1 || '-' || u.id,u.id,'wegrow_review','Aktivitas WeGrow perlu direview',$2,'/wegrow/review'
  FROM users u WHERE u.status='Active' AND u.id<>$3 AND EXISTS (
  SELECT 1 FROM user_roles ur JOIN role_permissions rp ON rp.role_id=ur.role_id JOIN permissions p ON p.id=rp.permission_id
- WHERE ur.user_id=u.id AND p.permission_key='wegrow.verify')`, ksuid.New().String(), u.Name+" mengajukan aktivitas WeGrow.", u.ID)
+ WHERE ur.user_id=u.id AND p.permission_key='wegrow.verify')`, ksuid.New().String(), u.Name+" mengajukan aktivitas WeGrow \""+activity+"\". Mohon verifikasi bukti yang dilampirkan.", u.ID)
 	if err != nil {
 		writeError(c, err)
 		return
@@ -2182,6 +2200,11 @@ func wegrowDecision(c *gin.Context, a *auth.Service, id, next string) {
 		fail(c, 403, "Pemohon tidak dapat memverifikasi pengajuan sendiri.")
 		return
 	}
+	var activityName string
+	if err = tx.QueryRowContext(c, `SELECT a.name FROM wegrow_submissions s JOIN wegrow_activities a ON a.id=s.activity_id WHERE s.id=$1`, id).Scan(&activityName); err != nil {
+		writeError(c, err)
+		return
+	}
 	if status != "Pending" && status != "Need Revision" {
 		fail(c, 409, "Submission sudah diproses.")
 		return
@@ -2202,7 +2225,7 @@ func wegrowDecision(c *gin.Context, a *auth.Service, id, next string) {
 			return
 		}
 	}
-	_, _ = tx.ExecContext(c, `INSERT INTO audit_events(id,actor_id,action,target_type,target_id,summary) VALUES($1,$2,$3,'wegrow_submission',$4,$5)`, ksuid.New().String(), u.ID, "wegrow."+strings.ToLower(strings.ReplaceAll(next, " ", "_")), id, note)
+	_, _ = tx.ExecContext(c, `INSERT INTO audit_events(id,actor_id,action,module,target_type,target_id,summary) VALUES($1,$2,$3,'wegrow','wegrow_submission',$4,$5)`, ksuid.New().String(), u.ID, "wegrow."+strings.ToLower(strings.ReplaceAll(next, " ", "_")), id, auditDisplaySummary(u.Name, "wegrow."+strings.ToLower(strings.ReplaceAll(next, " ", "_")), "wegrow_submission", id, activityName, nil, nil))
 	if next == "Rejected" || next == "Need Revision" || next == "Approved" {
 		title := "WeGrow submission diperbarui"
 		if next == "Rejected" {
@@ -2212,7 +2235,7 @@ func wegrowDecision(c *gin.Context, a *auth.Service, id, next string) {
 		} else {
 			title = "WeGrow submission disetujui"
 		}
-		_, err = tx.ExecContext(c, `INSERT INTO notifications(id,user_id,notification_type,title,body,target_path) VALUES($1,$2,$3,$4,$5,$6)`, ksuid.New().String(), owner, "wegrow_"+strings.ToLower(strings.ReplaceAll(next, " ", "_")), title, note, "/wegrow")
+		_, err = tx.ExecContext(c, `INSERT INTO notifications(id,user_id,notification_type,title,body,target_path) VALUES($1,$2,$3,$4,$5,$6)`, ksuid.New().String(), owner, "wegrow_"+strings.ToLower(strings.ReplaceAll(next, " ", "_")), title, notificationBody("Aktivitas WeGrow", activityName, next, u.Name, note), "/wegrow")
 		if err != nil {
 			writeError(c, err)
 			return

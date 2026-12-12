@@ -297,7 +297,7 @@ func idpAction(c *gin.Context, a *auth.Service, id, next string) {
 		writeError(c, e)
 		return
 	}
-	if _, e = tx.ExecContext(c, `INSERT INTO notifications(id,user_id,notification_type,title,body,target_path) VALUES($1,$2,$3,$4,$5,$6)`, ksuid.New().String(), owner, "idp_"+strings.ToLower(strings.ReplaceAll(next, " ", "_")), "IDP diperbarui", fmt.Sprintf("Pengajuan %q berubah menjadi %s. %s", title, next, p.Note), "/services/idp/"+id); e != nil {
+	if _, e = tx.ExecContext(c, `INSERT INTO notifications(id,user_id,notification_type,title,body,target_path) VALUES($1,$2,$3,$4,$5,$6)`, ksuid.New().String(), owner, "idp_"+strings.ToLower(strings.ReplaceAll(next, " ", "_")), "IDP diperbarui", notificationBody("IDP", title, next, u.Name, p.Note), "/services/idp/"+id); e != nil {
 		writeError(c, e)
 		return
 	}

@@ -324,7 +324,9 @@ func attendanceSaveShift(c *gin.Context, a *auth.Service) {
 		writeError(c, err)
 		return
 	}
-	_, err = tx.ExecContext(c, `INSERT INTO audit_events(id,actor_id,action,module,target_type,target_id,summary) VALUES($1,$2,'attendance.shift_saved','attendance','attendance_shift',$3,$4)`, ksuid.New().String(), u.ID, id, p.WorkDate+" · "+p.EmployeeID)
+	var employeeName string
+	_ = tx.QueryRowContext(c, `SELECT name FROM users WHERE id=$1`, p.EmployeeID).Scan(&employeeName)
+	_, err = tx.ExecContext(c, `INSERT INTO audit_events(id,actor_id,action,module,target_type,target_id,summary) VALUES($1,$2,'attendance.shift_saved','attendance','attendance_shift',$3,$4)`, ksuid.New().String(), u.ID, id, auditDisplaySummary(u.Name, "attendance.shift_saved", "attendance_shift", id, p.WorkDate+" untuk "+employeeName, nil, nil))
 	if err != nil {
 		writeError(c, err)
 		return
@@ -608,12 +610,12 @@ func attendanceCreateCorrection(c *gin.Context, a *auth.Service) {
 	_, err = tx.ExecContext(c, `INSERT INTO notifications(id,user_id,notification_type,title,body,target_path)
  SELECT md5($1||usr.id),usr.id,'attendance_review','Koreksi presensi menunggu review',$2,'/attendance' FROM users usr
  JOIN user_roles ur ON ur.user_id=usr.id JOIN role_permissions rp ON rp.role_id=ur.role_id JOIN permissions perm ON perm.id=rp.permission_id
- WHERE usr.status='Active' AND usr.id<>$3 AND perm.permission_key='attendance.review' GROUP BY usr.id ON CONFLICT DO NOTHING`, id, p.WorkDate+" · "+p.Type, u.ID)
+ WHERE usr.status='Active' AND usr.id<>$3 AND perm.permission_key='attendance.review' GROUP BY usr.id ON CONFLICT DO NOTHING`, id, u.Name+" mengajukan koreksi "+p.Type+" untuk presensi tanggal "+p.WorkDate+". Mohon ditinjau.", u.ID)
 	if err != nil {
 		writeError(c, err)
 		return
 	}
-	_, err = tx.ExecContext(c, `INSERT INTO audit_events(id,actor_id,action,module,target_type,target_id,summary) VALUES($1,$2,'attendance.correction_requested','attendance','attendance_correction',$3,$4)`, ksuid.New().String(), u.ID, id, p.WorkDate+" · "+p.Type)
+	_, err = tx.ExecContext(c, `INSERT INTO audit_events(id,actor_id,action,module,target_type,target_id,summary) VALUES($1,$2,'attendance.correction_requested','attendance','attendance_correction',$3,$4)`, ksuid.New().String(), u.ID, id, auditDisplaySummary(u.Name, "attendance.correction_requested", "attendance_correction", id, p.Type+" tanggal "+p.WorkDate, nil, nil))
 	if err != nil {
 		writeError(c, err)
 		return
@@ -694,12 +696,12 @@ func attendanceCreateCorrectionsBatch(c *gin.Context, a *auth.Service) {
 			writeError(c, err)
 			return
 		}
-		_, err = tx.ExecContext(c, `INSERT INTO notifications(id,user_id,notification_type,title,body,target_path) SELECT md5($1||usr.id),usr.id,'attendance_review','Koreksi presensi menunggu review',$2,'/attendance' FROM users usr JOIN user_roles ur ON ur.user_id=usr.id JOIN role_permissions rp ON rp.role_id=ur.role_id JOIN permissions perm ON perm.id=rp.permission_id WHERE usr.status='Active' AND usr.id<>$3 AND perm.permission_key='attendance.review' GROUP BY usr.id ON CONFLICT DO NOTHING`, id, p.WorkDate+" · "+entry.Type, u.ID)
+		_, err = tx.ExecContext(c, `INSERT INTO notifications(id,user_id,notification_type,title,body,target_path) SELECT md5($1||usr.id),usr.id,'attendance_review','Koreksi presensi menunggu review',$2,'/attendance' FROM users usr JOIN user_roles ur ON ur.user_id=usr.id JOIN role_permissions rp ON rp.role_id=ur.role_id JOIN permissions perm ON perm.id=rp.permission_id WHERE usr.status='Active' AND usr.id<>$3 AND perm.permission_key='attendance.review' GROUP BY usr.id ON CONFLICT DO NOTHING`, id, u.Name+" mengajukan koreksi "+entry.Type+" untuk presensi tanggal "+p.WorkDate+". Mohon ditinjau.", u.ID)
 		if err != nil {
 			writeError(c, err)
 			return
 		}
-		_, err = tx.ExecContext(c, `INSERT INTO audit_events(id,actor_id,action,module,target_type,target_id,summary) VALUES($1,$2,'attendance.correction_requested','attendance','attendance_correction',$3,$4)`, ksuid.New().String(), u.ID, id, p.WorkDate+" · "+entry.Type)
+		_, err = tx.ExecContext(c, `INSERT INTO audit_events(id,actor_id,action,module,target_type,target_id,summary) VALUES($1,$2,'attendance.correction_requested','attendance','attendance_correction',$3,$4)`, ksuid.New().String(), u.ID, id, auditDisplaySummary(u.Name, "attendance.correction_requested", "attendance_correction", id, entry.Type+" tanggal "+p.WorkDate, nil, nil))
 		if err != nil {
 			writeError(c, err)
 			return
@@ -754,12 +756,12 @@ func attendanceDecision(c *gin.Context, a *auth.Service) {
 		writeError(c, err)
 		return
 	}
-	_, err = tx.ExecContext(c, `INSERT INTO notifications(id,user_id,notification_type,title,body,target_path) VALUES($1,$2,'attendance_decision','Koreksi presensi diputuskan',$3,'/attendance')`, ksuid.New().String(), ownerID, workDate+" · "+eventType+" · "+p.Decision+". "+p.Note)
+	_, err = tx.ExecContext(c, `INSERT INTO notifications(id,user_id,notification_type,title,body,target_path) VALUES($1,$2,'attendance_decision','Koreksi presensi diputuskan',$3,'/attendance')`, ksuid.New().String(), ownerID, "Koreksi "+eventType+" tanggal "+workDate+" "+p.Decision+" oleh "+reviewer.Name+". Catatan: "+p.Note)
 	if err != nil {
 		writeError(c, err)
 		return
 	}
-	_, err = tx.ExecContext(c, `INSERT INTO audit_events(id,actor_id,action,module,target_type,target_id,summary) VALUES($1,$2,'attendance.correction_decided','attendance','attendance_correction',$3,$4)`, ksuid.New().String(), reviewer.ID, c.Param("id"), p.Decision+" · "+workDate)
+	_, err = tx.ExecContext(c, `INSERT INTO audit_events(id,actor_id,action,module,target_type,target_id,summary) VALUES($1,$2,'attendance.correction_decided','attendance','attendance_correction',$3,$4)`, ksuid.New().String(), reviewer.ID, c.Param("id"), auditDisplaySummary(reviewer.Name, "attendance.correction_decided", "attendance_correction", c.Param("id"), eventType+" tanggal "+workDate+" "+p.Decision, nil, nil))
 	if err != nil {
 		writeError(c, err)
 		return

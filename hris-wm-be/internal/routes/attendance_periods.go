@@ -98,15 +98,17 @@ func attendancePublishPeriod(c *gin.Context, a *auth.Service) {
 		writeError(c, err)
 		return
 	}
+	var branchName string
+	_ = tx.QueryRowContext(c, `SELECT name FROM branches WHERE id=$1`, branch).Scan(&branchName)
 	_, err = tx.ExecContext(c, `INSERT INTO notifications(id,user_id,notification_type,title,body,target_path)
  SELECT md5($1||s.employee_id),s.employee_id,'attendance_shift','Jadwal shift dipublikasi',$2,'/attendance'
  FROM attendance_shifts s WHERE s.branch_id=$3 AND s.work_date>=$4::date AND s.work_date<($4::date+interval '1 month')
- GROUP BY s.employee_id ON CONFLICT DO NOTHING`, c.Param("id"), "Jadwal "+month[:7]+" tersedia.", branch, month)
+ GROUP BY s.employee_id ON CONFLICT DO NOTHING`, c.Param("id"), "Jadwal shift branch "+branchName+" untuk periode "+month[:7]+" sudah dipublikasi. Lihat jadwal Anda.", branch, month)
 	if err != nil {
 		writeError(c, err)
 		return
 	}
-	_, err = tx.ExecContext(c, `INSERT INTO audit_events(id,actor_id,action,module,target_type,target_id,summary) VALUES($1,$2,'attendance.shift_published','attendance','attendance_shift_period',$3,$4)`, ksuid.New().String(), actor.ID, c.Param("id"), branch+" · "+month[:7])
+	_, err = tx.ExecContext(c, `INSERT INTO audit_events(id,actor_id,action,module,target_type,target_id,summary) VALUES($1,$2,'attendance.shift_published','attendance','attendance_shift_period',$3,$4)`, ksuid.New().String(), actor.ID, c.Param("id"), auditDisplaySummary(actor.Name, "attendance.shift_published", "attendance_shift_period", c.Param("id"), "branch "+branchName+" periode "+month[:7], nil, nil))
 	if err != nil {
 		writeError(c, err)
 		return

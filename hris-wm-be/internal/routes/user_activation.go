@@ -196,7 +196,7 @@ func createUserFromDirectory(c *gin.Context, a *auth.Service) {
 		return
 	}
 	actor, _ := current(c)
-	if _, err = tx.ExecContext(c, `INSERT INTO audit_events(id,actor_id,action,module,target_type,target_id,summary) VALUES($1,$2,'user.created','system_admin','user',$3,$4)`, ksuid.New().String(), actor.ID, id, email); err != nil {
+	if _, err = tx.ExecContext(c, `INSERT INTO audit_events(id,actor_id,action,module,target_type,target_id,summary) VALUES($1,$2,'user.created','system_admin','user',$3,$4)`, ksuid.New().String(), actor.ID, id, fmt.Sprintf("%s membuat akun %s (%s).", actor.Name, name, email)); err != nil {
 		writeError(c, err)
 		return
 	}
