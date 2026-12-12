@@ -156,156 +156,34 @@ export function Workspace({ children }: { children: React.ReactNode }) {
                   : (serviceLinks.find(
                       (link) => activeService(link.slug),
                     )?.label ?? "Workspace");
+  const roles = user.roles ?? [];
+  const primaryRole = roles.includes("superadmin") ? "superadmin"
+    : roles.includes("hr_staff") ? "hr_staff"
+    : roles.includes("ga_staff") ? "ga_staff"
+    : roles.includes("line_manager") ? "line_manager"
+    : "employee";
+  const navigation = [
+    { label: "Employee Directory", href: "/directory", icon: "users" as const, roles: ["superadmin", "hr_staff", "ga_staff", "line_manager", "employee"], permission: "directory.employees.read" },
+    { label: "Manpower Request", href: "/manpower", icon: "pages" as const, roles: ["superadmin", "hr_staff", "line_manager"], permission: "manpower.read_own" },
+    { label: "My Profile", href: "/profile", icon: "person" as const, roles: ["hr_staff", "ga_staff", "line_manager", "employee"], permission: "profile.read_self" },
+    { label: "Attendance", href: "/attendance", icon: "clock" as const, roles: ["superadmin", "hr_staff", "ga_staff", "line_manager", "employee"], permission: "attendance.read_own" },
+    { label: "We Grow", href: "/wegrow", icon: "sprout" as const, roles: ["superadmin", "hr_staff", "ga_staff", "line_manager", "employee"], permission: "programs.wegrow.read" },
+    { label: "Branch Management", href: "/admin/master-data", icon: "catalog" as const, roles: ["superadmin"], permission: "branch.manage" },
+    { label: "User Management", href: "/admin/users", icon: "users" as const, roles: ["superadmin"], permission: "user.manage" },
+    { label: "Shift Configuration", href: "/admin/shift-configuration", icon: "settings" as const, roles: ["superadmin", "hr_staff"], permission: "system.shifts.view" },
+    { label: "Audit Trail", href: "/admin/audit", icon: "articles" as const, roles: ["superadmin"], permission: "audit.read" },
+  ].filter((item) => item.roles.includes(primaryRole) && (can(item.permission) || (item.href === "/manpower" && can("manpower.read_queue"))));
+  const isActive = (href: string) => pathname === href || (href !== "/manpower" && href !== "/profile" && pathname.startsWith(`${href}/`)) || (href === "/manpower" && pathname.startsWith("/manpower"));
   const menu = (
     <>
-      <Link
-        className="admin-brand-link"
-        href="/home"
-        aria-label="Beranda People Space"
-        onClick={() => setMobile(false)}
-      >
-        <WMBrand />
-      </Link>
+      <Link className="admin-brand-link" href="/home" aria-label="Beranda People Space" onClick={() => setMobile(false)}><WMBrand /></Link>
       <nav aria-label="Menu People Space">
         <div className="admin-nav-group">
-          <p className="admin-nav-label">Ruang Kerja Saya</p>
-          {can("requests.read_own") && (
-            <Link
-              href="/my-requests"
-              aria-current={pathname === "/my-requests" ? "page" : undefined}
-              onClick={() => setMobile(false)}
-            >
-              <AdminIcon name="articles" />
-              <span className="admin-nav-text">Permintaan saya</span>
-              {pathname === "/my-requests" && (
-                <span className="admin-nav-dot" />
-              )}
-            </Link>
-          )}
-          {can("referrals.read_own") && (
-            <Link
-              href="/my-referrals"
-              aria-current={pathname.startsWith("/my-referrals") && !reviewView ? "page" : undefined}
-              onClick={() => setMobile(false)}
-            >
-              <AdminIcon name="testimonials" />
-              <span className="admin-nav-text">Referral saya</span>
-              {pathname.startsWith("/my-referrals") && !reviewView && (
-                <span className="admin-nav-dot" />
-              )}
-            </Link>
-          )}
+          {navigation.map((item) => <Link key={item.href} href={item.href} aria-current={isActive(item.href) ? "page" : undefined} onClick={() => setMobile(false)}><AdminIcon name={item.icon} /><span className="admin-nav-text">{item.label}</span>{isActive(item.href) && <span className="admin-nav-dot" />}</Link>)}
         </div>
-        {can("employee.services.read") && (
-          <div className="admin-nav-group">
-            <p className="admin-nav-label">Layanan Karyawan</p>
-            {serviceLinks.map((link) => (
-              <Link
-                key={link.slug}
-                href={`/services/${link.slug}`}
-                aria-current={
-                  activeService(link.slug) ? "page" : undefined
-                }
-                onClick={() => setMobile(false)}
-              >
-                <AdminIcon name={link.icon} />
-                <span className="admin-nav-text">{link.label}</span>
-                {activeService(link.slug) && (
-                  <span className="admin-nav-dot" />
-                )}
-              </Link>
-            ))}
-          </div>
-        )}
-        {(can("attendance.read_own") || can("attendance.review") || can("attendance.manage")) && <div className="admin-nav-group"><p className="admin-nav-label">Attendance</p><Link href="/attendance" aria-current={pathname === "/attendance" ? "page" : undefined} onClick={() => setMobile(false)}><AdminIcon name="check" /><span className="admin-nav-text">Presensi &amp; Shift</span>{pathname === "/attendance" && <span className="admin-nav-dot" />}</Link></div>}
-        {(canOpenShiftConfiguration || can("system.shifts.create") || can("system.shifts.edit")) && <div className="admin-nav-group admin-nav-shift-configuration"><p className="admin-nav-label">System Administrator</p><Link href="/admin/shift-configuration" aria-current={pathname.startsWith("/admin/shift-configuration") ? "page" : undefined} onClick={() => setMobile(false)}><AdminIcon name="settings" /><span className="admin-nav-text">Shift Configuration</span>{pathname.startsWith("/admin/shift-configuration") && <span className="admin-nav-dot" />}</Link></div>}
-        {can("directory.employees.read") && <div className="admin-nav-group"><p className="admin-nav-label">People</p><Link href="/directory" aria-current={pathname.startsWith("/directory") ? "page" : undefined} onClick={() => setMobile(false)}><AdminIcon name="users" /><span className="admin-nav-text">Employee Directory</span>{pathname.startsWith("/directory") && <span className="admin-nav-dot" />}</Link></div>}
-        {can("programs.wegrow.read") && (
-          <div className="admin-nav-group">
-            <p className="admin-nav-label">Program Karyawan</p>
-            <Link
-              href="/wegrow"
-              aria-current={pathname === "/wegrow" ? "page" : undefined}
-              onClick={() => setMobile(false)}
-            >
-              <AdminIcon name="categories" />
-              <span className="admin-nav-text">WeGrow</span>
-              {pathname === "/wegrow" && <span className="admin-nav-dot" />}
-            </Link>
-          </div>
-        )}
-        {(can("wegrow.read_verification_queue") || can("referral.read_queue") || can("legal.read_queue") || can("loan.read_queue") || can("ga.read_queue") || can("manpower.read_queue") || can("idp.read_queue")) && (
-          <div className="admin-nav-group">
-            <p className="admin-nav-label">Verifikasi &amp; Persetujuan</p>
-            {can("manpower.read_queue") && <Link href="/manpower?view=review" aria-current={pathname.startsWith("/manpower") && reviewView ? "page" : undefined} onClick={() => setMobile(false)}><AdminIcon name="pages" /><span className="admin-nav-text">Manpower Review</span>{pathname.startsWith("/manpower") && reviewView && <span className="admin-nav-dot" />}</Link>}
-            {can("ga.read_queue") && <Link href="/ga?view=review" aria-current={pathname.startsWith("/ga") && reviewView ? "page" : undefined} onClick={() => setMobile(false)}><AdminIcon name="settings" /><span className="admin-nav-text">General Affairs Review</span>{pathname.startsWith("/ga") && reviewView && <span className="admin-nav-dot" />}</Link>}
-            {can("loan.read_queue") && <Link href="/services/loan?view=review" aria-current={pathname.startsWith("/services/loan") && reviewView ? "page" : undefined} onClick={() => setMobile(false)}><AdminIcon name="catalog" /><span className="admin-nav-text">Employee Loan Review</span>{pathname.startsWith("/services/loan") && reviewView && <span className="admin-nav-dot" />}</Link>}
-            {can("legal.read_queue") && <Link href="/services/legal?view=review" aria-current={pathname.startsWith("/services/legal") && reviewView ? "page" : undefined} onClick={() => setMobile(false)}><AdminIcon name="pages" /><span className="admin-nav-text">Legal Request Review</span>{pathname.startsWith("/services/legal") && reviewView && <span className="admin-nav-dot" />}</Link>}
-            {can("idp.read_queue") && <Link href="/services/idp?view=review" aria-current={pathname.startsWith("/services/idp") && reviewView ? "page" : undefined} onClick={() => setMobile(false)}><AdminIcon name="articles" /><span className="admin-nav-text">IDP Review</span>{pathname.startsWith("/services/idp") && reviewView && <span className="admin-nav-dot" />}</Link>}
-            {can("referral.read_queue") && <Link href="/referrals?view=review" aria-current={(pathname.startsWith("/referrals") || pathname.startsWith("/my-referrals") && reviewView) ? "page" : undefined} onClick={() => setMobile(false)}><AdminIcon name="users" /><span className="admin-nav-text">Employee Referral Review</span>{(pathname.startsWith("/referrals") || pathname.startsWith("/my-referrals") && reviewView) && <span className="admin-nav-dot" />}</Link>}
-            {can("wegrow.read_verification_queue") && (
-            <Link
-              href="/wegrow/review"
-              aria-current={pathname === "/wegrow/review" ? "page" : undefined}
-              onClick={() => setMobile(false)}
-            >
-              <AdminIcon name="articles" />
-              <span className="admin-nav-text">Verifikasi WeGrow</span>
-              {pathname === "/wegrow/review" && (
-                <span className="admin-nav-dot" />
-              )}
-            </Link>
-            )}
-          </div>
-        )}
-        {can("profile.read_self") && (
-          <div className="admin-nav-group">
-            <p className="admin-nav-label">Akun Saya</p>
-            <Link
-              href="/profile"
-              aria-current={pathname === "/profile" ? "page" : undefined}
-              onClick={() => setMobile(false)}
-            >
-              <AdminIcon name="settings" />
-              <span className="admin-nav-text">Profil Saya</span>
-              {pathname === "/profile" && <span className="admin-nav-dot" />}
-            </Link>
-          </div>
-        )}
-        {(can("user.manage") || can("role.read") || can("audit.read")) && (
-          <div className="admin-nav-group">
-            <p className="admin-nav-label">Administrasi</p>
-            {(can("user.manage") || can("role.read")) && <Link
-              href={can("user.manage") ? "/admin/users" : "/admin/roles"}
-              aria-current={pathname === "/admin/users" || pathname.startsWith("/admin/roles") ? "page" : undefined}
-              onClick={() => setMobile(false)}
-            >
-              <AdminIcon name="users" />
-              <span className="admin-nav-text">Manajemen User</span>
-              {(pathname === "/admin/users" || pathname.startsWith("/admin/roles")) && (
-                <span className="admin-nav-dot" />
-              )}
-            </Link>}
-            {can("audit.read") && <Link href="/admin/audit" aria-current={pathname === "/admin/audit" ? "page" : undefined} onClick={() => setMobile(false)}><AdminIcon name="articles" /><span className="admin-nav-text">Audit Trail</span>{pathname === "/admin/audit" && <span className="admin-nav-dot" />}</Link>}
-            {can("user.manage") && <Link
-              href="/admin/master-data"
-              aria-current={
-                pathname === "/admin/master-data" ? "page" : undefined
-              }
-              onClick={() => setMobile(false)}
-            >
-              <AdminIcon name="catalog" />
-              <span className="admin-nav-text">Master data</span>
-              {pathname === "/admin/master-data" && (
-                <span className="admin-nav-dot" />
-              )}
-            </Link>}
-          </div>
-        )}
       </nav>
     </>
   );
-
   const requiredPermission = pathname.startsWith("/admin/shift-configuration")
     ? (canOpenShiftConfiguration || can("system.shifts.create") || can("system.shifts.edit") ? null : "system.shifts.view")
     : pathname.startsWith("/admin/audit")
@@ -458,10 +336,7 @@ export function Workspace({ children }: { children: React.ReactNode }) {
         </div>
       </div>
       <nav className="mobile-bottom-nav" aria-label="Navigasi utama">
-        <Link href="/home" aria-current={pathname === "/home" ? "page" : undefined}><AdminIcon name="home" /><span>Home</span></Link>
-        <Link href="/attendance" aria-current={pathname === "/attendance" ? "page" : undefined}><AdminIcon name="clock" /><span>Attendance</span></Link>
-        <Link href="/wegrow" aria-current={pathname === "/wegrow" || pathname.startsWith("/wegrow/") ? "page" : undefined}><AdminIcon name="sprout" /><span>WeGrow</span></Link>
-        <Link href="/profile" aria-current={pathname === "/profile" ? "page" : undefined}><AdminIcon name="person" /><span>Profile</span></Link>
+        {navigation.filter((item) => primaryRole === "superadmin" || primaryRole === "hr_staff" || primaryRole === "line_manager" ? ["/directory", "/manpower", "/attendance", "/wegrow"].includes(item.href) : ["/directory", "/profile", "/attendance", "/wegrow"].includes(item.href)).map((item) => <Link key={item.href} href={item.href} aria-current={isActive(item.href) ? "page" : undefined}><AdminIcon name={item.icon} /><span>{item.label}</span></Link>)}
       </nav>
       {mobile && (
         <>
