@@ -449,13 +449,22 @@ func validateManpower(c *gin.Context, a *auth.Service, p manpowerRequest) error 
 }
 func listManpower(c *gin.Context, a *auth.Service) {
 	u, _ := current(c)
-	review := c.Query("view") == "review"
+	view := c.DefaultQuery("view", "own")
+	if view != "own" && view != "all" && view != "review" {
+		fail(c, 400, "View manpower tidak valid.")
+		return
+	}
+	review := view == "review"
 	reviewer := a.Can(u, "manpower.review")
 	if review && !a.Can(u, "manpower.read_queue") {
 		fail(c, 403, "Akses tidak diizinkan.")
 		return
 	}
-	if !review && !a.Can(u, "manpower.read_own") && !reviewer {
+	if view == "all" && !reviewer {
+		fail(c, 403, "Akses tidak diizinkan.")
+		return
+	}
+	if view == "own" && !a.Can(u, "manpower.read_own") {
 		fail(c, 403, "Akses tidak diizinkan.")
 		return
 	}
@@ -484,7 +493,7 @@ func listManpower(c *gin.Context, a *auth.Service) {
 		args = append(args, u.ID)
 		where += " AND owner_id<>$" + strconv.Itoa(len(args))
 		where += " AND approval_status IN ('Not Yet Reviewed','Under Review')"
-	} else if reviewer {
+	} else if view == "all" {
 		args = append(args, u.ID)
 		where += " AND (approval_status<>'Draft' OR owner_id=$" + strconv.Itoa(len(args)) + ")"
 	} else {

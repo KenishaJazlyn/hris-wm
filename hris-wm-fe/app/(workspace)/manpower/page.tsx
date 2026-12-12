@@ -56,7 +56,9 @@ const stages = [
 export default function ManpowerPage() {
   const requestSequence = useRef(0);
   const [canCreate, setCanCreate] = useState(false);
-  useEffect(() => { api<{roles:string[];permissions:string[]}>("auth/session").then(u => setCanCreate(u.roles.includes("line_manager") && u.permissions.includes("manpower.create"))).catch(() => setCanCreate(false)); }, []);
+  const [canReview, setCanReview] = useState(false);
+  const [sessionReady, setSessionReady] = useState(false);
+  useEffect(() => { api<{roles:string[];permissions:string[]}>("auth/session").then(u => { setCanCreate(u.roles.includes("line_manager") && u.permissions.includes("manpower.create")); setCanReview(u.permissions.includes("manpower.review")); }).catch(() => { setCanCreate(false); setCanReview(false); }).finally(() => setSessionReady(true)); }, []);
   const reviewView = useSearchParams().get("view") === "review";
   const [r, setR] = useState<R | null>(null),
     [q, setQ] = useState(""),
@@ -72,6 +74,7 @@ export default function ManpowerPage() {
     [drawer, setDrawer] = useState(false),
     [e, setE] = useState("");
   async function load(next = 1) {
+    if (!sessionReady) return;
     const sequence = ++requestSequence.current;
     try {
       setE("");
@@ -80,7 +83,7 @@ export default function ManpowerPage() {
         ...filters,
         page: String(next),
         limit: "25",
-        view: reviewView ? "review" : "own",
+        view: reviewView ? "review" : canReview ? "all" : "own",
       });
       const result = await api<R>(`manpower/requests?${p}`);
       if (sequence !== requestSequence.current) return;
@@ -93,6 +96,7 @@ export default function ManpowerPage() {
   useEffect(() => {
     requestSequence.current++;
     setR(null);
+    if (!sessionReady) return;
     const timer = setTimeout(() => { void load(1); }, 250);
     return () => { clearTimeout(timer); requestSequence.current++; };
   }, [
@@ -103,6 +107,8 @@ export default function ManpowerPage() {
     filters.status,
     q,
     reviewView,
+    canReview,
+    sessionReady,
   ]);
   const reset = () => {
       const z = { year: "", month: "", urgency: "", stage: "", status: "" };
