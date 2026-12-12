@@ -485,7 +485,7 @@ func listManpower(c *gin.Context, a *auth.Service) {
 	} else {
 		args = append(args, u.ID)
 		where += " AND owner_id<>$" + strconv.Itoa(len(args))
-		where += " AND approval_status IN ('Submitted','Under Review')"
+		where += " AND approval_status IN ('Not Yet Reviewed','Under Review')"
 	}
 	if year != "" {
 		add("EXTRACT(YEAR FROM submitted_at)::int=", year)
@@ -644,11 +644,11 @@ func createManpower(c *gin.Context, a *auth.Service) {
 	id := ksuid.New().String()
 	number := "MPR-" + time.Now().Format("20060102") + "-" + strings.ToUpper(id[:6])
 	status := "Draft"
-	if p.ApprovalStatus == "Submitted" {
-		status = "Submitted"
+	if p.ApprovalStatus == "Not Yet Reviewed" {
+		status = "Not Yet Reviewed"
 	}
 	var submitted any
-	if status == "Submitted" {
+	if status == "Not Yet Reviewed" {
 		submitted = time.Now()
 	}
 	_, err := a.DB.ExecContext(c, `INSERT INTO manpower_requests(id,request_number,owner_id,hiring_manager_id,google_meet_email,division,position,branch_id,headcount,job_type,urgency,reason,required_qualification,additional_qualification,responsibility,approval_status,recruitment_status,recruitment_stage,submitted_at) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,'Open','Sourcing',$17)`, id, number, u.ID, p.HiringManagerID, p.GoogleMeetEmail, p.Division, p.Position, p.BranchID, p.Headcount, p.JobType, p.Urgency, p.Reason, p.RequiredQualification, p.AdditionalQualification, p.Responsibility, status, submitted)
@@ -708,11 +708,11 @@ func submitManpower(c *gin.Context, a *auth.Service, id string) {
 		fail(c, 404, "Manpower request tidak ditemukan.")
 		return
 	}
-	if m.OwnerID != u.ID || !(m.ApprovalStatus == "Draft" || m.ApprovalStatus == "Need Revision" || m.ApprovalStatus == "Submitted") {
+	if m.OwnerID != u.ID || !(m.ApprovalStatus == "Draft" || m.ApprovalStatus == "Need Revision" || m.ApprovalStatus == "Not Yet Reviewed") {
 		fail(c, 409, "Request tidak dapat disubmit pada status ini.")
 		return
 	}
-	if m.ApprovalStatus == "Submitted" {
+	if m.ApprovalStatus == "Not Yet Reviewed" {
 		ok(c, m)
 		return
 	}
@@ -726,7 +726,7 @@ func submitManpower(c *gin.Context, a *auth.Service, id string) {
 		return
 	}
 	defer tx.Rollback()
-	res, err := tx.ExecContext(c, `UPDATE manpower_requests SET approval_status='Submitted',submitted_at=COALESCE(submitted_at,now()),version=version+1,updated_at=now() WHERE id=$1 AND version=$2 AND approval_status IN ('Draft','Need Revision')`, id, m.Version)
+	res, err := tx.ExecContext(c, `UPDATE manpower_requests SET approval_status='Not Yet Reviewed',submitted_at=COALESCE(submitted_at,now()),version=version+1,updated_at=now() WHERE id=$1 AND version=$2 AND approval_status IN ('Draft','Need Revision')`, id, m.Version)
 	if err != nil {
 		writeError(c, err)
 		return
@@ -801,7 +801,7 @@ func manpowerApproval(c *gin.Context, a *auth.Service, id string) {
 	to := ""
 	switch p.Action {
 	case "start_review":
-		if m.ApprovalStatus != "Submitted" {
+		if m.ApprovalStatus != "Not Yet Reviewed" {
 			fail(c, 409, "Transisi tidak valid.")
 			return
 		}

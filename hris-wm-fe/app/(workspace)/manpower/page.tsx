@@ -281,7 +281,7 @@ export default function ManpowerPage() {
                           ? new Date(x.submittedAt).toLocaleDateString("id-ID")
                           : "-"}
                       </td>
-                      <td><a className="btn sm" href={`/manpower/${x.id}${reviewView ? "?view=review" : ""}`} onClick={(event) => event.stopPropagation()}>{reviewView && ["Submitted", "Under Review"].includes(x.approvalStatus) ? "Review" : "Detail"}</a></td>
+                      <td><a className="btn sm" href={`/manpower/${x.id}${reviewView ? "?view=review" : ""}`} onClick={(event) => event.stopPropagation()}>{reviewView && ["Not Yet Reviewed", "Under Review"].includes(x.approvalStatus) ? "Review" : "Detail"}</a></td>
                     </tr>
                   ))}
                 </tbody>
