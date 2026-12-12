@@ -18,7 +18,7 @@ const config = {
  loan:{title:"Employee Loan",root:"/services/loan",description:"Ajukan dan pantau pinjaman karyawan.",fields:[
   ["name","Nama lengkap","text"],["nik","NIK (16 digit)","text"],["position","Jabatan","text"],["division","Unit kerja / departemen","text"],["hireDate","Tanggal masuk kerja","date"],["monthlySalary","Gaji bulanan (Rp)","number"],["purpose","Tujuan pinjaman","textarea"],["amount","Nilai pinjaman (Rp)","number"],["tenor","Tenor (bulan)","number"]] },
  legal:{title:"Legal Request",root:"/services/legal",description:"Ajukan layanan hukum secara privat.",fields:[
-  ["name","Nama","text"],["whatsapp","WhatsApp","text"],["division","Divisi","text"],["email","Email","email"],["subject","Perihal","text"],["requestType","Jenis permintaan","select:Review Kontrak|Pembuatan PKS|Pembuatan Surat|Konsultasi Hukum|Perizinan / Legalitas|Lainnya"],["description","Deskripsi singkat","textarea"],["urgency","Urgensi","select:High|Medium|Low"]] },
+  ["name","Nama","text"],["whatsapp","WhatsApp","text"],["division","Divisi","text"],["email","Email","email"],["subject","Perihal","text"],["requestType","Jenis permintaan","select:Review Kontrak|Pembuatan PKS|Pembuatan Surat|Konsultasi Hukum|Perizinan / Legalitas|Lainnya"],["description","Description singkat","textarea"],["urgency","Urgensi","select:High|Medium|Low"]] },
  referral:{title:"Referral Saya",root:"/my-referrals",description:"Referensikan kandidat dan pantau prosesnya.",fields:[
   ["candidateName","Nama kandidat","text"],["position","Posisi / role","text"],["contact","Kontak kandidat","text"],["relationship","Hubungan (opsional)","text"]] }
 } as const;
@@ -73,7 +73,7 @@ export function CaseList({kind}:{kind:Kind}){
     <div className="manpower-toolbar pc-search-controls">
      <input className="field ga-search" aria-label="Cari request" placeholder="Cari request" value={query} onChange={e=>{setQuery(e.target.value);setPage(1)}}/>
      <select className="field" aria-label="Filter status" value={filter} onChange={e=>{setFilter(e.target.value);setPage(1)}}><option value="">Semua status</option>{statuses.map(x=><option key={x}>{x}</option>)}</select>
-     <button className="btn" onClick={()=>{setQuery("");setFilter("");setPage(1)}}>Atur ulang</button>
+     <button className="btn" onClick={()=>{setQuery("");setFilter("");setPage(1)}}>Reset</button>
     </div>
    </div>
    <ErrorText error={error}/>

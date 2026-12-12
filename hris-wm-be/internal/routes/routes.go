@@ -372,6 +372,7 @@ type adminUser struct {
 	SystemManaged    bool     `json:"systemManaged"`
 	ActivationStatus string   `json:"activationStatus"`
 	EmployeeID       *string  `json:"employeeId"`
+	EmploymentType   string   `json:"employmentType"`
 	Roles            []string `json:"roles"`
 }
 
@@ -1052,7 +1053,7 @@ func manpowerRecruitment(c *gin.Context, a *auth.Service, id string) {
 }
 func scanAdminUser(c *gin.Context, a *auth.Service, id string) (adminUser, error) {
 	u := adminUser{Roles: []string{}}
-	err := a.DB.QueryRowContext(c, `SELECT u.id,u.name,u.email,COALESCE(u.department,''),u.branch_id,COALESCE(b.name,''),u.status,u.system_managed,u.activation_status,d.id FROM users u LEFT JOIN branches b ON b.id=u.branch_id LEFT JOIN employee_directory d ON d.linked_user_id=u.id AND d.deleted_at IS NULL WHERE u.id=$1`, id).Scan(&u.ID, &u.Name, &u.Email, &u.Department, &u.BranchID, &u.BranchName, &u.Status, &u.SystemManaged, &u.ActivationStatus, &u.EmployeeID)
+	err := a.DB.QueryRowContext(c, `SELECT u.id,u.name,u.email,COALESCE(u.department,''),u.branch_id,COALESCE(b.name,''),u.status,u.system_managed,u.activation_status,d.id,COALESCE(d.employment_type,'') FROM users u LEFT JOIN branches b ON b.id=u.branch_id LEFT JOIN employee_directory d ON d.linked_user_id=u.id AND d.deleted_at IS NULL WHERE u.id=$1`, id).Scan(&u.ID, &u.Name, &u.Email, &u.Department, &u.BranchID, &u.BranchName, &u.Status, &u.SystemManaged, &u.ActivationStatus, &u.EmployeeID, &u.EmploymentType)
 	if err != nil {
 		return u, err
 	}

@@ -1,6 +1,6 @@
 export type User = { id: string; name: string; email: string; department: string; branchId: string | null; status: string; roles: string[]; permissions: string[]; mustChangePassword?: boolean };
 export type Envelope<T> = { status: number; message: string; data: T; error: { message: string } | null };
-export type AdminUser = User & { systemManaged: boolean; branchName?: string; employeeId?: string|null; activationStatus?: "complete"|"pending"|"sent"|"failed" };
+export type AdminUser = User & { systemManaged: boolean; branchName?: string; employeeId?: string|null; employmentType?: string; activationStatus?: "complete"|"pending"|"sent"|"failed" };
 export type Notification = { id: string; type: string; notificationType?: string; title: string; body: string; targetPath: string; readAt: string | null; createdAt: string };
 
 let sessionExpiryTimer: number | undefined;

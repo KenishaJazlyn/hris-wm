@@ -34,6 +34,7 @@ const paths = {
   assign: "M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2m7-8a4 4 0 1 0 0-8 4 4 0 0 0 0 8m8 3v6m-3-3h6",
   activate: "M5 12h14m-6-6 6 6-6 6",
   deactivate: "M5 12h14",
+  more: "M12 5h.01M12 12h.01M12 19h.01",
 } as const;
 
 export function AdminIcon({
