@@ -17,6 +17,8 @@ export default function UserDetailPage() {
   const [loading, setLoading] = useState(true);
   const [confirmReset, setConfirmReset] = useState(false);
   const [resetBusy, setResetBusy] = useState(false);
+  const [confirmStatus, setConfirmStatus] = useState(false);
+  const [statusBusy, setStatusBusy] = useState(false);
   const toast = useToast();
 
   useEffect(() => {
@@ -45,8 +47,20 @@ export default function UserDetailPage() {
     } catch (error) { toast((error as Error).message); }
     finally { setResetBusy(false); }
   }
+  async function changeStatus() {
+    if (!user) return;
+    const nextStatus = user.status === "Active" ? "Inactive" : "Active";
+    setStatusBusy(true);
+    try {
+      const updated = await api<AdminUser>(`admin/users/${encodeURIComponent(id)}/${nextStatus === "Active" ? "activate" : "deactivate"}`, "POST", {});
+      setUser(updated);
+      setConfirmStatus(false);
+      toast(`Akun berhasil ${nextStatus === "Active" ? "diaktifkan" : "dinonaktifkan"}.`, "success");
+    } catch (error) { toast((error as Error).message); }
+    finally { setStatusBusy(false); }
+  }
   return <div className="user-detail-page">
-    <PageBanner eyebrow="USER MANAGEMENT" title={user.employeeName || user.name} description="Detail akun CMS dan akses pengguna." action={<div className="stack horizontal"><button className="btn" type="button" disabled={user.systemManaged} onClick={() => setConfirmReset(true)}>Reset Password</button><Link className="btn" href="/admin/users">Kembali ke User List</Link></div>} />
+    <PageBanner eyebrow="USER MANAGEMENT" title={user.employeeName || user.name} description="Detail akun CMS dan akses pengguna." action={<div className="stack horizontal"><button className="btn" type="button" disabled={user.systemManaged} onClick={() => setConfirmStatus(true)}>{user.status === "Active" ? "Deactivate User" : "Activate User"}</button><button className="btn" type="button" disabled={user.systemManaged} onClick={() => setConfirmReset(true)}>Reset Password</button><Link className="btn" href="/admin/users">Kembali ke User List</Link></div>} />
     <section className="panel user-detail-panel">
       <div className="user-detail-heading"><div><p className="eyebrow">ACCOUNT DETAILS</p><h2>{user.employeeName || user.name}</h2><p>{user.employeeCode || "Employee belum tertaut"}</p></div><span className="idp-status-badge" data-tone={user.status === "Active" ? "success" : "danger"}>{user.status === "Active" ? "Active" : "Inactive"}</span></div>
       <div className="user-detail-grid">
@@ -58,5 +72,6 @@ export default function UserDetailPage() {
       <div className="user-detail-roles"><h3>Assigned Roles</h3>{assignedRoles.length ? <div className="user-detail-role-list">{assignedRoles.map((role, index) => <span className="idp-status-badge" data-tone="info" key={`${user.roles[index]}-${role}`}>{role}</span>)}</div> : <p className="muted">Belum ada role yang ditetapkan.</p>}</div>
     </section>
     {confirmReset && <ConfirmationModal title="Reset password akun?" description={`Password sementara baru akan dibuat untuk ${user.employeeName || user.name} dan dikirim ke ${user.email}. Jika pengiriman gagal, reset tetap berlaku dan Anda dapat mengulangi reset untuk mengirim credential baru.`} confirmLabel="Reset Password" busy={resetBusy} onCancel={() => setConfirmReset(false)} onConfirm={() => void resetPassword()} />}
+    {confirmStatus && <ConfirmationModal title={`${user.status === "Active" ? "Nonaktifkan" : "Aktifkan"} akun?`} description={user.status === "Active" ? `Akun ${user.employeeName || user.name} akan dinonaktifkan dan semua sesi aktifnya dicabut.` : `Akun ${user.employeeName || user.name} akan diaktifkan sehingga pengguna dapat login kembali.`} confirmLabel={user.status === "Active" ? "Deactivate User" : "Activate User"} busy={statusBusy} onCancel={() => setConfirmStatus(false)} onConfirm={() => void changeStatus()} />}
   </div>;
 }
