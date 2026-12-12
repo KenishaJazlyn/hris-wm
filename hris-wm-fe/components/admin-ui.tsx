@@ -55,7 +55,7 @@ export function AdminIcon({
       strokeLinejoin="round"
       aria-hidden="true"
     >
-      <path d={paths[name]} />
+      {name === "more" ? <><circle cx="12" cy="5" r="1.55" fill="currentColor" stroke="none" /><circle cx="12" cy="12" r="1.55" fill="currentColor" stroke="none" /><circle cx="12" cy="19" r="1.55" fill="currentColor" stroke="none" /></> : <path d={paths[name]} />}
     </svg>
   );
 }
