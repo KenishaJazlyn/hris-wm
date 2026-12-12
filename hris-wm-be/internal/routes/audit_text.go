@@ -72,6 +72,15 @@ func auditDisplaySummary(actor, action, targetType, target, hint string, beforeR
 	before, after := auditData(beforeRaw), auditData(afterRaw)
 	name := auditName(hint, before, after)
 	switch action {
+	case "auth.login_succeeded":
+		return fmt.Sprintf("%s berhasil login.", actor)
+	case "auth.login_failed":
+		if actor == "System" {
+			return "Percobaan login gagal untuk akun tidak dikenal."
+		}
+		return fmt.Sprintf("Percobaan login %s gagal.", actor)
+	case "auth.logout":
+		return fmt.Sprintf("%s logout.", actor)
 	case "branch.created":
 		return fmt.Sprintf("%s membuat branch %s.", actor, name)
 	case "branch.updated":

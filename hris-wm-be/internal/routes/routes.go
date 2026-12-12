@@ -104,6 +104,10 @@ func New(a *auth.Service, origins []string) *gin.Engine {
 		if !bind(c, &p) {
 			return
 		}
+		limitLogin(a.DB)(c)
+		if c.IsAborted() {
+			return
+		}
 		tokens, err := a.Login(c.Request.Context(), p.Email, p.Password)
 		if err != nil {
 			writeError(c, err)

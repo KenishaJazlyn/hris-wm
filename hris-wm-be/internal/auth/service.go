@@ -138,6 +138,7 @@ func (s *Service) loadUser(ctx context.Context, id string) (User, error) {
 }
 func (s *Service) Login(ctx context.Context, email, password string) (Tokens, error) {
 	if len(email) > 254 || len(password) > 72 || strings.TrimSpace(email) == "" || password == "" {
+		_ = s.auditAuth(ctx, nil, "auth.login_failed", "Login gagal.")
 		return Tokens{}, APIError{401, "Email atau password tidak sesuai."}
 	}
 	var id, encoded, status string
@@ -148,6 +149,11 @@ func (s *Service) Login(ctx context.Context, email, password string) (Tokens, er
 		if err != nil {
 			_ = bcrypt.CompareHashAndPassword([]byte("$2a$10$7EqJtq98hPqEX7fNZaFWoOHiMuETRGoiQIPFsSbGhxo5zzZtiQIYG"), []byte(password))
 		}
+		var actor any
+		if err == nil {
+			actor = id
+		}
+		_ = s.auditAuth(ctx, actor, "auth.login_failed", "Login gagal.")
 		return Tokens{}, APIError{401, "Email atau password tidak sesuai."}
 	}
 	session, err := ksuid.NewRandom()
@@ -162,7 +168,14 @@ func (s *Service) Login(ctx context.Context, email, password string) (Tokens, er
 	if err != nil {
 		return Tokens{}, err
 	}
+	if err = s.auditAuth(ctx, id, "auth.login_succeeded", "Login berhasil."); err != nil {
+		return Tokens{}, err
+	}
 	return tokens, nil
+}
+func (s *Service) auditAuth(ctx context.Context, actor any, action, summary string) error {
+	_, err := s.DB.ExecContext(ctx, `INSERT INTO audit_events(id,actor_id,action,module,target_type,target_id,summary) VALUES($1,$2,$3,'security','user',COALESCE($2::text,''),$4)`, ksuid.New().String(), actor, action, summary)
+	return err
 }
 func (s *Service) Refresh(ctx context.Context, raw string) (Tokens, error) {
 	c, err := s.parse(raw, "refresh")
@@ -192,8 +205,18 @@ func (s *Service) Logout(ctx context.Context, raw string) error {
 	if err != nil {
 		return nil
 	}
-	_, err = s.DB.ExecContext(ctx, `DELETE FROM sessions WHERE user_id=$1 AND session_id=$2 AND refresh_jti_hash=$3`, c.Subject, c.Session, hash(c.ID))
-	return err
+	res, err := s.DB.ExecContext(ctx, `DELETE FROM sessions WHERE user_id=$1 AND session_id=$2 AND refresh_jti_hash=$3`, c.Subject, c.Session, hash(c.ID))
+	if err != nil {
+		return err
+	}
+	n, err := res.RowsAffected()
+	if err != nil {
+		return err
+	}
+	if n == 1 {
+		return s.auditAuth(ctx, c.Subject, "auth.logout", "Logout berhasil.")
+	}
+	return nil
 }
 func (s *Service) CompleteFirstLogin(ctx context.Context, userID, currentPassword, newPassword string) error {
 	if len(newPassword) < 12 || len(newPassword) > 72 || strings.TrimSpace(newPassword) != newPassword || newPassword == currentPassword {
