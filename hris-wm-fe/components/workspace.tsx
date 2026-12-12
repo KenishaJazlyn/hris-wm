@@ -8,11 +8,11 @@ import { WMBrand } from "@/components/wm-brand";
 import { api, type Notification, type User } from "@/lib/api";
 
 const serviceLinks = [
-  { slug: "manpower", label: "Permintaan Tenaga Kerja", icon: "pages" },
-  { slug: "loan", label: "Pinjaman Karyawan", icon: "catalog" },
-  { slug: "ga", label: "Layanan Umum", icon: "settings" },
-  { slug: "idp", label: "Rencana Pengembangan Individu", icon: "articles" },
-  { slug: "legal", label: "Layanan Hukum", icon: "pages" },
+  { slug: "manpower", label: "Manpower Request", icon: "pages" },
+  { slug: "loan", label: "Employee Loan", icon: "catalog" },
+  { slug: "ga", label: "General Affairs Request", icon: "settings" },
+  { slug: "idp", label: "Individual Development Plan", icon: "articles" },
+  { slug: "legal", label: "Legal Request", icon: "pages" },
 ] as const;
 
 function notificationIcon(type?: string): "users" | "error" | "check" | "catalog" | "categories" | "info" {
@@ -135,7 +135,7 @@ export function Workspace({ children }: { children: React.ReactNode }) {
             : pathname.startsWith("/wegrow")
               ? "WeGrow"
                   : pathname === "/ga" || pathname.startsWith("/ga/")
-                ? "Layanan Umum"
+                ? "General Affairs Request"
               : pathname === "/admin/users" || pathname === "/admin/roles"
                 ? "Manajemen User"
                   : pathname === "/admin/audit"
@@ -223,12 +223,12 @@ export function Workspace({ children }: { children: React.ReactNode }) {
         {(can("wegrow.read_verification_queue") || can("referral.read_queue") || can("legal.read_queue") || can("loan.read_queue") || can("ga.read_queue") || can("manpower.read_queue") || can("idp.read_queue")) && (
           <div className="admin-nav-group">
             <p className="admin-nav-label">Verifikasi &amp; Persetujuan</p>
-            {can("manpower.read_queue") && <Link href="/manpower?view=review" aria-current={pathname.startsWith("/manpower") && reviewView ? "page" : undefined} onClick={() => setMobile(false)}><AdminIcon name="pages" /><span className="admin-nav-text">Verifikasi Tenaga Kerja</span>{pathname.startsWith("/manpower") && reviewView && <span className="admin-nav-dot" />}</Link>}
-            {can("ga.read_queue") && <Link href="/ga?view=review" aria-current={pathname.startsWith("/ga") && reviewView ? "page" : undefined} onClick={() => setMobile(false)}><AdminIcon name="settings" /><span className="admin-nav-text">Verifikasi GA</span>{pathname.startsWith("/ga") && reviewView && <span className="admin-nav-dot" />}</Link>}
-            {can("loan.read_queue") && <Link href="/services/loan?view=review" aria-current={pathname.startsWith("/services/loan") && reviewView ? "page" : undefined} onClick={() => setMobile(false)}><AdminIcon name="catalog" /><span className="admin-nav-text">Verifikasi Pinjaman</span>{pathname.startsWith("/services/loan") && reviewView && <span className="admin-nav-dot" />}</Link>}
-            {can("legal.read_queue") && <Link href="/services/legal?view=review" aria-current={pathname.startsWith("/services/legal") && reviewView ? "page" : undefined} onClick={() => setMobile(false)}><AdminIcon name="pages" /><span className="admin-nav-text">Verifikasi Hukum</span>{pathname.startsWith("/services/legal") && reviewView && <span className="admin-nav-dot" />}</Link>}
-            {can("idp.read_queue") && <Link href="/services/idp?view=review" aria-current={pathname.startsWith("/services/idp") && reviewView ? "page" : undefined} onClick={() => setMobile(false)}><AdminIcon name="articles" /><span className="admin-nav-text">Verifikasi IDP</span>{pathname.startsWith("/services/idp") && reviewView && <span className="admin-nav-dot" />}</Link>}
-            {can("referral.read_queue") && <Link href="/referrals?view=review" aria-current={(pathname.startsWith("/referrals") || pathname.startsWith("/my-referrals") && reviewView) ? "page" : undefined} onClick={() => setMobile(false)}><AdminIcon name="users" /><span className="admin-nav-text">Verifikasi Referral</span>{(pathname.startsWith("/referrals") || pathname.startsWith("/my-referrals") && reviewView) && <span className="admin-nav-dot" />}</Link>}
+            {can("manpower.read_queue") && <Link href="/manpower?view=review" aria-current={pathname.startsWith("/manpower") && reviewView ? "page" : undefined} onClick={() => setMobile(false)}><AdminIcon name="pages" /><span className="admin-nav-text">Manpower Review</span>{pathname.startsWith("/manpower") && reviewView && <span className="admin-nav-dot" />}</Link>}
+            {can("ga.read_queue") && <Link href="/ga?view=review" aria-current={pathname.startsWith("/ga") && reviewView ? "page" : undefined} onClick={() => setMobile(false)}><AdminIcon name="settings" /><span className="admin-nav-text">General Affairs Review</span>{pathname.startsWith("/ga") && reviewView && <span className="admin-nav-dot" />}</Link>}
+            {can("loan.read_queue") && <Link href="/services/loan?view=review" aria-current={pathname.startsWith("/services/loan") && reviewView ? "page" : undefined} onClick={() => setMobile(false)}><AdminIcon name="catalog" /><span className="admin-nav-text">Employee Loan Review</span>{pathname.startsWith("/services/loan") && reviewView && <span className="admin-nav-dot" />}</Link>}
+            {can("legal.read_queue") && <Link href="/services/legal?view=review" aria-current={pathname.startsWith("/services/legal") && reviewView ? "page" : undefined} onClick={() => setMobile(false)}><AdminIcon name="pages" /><span className="admin-nav-text">Legal Request Review</span>{pathname.startsWith("/services/legal") && reviewView && <span className="admin-nav-dot" />}</Link>}
+            {can("idp.read_queue") && <Link href="/services/idp?view=review" aria-current={pathname.startsWith("/services/idp") && reviewView ? "page" : undefined} onClick={() => setMobile(false)}><AdminIcon name="articles" /><span className="admin-nav-text">IDP Review</span>{pathname.startsWith("/services/idp") && reviewView && <span className="admin-nav-dot" />}</Link>}
+            {can("referral.read_queue") && <Link href="/referrals?view=review" aria-current={(pathname.startsWith("/referrals") || pathname.startsWith("/my-referrals") && reviewView) ? "page" : undefined} onClick={() => setMobile(false)}><AdminIcon name="users" /><span className="admin-nav-text">Employee Referral Review</span>{(pathname.startsWith("/referrals") || pathname.startsWith("/my-referrals") && reviewView) && <span className="admin-nav-dot" />}</Link>}
             {can("wegrow.read_verification_queue") && (
             <Link
               href="/wegrow/review"

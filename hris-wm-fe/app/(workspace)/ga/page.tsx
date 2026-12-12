@@ -291,7 +291,7 @@ export default function GAPage() {
     <>
       <PageBanner
         eyebrow="WM CENTER · GENERAL AFFAIRS"
-        title={reviewView ? "Verifikasi GA" : "Layanan Umum"}
+        title={reviewView ? "General Affairs Review" : "General Affairs Request"}
         description={reviewView ? "Tinjau pengajuan barang dan perbaikan dari karyawan lain." : "Ajukan kebutuhan barang atau laporkan perbaikan fasilitas."}
         action={!reviewView ?
           <button className="btn primary" onClick={openTypePicker}>
@@ -368,7 +368,7 @@ export default function GAPage() {
                   <th>Urgensi</th>
                   <th>Status</th>
                   <th>Tanggal</th>
-                  <th>Aksi</th>
+                  <th>Action</th>
                 </tr>
               </thead>
               <tbody>
