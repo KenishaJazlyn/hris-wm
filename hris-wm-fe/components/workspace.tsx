@@ -128,6 +128,8 @@ export function Workspace({ children }: { children: React.ReactNode }) {
       ? "Ringkasan"
       : pathname === "/profile"
         ? "Profil saya"
+        : pathname === "/attendance"
+          ? "Attendance"
         : pathname === "/my-requests"
           ? "Permintaan saya"
           : pathname.startsWith("/my-referrals")
@@ -206,6 +208,7 @@ export function Workspace({ children }: { children: React.ReactNode }) {
             ))}
           </div>
         )}
+        {(can("attendance.read_own") || can("attendance.review")) && <div className="admin-nav-group"><p className="admin-nav-label">Attendance</p><Link href="/attendance" aria-current={pathname === "/attendance" ? "page" : undefined} onClick={() => setMobile(false)}><AdminIcon name="check" /><span className="admin-nav-text">Presensi &amp; Shift</span>{pathname === "/attendance" && <span className="admin-nav-dot" />}</Link></div>}
         {can("programs.wegrow.read") && (
           <div className="admin-nav-group">
             <p className="admin-nav-label">Program Karyawan</p>
@@ -298,14 +301,16 @@ export function Workspace({ children }: { children: React.ReactNode }) {
       ? "role.read"
       : pathname.startsWith("/admin")
         ? "user.manage"
+    : pathname === "/attendance"
+      ? "attendance.read_own"
     : pathname.startsWith("/manpower") || pathname === "/services/manpower"
-      ? reviewView ? "manpower.read_queue" : "manpower.read_own"
+      ? reviewView ? "manpower.read_queue" : can("manpower.read_own") ? "manpower.read_own" : "manpower.review"
       : pathname.startsWith("/ga") || pathname === "/services/ga"
         ? reviewView ? "ga.read_queue" : "ga.read_own"
       : pathname.startsWith("/wegrow/review")
         ? "wegrow.read_verification_queue"
         : null;
-  const unauthorized = requiredPermission !== null && !can(requiredPermission);
+  const unauthorized = (pathname === "/manpower/new" && (!(user.roles ?? []).includes("line_manager") || !can("manpower.create"))) || (requiredPermission !== null && !can(requiredPermission));
   return (
     <div className="admin admin-ui hris-admin" data-collapsed={collapsed}>
       <a className="admin-skip" href="#admin-content">
