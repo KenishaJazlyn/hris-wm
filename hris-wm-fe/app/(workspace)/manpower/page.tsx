@@ -1,5 +1,5 @@
 "use client";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useSearchParams } from "next/navigation";
 import Link from "next/link";
 import {
@@ -54,6 +54,7 @@ const stages = [
     "Desember",
   ];
 export default function ManpowerPage() {
+  const requestSequence = useRef(0);
   const [canCreate, setCanCreate] = useState(false);
   useEffect(() => { api<{roles:string[];permissions:string[]}>("auth/session").then(u => setCanCreate(u.roles.includes("line_manager") && u.permissions.includes("manpower.create"))).catch(() => setCanCreate(false)); }, []);
   const reviewView = useSearchParams().get("view") === "review";
@@ -71,6 +72,7 @@ export default function ManpowerPage() {
     [drawer, setDrawer] = useState(false),
     [e, setE] = useState("");
   async function load(next = 1) {
+    const sequence = ++requestSequence.current;
     try {
       setE("");
       const p = new URLSearchParams({
@@ -80,22 +82,28 @@ export default function ManpowerPage() {
         limit: "25",
         view: reviewView ? "review" : "own",
       });
-      setR(await api<R>(`manpower/requests?${p}`));
+      const result = await api<R>(`manpower/requests?${p}`);
+      if (sequence !== requestSequence.current) return;
+      setR(result);
       setPage(next);
     } catch (x) {
-      setE((x as Error).message);
+      if (sequence === requestSequence.current) setE((x as Error).message);
     }
   }
   useEffect(() => {
-    load();
+    requestSequence.current++;
+    setR(null);
+    const timer = setTimeout(() => { void load(1); }, 250);
+    return () => { clearTimeout(timer); requestSequence.current++; };
   }, [
     filters.year,
     filters.month,
     filters.urgency,
     filters.stage,
     filters.status,
+    q,
+    reviewView,
   ]);
-  useEffect(() => { const timer=setTimeout(()=>{void load(1)},250); return ()=>clearTimeout(timer); }, [q, reviewView]);
   const reset = () => {
       const z = { year: "", month: "", urgency: "", stage: "", status: "" };
       setFilters(z);

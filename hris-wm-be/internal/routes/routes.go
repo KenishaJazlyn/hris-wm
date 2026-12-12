@@ -450,11 +450,12 @@ func validateManpower(c *gin.Context, a *auth.Service, p manpowerRequest) error 
 func listManpower(c *gin.Context, a *auth.Service) {
 	u, _ := current(c)
 	review := c.Query("view") == "review"
+	reviewer := a.Can(u, "manpower.review")
 	if review && !a.Can(u, "manpower.read_queue") {
 		fail(c, 403, "Akses tidak diizinkan.")
 		return
 	}
-	if !review && !a.Can(u, "manpower.read_own") {
+	if !review && !a.Can(u, "manpower.read_own") && !reviewer {
 		fail(c, 403, "Akses tidak diizinkan.")
 		return
 	}
@@ -479,13 +480,16 @@ func listManpower(c *gin.Context, a *auth.Service) {
 		args = append(args, value)
 		where += " AND " + condition + " $" + strconv.Itoa(len(args))
 	}
-	if !review {
-		args = append(args, u.ID)
-		where += " AND owner_id=$" + strconv.Itoa(len(args))
-	} else {
+	if review {
 		args = append(args, u.ID)
 		where += " AND owner_id<>$" + strconv.Itoa(len(args))
 		where += " AND approval_status IN ('Not Yet Reviewed','Under Review')"
+	} else if reviewer {
+		args = append(args, u.ID)
+		where += " AND (approval_status<>'Draft' OR owner_id=$" + strconv.Itoa(len(args)) + ")"
+	} else {
+		args = append(args, u.ID)
+		where += " AND owner_id=$" + strconv.Itoa(len(args))
 	}
 	if year != "" {
 		add("EXTRACT(YEAR FROM submitted_at)::int=", year)

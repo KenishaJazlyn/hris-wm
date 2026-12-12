@@ -264,7 +264,7 @@ export function Workspace({ children }: { children: React.ReactNode }) {
     : pathname.startsWith("/directory")
       ? "directory.employees.read"
     : pathname.startsWith("/manpower") || pathname === "/services/manpower"
-      ? reviewView ? "manpower.read_queue" : "manpower.read_own"
+      ? reviewView ? "manpower.read_queue" : can("manpower.read_own") ? "manpower.read_own" : "manpower.review"
       : pathname.startsWith("/ga") || pathname === "/services/ga"
         ? reviewView ? "ga.read_queue" : "ga.read_own"
       : pathname.startsWith("/wegrow/review")
