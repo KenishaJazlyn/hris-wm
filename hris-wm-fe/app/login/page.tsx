@@ -21,6 +21,7 @@ export default function LoginPage() {
     const data = new FormData(event.currentTarget);
     const email = String(data.get("email") ?? "").trim();
     const password = String(data.get("password") ?? "");
+    if (!email && !password.trim()) { toast("Email dan password wajib diisi."); return; }
     if (!email) { toast("Email wajib diisi."); return; }
     if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) { toast("Format email tidak valid."); return; }
     if (!password.trim()) { toast("Password wajib diisi."); return; }
