@@ -664,8 +664,25 @@ func createManpower(c *gin.Context, a *auth.Service) {
 	if status == "Not Yet Reviewed" {
 		submitted = time.Now()
 	}
-	_, err := a.DB.ExecContext(c, `INSERT INTO manpower_requests(id,request_number,owner_id,hiring_manager_id,google_meet_email,division,position,branch_id,headcount,job_type,urgency,reason,required_qualification,additional_qualification,responsibility,approval_status,recruitment_status,recruitment_stage,submitted_at) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,'Open','Sourcing',$17)`, id, number, u.ID, p.HiringManagerID, p.GoogleMeetEmail, p.Division, p.Position, p.BranchID, p.Headcount, p.JobType, p.Urgency, p.Reason, p.RequiredQualification, p.AdditionalQualification, p.Responsibility, status, submitted)
+	tx, err := a.DB.BeginTx(c, nil)
 	if err != nil {
+		writeError(c, err)
+		return
+	}
+	defer tx.Rollback()
+	_, err = tx.ExecContext(c, `INSERT INTO manpower_requests(id,request_number,owner_id,hiring_manager_id,google_meet_email,division,position,branch_id,headcount,job_type,urgency,reason,required_qualification,additional_qualification,responsibility,approval_status,recruitment_status,recruitment_stage,submitted_at) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,'Open','Sourcing',$17)`, id, number, u.ID, p.HiringManagerID, p.GoogleMeetEmail, p.Division, p.Position, p.BranchID, p.Headcount, p.JobType, p.Urgency, p.Reason, p.RequiredQualification, p.AdditionalQualification, p.Responsibility, status, submitted)
+	if err != nil {
+		writeError(c, err)
+		return
+	}
+	p.ID, p.RequestNumber, p.OwnerID = id, number, u.ID
+	p.ApprovalStatus, p.RecruitmentStatus, p.RecruitmentStage = status, "Open", "Sourcing"
+	p.Version = 1
+	if err = writeManpowerAudit(c, tx, u.ID, u.Name, "manpower.draft_created", manpowerRequest{}, p, ""); err != nil {
+		writeError(c, err)
+		return
+	}
+	if err = tx.Commit(); err != nil {
 		writeError(c, err)
 		return
 	}
@@ -702,8 +719,37 @@ func updateManpower(c *gin.Context, a *auth.Service, id string) {
 			return
 		}
 	}
-	_, err = a.DB.ExecContext(c, `UPDATE manpower_requests SET hiring_manager_id=$2,google_meet_email=$3,division=$4,position=$5,branch_id=$6,headcount=$7,job_type=$8,urgency=$9,reason=$10,required_qualification=$11,additional_qualification=$12,responsibility=$13,version=version+1,updated_at=now() WHERE id=$1`, id, p.HiringManagerID, p.GoogleMeetEmail, p.Division, p.Position, p.BranchID, p.Headcount, p.JobType, p.Urgency, p.Reason, p.RequiredQualification, p.AdditionalQualification, p.Responsibility)
+	tx, err := a.DB.BeginTx(c, nil)
 	if err != nil {
+		writeError(c, err)
+		return
+	}
+	defer tx.Rollback()
+	res, err := tx.ExecContext(c, `UPDATE manpower_requests SET hiring_manager_id=$2,google_meet_email=$3,division=$4,position=$5,branch_id=$6,headcount=$7,job_type=$8,urgency=$9,reason=$10,required_qualification=$11,additional_qualification=$12,responsibility=$13,version=version+1,updated_at=now() WHERE id=$1 AND version=$14 AND approval_status IN ('Draft','Need Revision')`, id, p.HiringManagerID, p.GoogleMeetEmail, p.Division, p.Position, p.BranchID, p.Headcount, p.JobType, p.Urgency, p.Reason, p.RequiredQualification, p.AdditionalQualification, p.Responsibility, m.Version)
+	if err != nil {
+		writeError(c, err)
+		return
+	}
+	changed, _ := res.RowsAffected()
+	if changed != 1 {
+		fail(c, 409, "Request sudah berubah; muat ulang sebelum mengedit.")
+		return
+	}
+	after := m
+	after.Version++
+	after.HiringManagerID, after.HiringManagerName = p.HiringManagerID, p.HiringManagerName
+	after.GoogleMeetEmail, after.Division, after.Position, after.BranchID = p.GoogleMeetEmail, p.Division, p.Position, p.BranchID
+	after.Headcount, after.JobType, after.Urgency, after.Reason = p.Headcount, p.JobType, p.Urgency, p.Reason
+	after.RequiredQualification, after.AdditionalQualification, after.Responsibility = p.RequiredQualification, p.AdditionalQualification, p.Responsibility
+	action := "manpower.draft_updated"
+	if m.ApprovalStatus == "Need Revision" {
+		action = "manpower.revision_updated"
+	}
+	if err = writeManpowerAudit(c, tx, u.ID, u.Name, action, m, after, ""); err != nil {
+		writeError(c, err)
+		return
+	}
+	if err = tx.Commit(); err != nil {
 		writeError(c, err)
 		return
 	}
@@ -747,6 +793,17 @@ func submitManpower(c *gin.Context, a *auth.Service, id string) {
 	changed, _ := res.RowsAffected()
 	if changed != 1 {
 		fail(c, 409, "Request sudah berubah atau dikirim; muat ulang halaman.")
+		return
+	}
+	after := m
+	after.Version++
+	after.ApprovalStatus = "Not Yet Reviewed"
+	action := "manpower.submitted"
+	if m.ApprovalStatus == "Need Revision" {
+		action = "manpower.resubmitted"
+	}
+	if err = writeManpowerAudit(c, tx, u.ID, u.Name, action, m, after, ""); err != nil {
+		writeError(c, err)
 		return
 	}
 	rows, err := tx.QueryContext(c, `SELECT DISTINCT u.id FROM users u JOIN user_roles ur ON ur.user_id=u.id JOIN role_permissions rp ON rp.role_id=ur.role_id JOIN permissions p ON p.id=rp.permission_id WHERE u.status='Active' AND p.permission_key='manpower.review'`)
@@ -841,7 +898,11 @@ func manpowerApproval(c *gin.Context, a *auth.Service, id string) {
 		fail(c, 400, "Action tidak valid.")
 		return
 	}
-	tx, _ := a.DB.BeginTx(c, nil)
+	tx, err := a.DB.BeginTx(c, nil)
+	if err != nil {
+		writeError(c, err)
+		return
+	}
 	defer tx.Rollback()
 	res, err := tx.ExecContext(c, `UPDATE manpower_requests SET approval_status=$2,version=version+1,updated_at=now() WHERE id=$1 AND version=$3`, id, to, m.Version)
 	if err != nil {
@@ -854,6 +915,14 @@ func manpowerApproval(c *gin.Context, a *auth.Service, id string) {
 		return
 	}
 	if _, err = tx.ExecContext(c, `INSERT INTO manpower_events(id,request_id,actor_id,event_type,from_value,to_value,note) VALUES($1,$2,$3,'approval',$4,$5,$6)`, ksuid.New().String(), id, u.ID, m.ApprovalStatus, to, p.Note); err != nil {
+		writeError(c, err)
+		return
+	}
+	after := m
+	after.Version++
+	after.ApprovalStatus = to
+	auditAction := map[string]string{"start_review": "manpower.review_started", "approve": "manpower.approved", "reject": "manpower.rejected", "request_revision": "manpower.revision_requested"}[p.Action]
+	if err = writeManpowerAudit(c, tx, u.ID, u.Name, auditAction, m, after, p.Note); err != nil {
 		writeError(c, err)
 		return
 	}
@@ -956,6 +1025,17 @@ func manpowerRecruitment(c *gin.Context, a *auth.Service, id string) {
 		to = toStatus
 	}
 	if _, err = tx.ExecContext(c, `INSERT INTO manpower_events(id,request_id,actor_id,event_type,from_value,to_value,note) VALUES($1,$2,$3,$4,$5,$6,$7)`, ksuid.New().String(), id, u.ID, event, from, to, p.Reason); err != nil {
+		writeError(c, err)
+		return
+	}
+	after := m
+	after.Version++
+	after.RecruitmentStatus, after.RecruitmentStage = toStatus, toStage
+	if toStatus == "Closed" {
+		after.CloseReason = p.Reason
+	}
+	auditAction := map[string]string{"next_stage": "manpower.stage_advanced", "hold": "manpower.held", "continue": "manpower.continued", "close": "manpower.closed"}[p.Action]
+	if err = writeManpowerAudit(c, tx, u.ID, u.Name, auditAction, m, after, p.Reason); err != nil {
 		writeError(c, err)
 		return
 	}
@@ -1608,6 +1688,30 @@ func auditActionLabel(action string) string {
 		return "Menolak aktivitas"
 	case "wegrow.need_revision":
 		return "Meminta revisi"
+	case "manpower.draft_created":
+		return "Membuat draft Manpower"
+	case "manpower.draft_updated":
+		return "Mengubah draft Manpower"
+	case "manpower.revision_updated":
+		return "Merevisi Manpower"
+	case "manpower.submitted", "manpower.resubmitted":
+		return "Mengajukan Manpower"
+	case "manpower.review_started":
+		return "Meninjau Manpower"
+	case "manpower.approved":
+		return "Menyetujui Manpower"
+	case "manpower.rejected":
+		return "Menolak Manpower"
+	case "manpower.revision_requested":
+		return "Meminta revisi Manpower"
+	case "manpower.stage_advanced":
+		return "Memajukan tahap recruitment"
+	case "manpower.held":
+		return "Menunda recruitment"
+	case "manpower.continued":
+		return "Melanjutkan recruitment"
+	case "manpower.closed":
+		return "Menutup recruitment"
 	default:
 		return strings.ReplaceAll(strings.ReplaceAll(action, ".", " "), "_", " ")
 	}

@@ -63,6 +63,9 @@ func auditChangedFields(before, after map[string]any, fields map[string]string) 
 // auditDisplaySummary gives legacy events a readable summary and is also used
 // when a new event is written, so the stored summary and API output agree.
 func auditDisplaySummary(actor, action, targetType, target, hint string, beforeRaw, afterRaw []byte) string {
+	if strings.HasPrefix(action, "manpower.") && strings.Contains(hint, "Manpower Request ") {
+		return hint
+	}
 	if strings.HasPrefix(hint, actor+" ") {
 		return hint
 	}
