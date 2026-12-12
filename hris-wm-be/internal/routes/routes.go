@@ -610,16 +610,8 @@ func createManpower(c *gin.Context, a *auth.Service) {
 	if !bind(c, &p) {
 		return
 	}
-	if p.HiringManagerID == nil || strings.TrimSpace(*p.HiringManagerID) == "" {
-		fail(c, 400, "Hiring Manager wajib dipilih dari pencarian user.")
-		return
-	}
-	hmName := ""
-	if err := a.DB.QueryRowContext(c, `SELECT name FROM users WHERE id=$1 AND status='Active'`, *p.HiringManagerID).Scan(&hmName); err != nil {
-		fail(c, 400, "Hiring Manager tidak ditemukan atau tidak aktif.")
-		return
-	}
-	p.HiringManagerName = hmName
+	p.HiringManagerID = &u.ID
+	p.HiringManagerName = u.Name
 	if p.BranchID != nil && *p.BranchID == "" {
 		p.BranchID = nil
 	}
@@ -660,16 +652,8 @@ func updateManpower(c *gin.Context, a *auth.Service, id string) {
 	if !bind(c, &p) {
 		return
 	}
-	if p.HiringManagerID == nil || strings.TrimSpace(*p.HiringManagerID) == "" {
-		fail(c, 400, "Hiring Manager wajib dipilih dari pencarian user.")
-		return
-	}
-	hmName := ""
-	if err = a.DB.QueryRowContext(c, `SELECT name FROM users WHERE id=$1 AND status='Active'`, *p.HiringManagerID).Scan(&hmName); err != nil {
-		fail(c, 400, "Hiring Manager tidak ditemukan atau tidak aktif.")
-		return
-	}
-	p.HiringManagerName = hmName
+	p.HiringManagerID = &u.ID
+	p.HiringManagerName = u.Name
 	if p.BranchID != nil && *p.BranchID == "" {
 		p.BranchID = nil
 	}
