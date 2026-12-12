@@ -148,6 +148,9 @@
 .hris-admin td.user-name-email small { margin-top:4px; overflow-wrap:anywhere; color:var(--muted); font-size:12px; }
 .hris-admin .user-employee-link,.hris-admin .user-account-link { color:inherit; text-decoration:none; }
 .hris-admin .user-employee-link:hover,.hris-admin .user-account-link:hover { color:var(--primary); text-decoration:underline; }
+.hris-admin tr.user-row-clickable { cursor:pointer; }
+.hris-admin tr.user-row-clickable:hover { background:var(--surface); }
+.hris-admin tr.user-row-clickable:focus-visible { outline:2px solid var(--primary); outline-offset:-2px; }
 .hris-admin td.directory-name-email { min-width:190px; }
 .hris-admin td.directory-name-email strong,.hris-admin td.directory-name-email small { display:block; }
 .hris-admin td.directory-name-email strong { line-height:1.4; }
