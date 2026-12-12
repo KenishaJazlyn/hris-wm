@@ -982,6 +982,12 @@ dialog.admin-ui.admin-confirmation {
   font-size: var(--text-xs);
   min-width: 100px;
 }
+.admin-ui .employee-picker { position: relative; display: grid; gap: var(--space-xs); }
+.admin-ui .employee-picker-options { position: absolute; z-index: 20; top: 100%; left: 0; right: 0; max-height: 240px; overflow-y: auto; background: var(--color-surface, white); border: 1px solid var(--color-border, #ccc); border-radius: var(--radius-input); box-shadow: 0 8px 24px #0002; }
+.admin-ui .employee-picker-options button { display: grid; gap: 2px; width: 100%; padding: 10px 12px; text-align: left; background: transparent; border: 0; cursor: pointer; }
+.admin-ui .employee-picker-options button:hover, .admin-ui .employee-picker-options button:focus-visible { background: #edf4ff; }
+.admin-ui .employee-picker-options small, .admin-ui .employee-picker-empty { color: var(--color-muted, #666); }
+.admin-ui .employee-picker-empty { padding: 12px; }
 .admin-ui .admin-topbar .admin-account-name small {
   color: inherit;
 }
