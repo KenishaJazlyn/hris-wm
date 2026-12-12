@@ -93,6 +93,16 @@ func sendActivationMail(address, name, password string) error {
 }
 
 func eligibleUserEmployees(c *gin.Context, a *auth.Service) {
+	if c.Query("countOnly") == "true" {
+		var count int
+		err := a.DB.QueryRowContext(c, `SELECT count(*) FROM employee_directory d WHERE d.employment_status='Active' AND d.deleted_at IS NULL AND d.linked_user_id IS NULL AND d.email<>'' AND NOT EXISTS(SELECT 1 FROM users u WHERE lower(u.email)=lower(d.email))`).Scan(&count)
+		if err != nil {
+			writeError(c, err)
+			return
+		}
+		ok(c, gin.H{"count": count})
+		return
+	}
 	q := "%" + strings.ToLower(strings.TrimSpace(c.Query("q"))) + "%"
 	rows, err := a.DB.QueryContext(c, `SELECT d.id,d.full_name,d.email,d.department,d.branch_id FROM employee_directory d WHERE d.employment_status='Active' AND d.deleted_at IS NULL AND d.linked_user_id IS NULL AND d.email<>'' AND NOT EXISTS(SELECT 1 FROM users u WHERE lower(u.email)=lower(d.email)) AND (lower(d.full_name) LIKE $1 OR lower(d.email) LIKE $1 OR lower(d.employee_code) LIKE $1) ORDER BY d.full_name LIMIT 100`, q)
 	if err != nil {

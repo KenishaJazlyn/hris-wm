@@ -1082,6 +1082,15 @@ func listUsers(c *gin.Context, a *auth.Service) {
 		limit = 25
 	}
 	like := "%" + strings.ToLower(q) + "%"
+	if q == "" && c.Query("summary") == "true" {
+		var total, active int
+		if err := a.DB.QueryRowContext(c, `SELECT count(*),count(*) FILTER (WHERE status='Active') FROM users`).Scan(&total, &active); err != nil {
+			writeError(c, err)
+			return
+		}
+		ok(c, gin.H{"total": total, "active": active})
+		return
+	}
 	args := []any{like}
 	where := "WHERE (lower(name) LIKE $1 OR lower(email) LIKE $1)"
 	if status != "" {
