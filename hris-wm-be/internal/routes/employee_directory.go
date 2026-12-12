@@ -39,6 +39,14 @@ type directoryEmployee struct {
 	Identity         json.RawMessage `json:"identity,omitempty"`
 	Payroll          json.RawMessage `json:"payroll,omitempty"`
 	Version          int             `json:"version"`
+	TotalSeeds       float64         `json:"totalSeeds"`
+	ActiveSeeds      float64         `json:"activeSeeds"`
+}
+
+func scanDirectoryListEmployee(row interface{ Scan(...any) error }) (directoryEmployee, error) {
+	var e directoryEmployee
+	err := row.Scan(&e.ID, &e.EmployeeCode, &e.FullName, &e.Email, &e.Department, &e.BranchID, &e.BranchName, &e.Position, &e.EmploymentType, &e.EmploymentStatus, &e.JoinDate, &e.ContractEnd, &e.ManagerID, &e.Personal, &e.Identity, &e.Payroll, &e.Version, &e.ResignDate, &e.ResignReason, &e.TotalSeeds, &e.ActiveSeeds)
+	return e, err
 }
 
 func directoryCan(a *auth.Service, u auth.User, permission string) bool {
@@ -101,7 +109,7 @@ func directoryList(c *gin.Context, a *auth.Service) {
 		writeError(c, err)
 		return
 	}
-	rows, err := a.DB.QueryContext(c, "SELECT "+directoryColumns+" FROM employee_directory d LEFT JOIN branches b ON b.id=d.branch_id"+where+fmt.Sprintf(" ORDER BY d.full_name LIMIT %d OFFSET %d", limit, (page-1)*limit), q, status, branch, department, kind)
+	rows, err := a.DB.QueryContext(c, "SELECT "+directoryColumns+",COALESCE(seed_summary.total_seeds,0),COALESCE(seed_summary.active_seeds,0) FROM employee_directory d LEFT JOIN branches b ON b.id=d.branch_id LEFT JOIN (SELECT owner_id,SUM(seeds) AS total_seeds,SUM(approved_seeds) AS active_seeds FROM wegrow_seed_credits GROUP BY owner_id) seed_summary ON seed_summary.owner_id=d.linked_user_id"+where+fmt.Sprintf(" ORDER BY d.full_name LIMIT %d OFFSET %d", limit, (page-1)*limit), q, status, branch, department, kind)
 	if err != nil {
 		writeError(c, err)
 		return
@@ -109,7 +117,7 @@ func directoryList(c *gin.Context, a *auth.Service) {
 	defer rows.Close()
 	items := []directoryEmployee{}
 	for rows.Next() {
-		e, err := scanDirectoryEmployee(rows)
+		e, err := scanDirectoryListEmployee(rows)
 		if err != nil {
 			writeError(c, err)
 			return
