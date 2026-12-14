@@ -4,6 +4,13 @@ import { useEffect, useState } from "react";
 import { AdminIcon } from "@/components/admin-ui";
 import { navigationForUser } from "@/components/workspace";
 import { api, type User } from "@/lib/api";
+const quickAccessOrder: Record<string, string[]> = {
+  employee: ["/directory", "/attendance", "/wegrow"],
+  superadmin: ["/admin/users", "/directory", "/manpower", "/wegrow"],
+  hr_staff: ["/directory", "/attendance", "/manpower", "/wegrow"],
+  ga_staff: ["/directory", "/attendance", "/wegrow"],
+  line_manager: ["/directory", "/attendance", "/manpower", "/wegrow"],
+};
 type Service = { key: string; label: string };
 type Board = {
   rank: number;
@@ -91,7 +98,16 @@ export default function HomePage() {
       })
       .catch((e) => setError((e as Error).message));
   };
-  const shortcuts = user ? navigationForUser(user).slice(0, 4).map((item) => ({
+  const primaryRole = user?.roles.includes("superadmin") ? "superadmin"
+    : user?.roles.includes("hr_staff") ? "hr_staff"
+    : user?.roles.includes("ga_staff") ? "ga_staff"
+    : user?.roles.includes("line_manager") ? "line_manager"
+    : "employee";
+  const navigation = user ? navigationForUser(user) : [];
+  const shortcuts = user ? (quickAccessOrder[primaryRole] ?? quickAccessOrder.employee).flatMap((href) => {
+    const item = navigation.find((entry) => entry.href === href);
+    return item ? [item] : [];
+  }).map((item) => ({
     key: item.href,
     label: item.label,
     href: item.href,

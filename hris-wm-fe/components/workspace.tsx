@@ -16,24 +16,19 @@ const serviceLinks = [
 ] as const;
 
 export function navigationForUser(user: User) {
-  const roles = user.roles ?? [];
-  const primaryRole = roles.includes("superadmin") ? "superadmin"
-    : roles.includes("hr_staff") ? "hr_staff"
-    : roles.includes("ga_staff") ? "ga_staff"
-    : roles.includes("line_manager") ? "line_manager"
-    : "employee";
-  const can = (permission: string) => (user.permissions ?? []).includes(permission);
+  const permissions = new Set(user.permissions ?? []);
+  const canAny = (...keys: string[]) => keys.some((permission) => permissions.has(permission));
   return [
-    { label: "Employee Directory", href: "/directory", icon: "users" as const, description: "Cari informasi karyawan.", roles: ["superadmin", "hr_staff", "ga_staff", "line_manager", "employee"], permission: "directory.employees.read" },
-    { label: "Manpower Request", href: "/manpower", icon: "pages" as const, description: "Ajukan atau tinjau kebutuhan tenaga kerja.", roles: ["superadmin", "hr_staff", "line_manager"], permission: "manpower.read_own" },
-    { label: "My Profile", href: "/profile", icon: "person" as const, description: "Lihat dan perbarui profil Anda.", roles: ["hr_staff", "ga_staff", "line_manager", "employee"], permission: "profile.read_self" },
-    { label: "Attendance", href: "/attendance", icon: "clock" as const, description: "Lihat kehadiran dan jadwal kerja.", roles: ["superadmin", "hr_staff", "ga_staff", "line_manager", "employee"], permission: "attendance.read_own" },
-    { label: "We Grow", href: "/wegrow", icon: "sprout" as const, description: "Ikuti program pengembangan.", roles: ["superadmin", "hr_staff", "ga_staff", "line_manager", "employee"], permission: "programs.wegrow.read" },
-    { label: "Branch Management", href: "/admin/master-data", icon: "catalog" as const, description: "Kelola data cabang perusahaan.", roles: ["superadmin"], permission: "branch.manage" },
-    { label: "User Management", href: "/admin/users", icon: "users" as const, description: "Kelola akun dan akses pengguna.", roles: ["superadmin"], permission: "user.manage" },
-    { label: "Shift Configuration", href: "/admin/shift-configuration", icon: "settings" as const, description: "Atur jadwal dan shift kerja.", roles: ["superadmin", "hr_staff"], permission: "system.shifts.view" },
-    { label: "Audit Trail", href: "/admin/audit", icon: "articles" as const, description: "Tinjau aktivitas sistem.", roles: ["superadmin"], permission: "audit.read" },
-  ].filter((item) => item.roles.includes(primaryRole) && (can(item.permission) || (item.href === "/manpower" && can("manpower.read_queue"))));
+    { label: "Employee Directory", href: "/directory", icon: "users" as const, description: "Cari informasi karyawan.", visible: canAny("directory.employees.read") },
+    { label: "Manpower Request", href: "/manpower", icon: "pages" as const, description: "Ajukan atau tinjau kebutuhan tenaga kerja.", visible: canAny("manpower.read_own", "manpower.read_queue", "manpower.review") },
+    { label: "My Profile", href: "/profile", icon: "person" as const, description: "Lihat dan perbarui profil Anda.", visible: canAny("profile.read_self") },
+    { label: "Attendance", href: "/attendance", icon: "clock" as const, description: "Lihat kehadiran dan jadwal kerja.", visible: canAny("attendance.read_own", "attendance.review", "attendance.manage") },
+    { label: "We Grow", href: "/wegrow", icon: "sprout" as const, description: "Ikuti program pengembangan.", visible: canAny("programs.wegrow.read") },
+    { label: "Branch Management", href: "/admin/master-data", icon: "catalog" as const, description: "Kelola data cabang perusahaan.", visible: canAny("branch.manage") },
+    { label: "User Management", href: "/admin/users", icon: "users" as const, description: "Kelola akun dan akses pengguna.", visible: canAny("user.manage") },
+    { label: "Shift Configuration", href: "/admin/shift-configuration", icon: "settings" as const, description: "Atur jadwal dan shift kerja.", visible: canAny("system.shifts.view", "system.shifts.create", "system.shifts.edit", "attendance.manage", "user.manage") },
+    { label: "Audit Trail", href: "/admin/audit", icon: "articles" as const, description: "Tinjau aktivitas sistem.", visible: canAny("audit.read") },
+  ].filter((item) => item.visible).map(({ visible: _visible, ...item }) => item);
 }
 
 function notificationIcon(type?: string): "users" | "error" | "check" | "catalog" | "categories" | "info" {
