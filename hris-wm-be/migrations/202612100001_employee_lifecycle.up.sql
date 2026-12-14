@@ -2,6 +2,7 @@ ALTER TABLE employee_directory
   ADD COLUMN resignation_date date,
   ADD COLUMN resignation_reason text NOT NULL DEFAULT '',
   ADD COLUMN resignation_by text REFERENCES users(id) ON DELETE SET NULL,
+  ADD COLUMN scheduled_employment_status text CHECK (scheduled_employment_status IN ('Inactive','Resigned')),
   ADD COLUMN deleted_at timestamptz;
 CREATE UNIQUE INDEX employee_directory_email_unique ON employee_directory(lower(email)) WHERE email<>'' AND deleted_at IS NULL;
 CREATE UNIQUE INDEX employee_directory_nik_unique ON employee_directory((identity->>'nik')) WHERE COALESCE(identity->>'nik','')<>'' AND deleted_at IS NULL;
