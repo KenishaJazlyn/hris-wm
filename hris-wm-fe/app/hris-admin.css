@@ -941,3 +941,9 @@
 .hris-admin .directory-employee-copy strong,.hris-admin .directory-employee-copy small { display:block; }
 .hris-admin .user-actions-popover.user-actions-popover-up { top:auto; bottom:calc(100% + 6px); }
 
+
+.hris-admin .employee-change-history { gap:6px; }
+.hris-admin .employee-change-history > div { grid-template-columns:130px minmax(0,1fr); gap:3px 10px; padding:9px 11px; font-size:12px; }
+.hris-admin .employee-change-history > div strong,.hris-admin .employee-change-history > div span { font-size:12px; }
+.hris-admin .employee-change-history > div small { font-size:11px; }
+
