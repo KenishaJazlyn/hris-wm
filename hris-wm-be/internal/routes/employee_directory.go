@@ -1,6 +1,7 @@
 package routes
 
 import (
+	"bytes"
 	"context"
 	"database/sql"
 	"encoding/json"
@@ -18,29 +19,39 @@ import (
 )
 
 type directoryEmployee struct {
-	ID               string          `json:"id"`
-	EmployeeCode     string          `json:"employeeCode"`
-	FullName         string          `json:"fullName"`
-	Email            string          `json:"email"`
-	Department       string          `json:"department"`
-	BranchID         *string         `json:"branchId"`
-	BranchName       string          `json:"branchName"`
-	Position         string          `json:"position"`
-	EmploymentType   string          `json:"employmentType"`
-	EmploymentStatus string          `json:"employmentStatus"`
-	JoinDate         *string         `json:"joinDate"`
-	ContractEnd      *string         `json:"contractEnd"`
-	ManagerID        *string         `json:"managerId"`
-	ResignDate       *string         `json:"resignDate,omitempty"`
-	ResignReason     string          `json:"resignReason,omitempty"`
-	History          []gin.H         `json:"history,omitempty"`
-	BranchTransfers  []gin.H         `json:"branchTransfers,omitempty"`
-	Personal         json.RawMessage `json:"personal,omitempty"`
-	Identity         json.RawMessage `json:"identity,omitempty"`
-	Payroll          json.RawMessage `json:"payroll,omitempty"`
-	Version          int             `json:"version"`
-	TotalSeeds       float64         `json:"totalSeeds"`
-	ActiveSeeds      float64         `json:"activeSeeds"`
+	ID               string                  `json:"id"`
+	EmployeeCode     string                  `json:"employeeCode"`
+	FullName         string                  `json:"fullName"`
+	Email            string                  `json:"email"`
+	Department       string                  `json:"department"`
+	BranchID         *string                 `json:"branchId"`
+	BranchName       string                  `json:"branchName"`
+	Position         string                  `json:"position"`
+	EmploymentType   string                  `json:"employmentType"`
+	EmploymentStatus string                  `json:"employmentStatus"`
+	JoinDate         *string                 `json:"joinDate"`
+	ContractEnd      *string                 `json:"contractEnd"`
+	ManagerID        *string                 `json:"managerId"`
+	ManagerName      string                  `json:"managerName,omitempty"`
+	ResignDate       *string                 `json:"resignDate,omitempty"`
+	ResignReason     string                  `json:"resignReason,omitempty"`
+	History          []gin.H                 `json:"history,omitempty"`
+	BranchTransfers  []gin.H                 `json:"branchTransfers,omitempty"`
+	Personal         json.RawMessage         `json:"personal,omitempty"`
+	Identity         json.RawMessage         `json:"identity,omitempty"`
+	Payroll          json.RawMessage         `json:"payroll,omitempty"`
+	Version          int                     `json:"version"`
+	TotalSeeds       float64                 `json:"totalSeeds"`
+	ActiveSeeds      float64                 `json:"activeSeeds"`
+	AccountAccess    *directoryAccountAccess `json:"accountAccess,omitempty"`
+}
+
+type directoryAccountAccess struct {
+	ID               string   `json:"id"`
+	Status           string   `json:"status"`
+	ActivationStatus string   `json:"activationStatus"`
+	SystemManaged    bool     `json:"systemManaged"`
+	Roles            []string `json:"roles"`
 }
 
 func scanDirectoryListEmployee(row interface{ Scan(...any) error }) (directoryEmployee, error) {
@@ -186,7 +197,47 @@ func directoryDetail(c *gin.Context, a *auth.Service) {
 		return
 	}
 	maskDirectory(&e, a, u)
+	if e.ManagerID != nil {
+		_ = a.DB.QueryRowContext(c, `SELECT full_name FROM employee_directory WHERE id=$1 AND deleted_at IS NULL`, *e.ManagerID).Scan(&e.ManagerName)
+	}
 	if directoryCan(a, u, "edit") {
+		if err = a.DB.QueryRowContext(c, `SELECT COALESCE(SUM(seeds),0),COALESCE(SUM(approved_seeds),0) FROM wegrow_seed_credits WHERE owner_id=(SELECT linked_user_id FROM employee_directory WHERE id=$1)`, e.ID).Scan(&e.TotalSeeds, &e.ActiveSeeds); err != nil {
+			writeError(c, err)
+			return
+		}
+		var linked sql.NullString
+		if err = a.DB.QueryRowContext(c, `SELECT linked_user_id FROM employee_directory WHERE id=$1`, e.ID).Scan(&linked); err != nil {
+			writeError(c, err)
+			return
+		}
+		if linked.Valid {
+			account := &directoryAccountAccess{Roles: []string{}}
+			if err = a.DB.QueryRowContext(c, `SELECT id,status,activation_status,system_managed FROM users WHERE id=$1`, linked.String).Scan(&account.ID, &account.Status, &account.ActivationStatus, &account.SystemManaged); err != nil {
+				writeError(c, err)
+				return
+			}
+			roleRows, roleErr := a.DB.QueryContext(c, `SELECT r.name FROM roles r JOIN user_roles ur ON ur.role_id=r.id WHERE ur.user_id=$1 ORDER BY r.name`, linked.String)
+			if roleErr != nil {
+				writeError(c, roleErr)
+				return
+			}
+			for roleRows.Next() {
+				var role string
+				if roleErr = roleRows.Scan(&role); roleErr != nil {
+					roleRows.Close()
+					writeError(c, roleErr)
+					return
+				}
+				account.Roles = append(account.Roles, role)
+			}
+			if roleErr = roleRows.Err(); roleErr != nil {
+				roleRows.Close()
+				writeError(c, roleErr)
+				return
+			}
+			roleRows.Close()
+			e.AccountAccess = account
+		}
 		e.History, err = directoryHistory(c, a.DB, e.ID)
 		if err != nil {
 			writeError(c, err)
@@ -446,8 +497,11 @@ func directorySave(c *gin.Context, a *auth.Service, create bool) {
 			return
 		}
 		defer tx.Rollback()
-		var currentBranch string
-		if err = tx.QueryRowContext(c, `SELECT branch_id FROM employee_directory WHERE id=$1 AND deleted_at IS NULL FOR UPDATE`, e.ID).Scan(&currentBranch); err == sql.ErrNoRows {
+		var currentBranch, currentName, currentEmail, currentDepartment, currentPosition, currentType string
+		var currentJoinDate, currentContractEnd sql.NullTime
+		var currentManager sql.NullString
+		var beforePersonal, beforeIdentity, beforePayroll json.RawMessage
+		if err = tx.QueryRowContext(c, `SELECT branch_id,full_name,email,department,position,employment_type,join_date,contract_end,manager_id,personal,identity,payroll FROM employee_directory WHERE id=$1 AND deleted_at IS NULL FOR UPDATE`, e.ID).Scan(&currentBranch, &currentName, &currentEmail, &currentDepartment, &currentPosition, &currentType, &currentJoinDate, &currentContractEnd, &currentManager, &beforePersonal, &beforeIdentity, &beforePayroll); err == sql.ErrNoRows {
 			fail(c, 404, "Karyawan tidak ditemukan.")
 			return
 		} else if err != nil {
@@ -471,7 +525,44 @@ func directorySave(c *gin.Context, a *auth.Service, create bool) {
 			writeError(c, err)
 			return
 		}
-		if err = directoryEvent(c, tx, e.ID, u.ID, "employee.updated", gin.H{"fullName": e.FullName}); err != nil {
+		changedFields := []string{}
+		if currentName != e.FullName {
+			changedFields = append(changedFields, "Nama")
+		}
+		if currentEmail != e.Email {
+			changedFields = append(changedFields, "Email Perusahaan")
+		}
+		if currentDepartment != e.Department {
+			changedFields = append(changedFields, "Divisi")
+		}
+		if currentPosition != e.Position {
+			changedFields = append(changedFields, "Jabatan")
+		}
+		if currentType != e.EmploymentType {
+			changedFields = append(changedFields, "Tipe Pekerjaan")
+		}
+		if currentJoinDate.Valid != (e.JoinDate != nil && *e.JoinDate != "") || currentJoinDate.Valid && dateString(e.JoinDate) != currentJoinDate.Time.Format("2006-01-02") {
+			changedFields = append(changedFields, "Tanggal Bergabung")
+		}
+		if currentContractEnd.Valid != (e.ContractEnd != nil && *e.ContractEnd != "") || currentContractEnd.Valid && dateString(e.ContractEnd) != currentContractEnd.Time.Format("2006-01-02") {
+			changedFields = append(changedFields, "Tanggal Akhir Kontrak")
+		}
+		if currentManager.Valid && (e.ManagerID == nil || currentManager.String != *e.ManagerID) || !currentManager.Valid && e.ManagerID != nil {
+			changedFields = append(changedFields, "Reporting Line")
+		}
+		if jsonChanged(beforePersonal, e.Personal) {
+			changedFields = append(changedFields, "Personal Data")
+		}
+		if jsonChanged(beforeIdentity, e.Identity) {
+			changedFields = append(changedFields, "Identity & Address")
+		}
+		if jsonChanged(beforePayroll, e.Payroll) {
+			changedFields = append(changedFields, "Payroll Information")
+		}
+		if len(changedFields) == 0 {
+			changedFields = append(changedFields, "Data Employee")
+		}
+		if err = directoryEvent(c, tx, e.ID, u.ID, "employee.updated", gin.H{"changedFields": changedFields}); err != nil {
 			writeError(c, err)
 			return
 		}
@@ -718,6 +809,93 @@ func directoryDelete(c *gin.Context, a *auth.Service) {
 	ok(c, gin.H{"deleted": true})
 }
 
+func directoryProfileRecords(c *gin.Context, a *auth.Service) {
+	u, _ := current(c)
+	if !directoryCan(a, u, "edit") {
+		fail(c, 403, "Akses edit profil karyawan tidak diizinkan.")
+		return
+	}
+	var p struct {
+		Section string              `json:"section"`
+		Rows    []map[string]string `json:"rows"`
+		Version int                 `json:"version"`
+		Change  string              `json:"change"`
+	}
+	if !bind(c, &p) {
+		return
+	}
+	required := map[string][]string{
+		"family": {"name"}, "emergency": {"name", "phone"}, "formal": {"institution"},
+		"informal": {"name"}, "experience": {"company"}, "additional": {"label", "value"},
+	}
+	if _, ok := required[p.Section]; !ok || len(p.Rows) > 100 || p.Change != "added" && p.Change != "updated" && p.Change != "removed" {
+		fail(c, http.StatusBadRequest, "Data profil karyawan tidak valid.")
+		return
+	}
+	for _, row := range p.Rows {
+		for _, key := range required[p.Section] {
+			if strings.TrimSpace(row[key]) == "" {
+				fail(c, http.StatusBadRequest, "Lengkapi field wajib pada data profil.")
+				return
+			}
+		}
+	}
+	tx, err := a.DB.BeginTx(c, nil)
+	if err != nil {
+		writeError(c, err)
+		return
+	}
+	defer tx.Rollback()
+	var raw json.RawMessage
+	var version int
+	err = tx.QueryRowContext(c, `SELECT personal,version FROM employee_directory WHERE id=$1 AND deleted_at IS NULL FOR UPDATE`, c.Param("id")).Scan(&raw, &version)
+	if err == sql.ErrNoRows {
+		fail(c, http.StatusNotFound, "Karyawan tidak ditemukan.")
+		return
+	}
+	if err != nil {
+		writeError(c, err)
+		return
+	}
+	if p.Version != version {
+		fail(c, http.StatusConflict, "Data employee berubah. Muat ulang sebelum menyimpan.")
+		return
+	}
+	personal := map[string]any{}
+	if err = json.Unmarshal(raw, &personal); err != nil {
+		writeError(c, err)
+		return
+	}
+	extra, _ := personal["profileExtra"].(map[string]any)
+	if extra == nil {
+		extra = map[string]any{}
+	}
+	extra[p.Section] = p.Rows
+	personal["profileExtra"] = extra
+	updated, err := json.Marshal(personal)
+	if err != nil {
+		writeError(c, err)
+		return
+	}
+	if _, err = tx.ExecContext(c, `UPDATE employee_directory SET personal=$2::jsonb,version=version+1,updated_at=now() WHERE id=$1`, c.Param("id"), string(updated)); err != nil {
+		writeError(c, err)
+		return
+	}
+	if err = directoryEvent(c, tx, c.Param("id"), u.ID, "employee.profile_"+p.Change, gin.H{"section": p.Section, "recordCount": len(p.Rows)}); err != nil {
+		writeError(c, err)
+		return
+	}
+	if err = directoryAudit(c, tx, u.ID, "employee.profile_"+p.Change, c.Param("id"), p.Section); err != nil {
+		writeError(c, err)
+		return
+	}
+	if err = tx.Commit(); err != nil {
+		writeError(c, err)
+		return
+	}
+	ok(c, gin.H{"version": version + 1, "rows": p.Rows})
+}
+
 func applyDueEmployeeTransitions(ctx context.Context, db *sql.DB) error {
 	var due bool
 	if err := db.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM employee_branch_transfers WHERE status='Scheduled' AND effective_date<=CURRENT_DATE) OR EXISTS(SELECT 1 FROM employee_directory WHERE employment_status='Active' AND resignation_date<=CURRENT_DATE AND resignation_by IS NOT NULL AND deleted_at IS NULL)`).Scan(&due); err != nil {
@@ -852,12 +1030,43 @@ func validEmail(value string) bool {
 	address, err := mail.ParseAddress(value)
 	return err == nil && address.Address == value
 }
-func directoryEvent(ctx context.Context, tx *sql.Tx, employeeID, actorID, action string, details any) error {
-	raw, err := json.Marshal(details)
-	if err != nil {
-		return err
+
+func jsonChanged(before, after json.RawMessage) bool {
+	var left, right any
+	if json.Unmarshal(before, &left) != nil || json.Unmarshal(after, &right) != nil {
+		return !bytes.Equal(before, after)
 	}
-	_, err = tx.ExecContext(ctx, `INSERT INTO employee_directory_events(id,employee_id,actor_id,action,details) VALUES($1,$2,$3,$4,$5::jsonb)`, ksuid.New().String(), employeeID, actorID, action, string(raw))
+	l, _ := json.Marshal(left)
+	r, _ := json.Marshal(right)
+	return !bytes.Equal(l, r)
+}
+
+func directoryEvent(ctx context.Context, tx *sql.Tx, employeeID, actorID, action string, details any) error {
+	var raw []byte
+	switch value := details.(type) {
+	case json.RawMessage:
+		if !json.Valid(value) {
+			return fmt.Errorf("invalid event detail JSON")
+		}
+		raw = value
+	case []byte:
+		if json.Valid(value) {
+			raw = value
+		} else {
+			var err error
+			raw, err = json.Marshal(string(value))
+			if err != nil {
+				return err
+			}
+		}
+	default:
+		var err error
+		raw, err = json.Marshal(details)
+		if err != nil {
+			return err
+		}
+	}
+	_, err := tx.ExecContext(ctx, `INSERT INTO employee_directory_events(id,employee_id,actor_id,action,details) VALUES($1,$2,$3,$4,$5::jsonb)`, ksuid.New().String(), employeeID, actorID, action, string(raw))
 	return err
 }
 func directoryAudit(ctx context.Context, tx *sql.Tx, actorID, action, employeeID, summary string) error {
@@ -884,6 +1093,7 @@ func registerEmployeeDirectoryRoutes(r *gin.RouterGroup, a *auth.Service) {
 	r.POST("/directory/employees/import", func(c *gin.Context) { directoryImport(c, a, true) })
 	r.GET("/directory/employees/:id", func(c *gin.Context) { directoryDetail(c, a) })
 	r.PATCH("/directory/employees/:id", func(c *gin.Context) { directorySave(c, a, false) })
+	r.PATCH("/directory/employees/:id/profile-records", func(c *gin.Context) { directoryProfileRecords(c, a) })
 	r.POST("/directory/employees/:id/transfer", func(c *gin.Context) { directoryTransfer(c, a) })
 	r.POST("/directory/employees/:id/resign", func(c *gin.Context) { directoryResign(c, a) })
 	r.DELETE("/directory/employees/:id", func(c *gin.Context) { directoryDelete(c, a) })
