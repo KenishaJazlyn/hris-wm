@@ -295,7 +295,10 @@ func New(a *auth.Service, origins []string) *gin.Engine {
 	roles.DELETE("/roles/:id", requirePermission(a, "role.manage"), func(c *gin.Context) { deleteRole(c, a, c.Param("id")) })
 	roles.POST("/roles/:id/assign", requirePermission(a, "role.manage"), func(c *gin.Context) { assignRoleToUsers(c, a, c.Param("id")) })
 	roles.PUT("/roles/:id/permissions", requirePermission(a, "permission.configure"), func(c *gin.Context) { setRolePermissions(c, a, c.Param("id")) })
-	secured.GET("/admin/audit-events", requirePermission(a, "audit.read"), func(c *gin.Context) { listAudit(c, a) })
+	audit := secured.Group("/admin/audit-events")
+	audit.Use(requirePermission(a, "audit.read"))
+	audit.GET("", func(c *gin.Context) { listAudit(c, a) })
+	audit.GET("/:id", func(c *gin.Context) { getAudit(c, a, c.Param("id")) })
 	admin.POST("/divisions", func(c *gin.Context) { createDivision(c, a) })
 	admin.PATCH("/divisions/:id", func(c *gin.Context) { updateDivision(c, a, c.Param("id")) })
 	branchAdmin := secured.Group("/admin")
@@ -1941,16 +1944,41 @@ func listAudit(c *gin.Context, a *auth.Service) {
 	}
 	module := strings.TrimSpace(strings.ToLower(c.Query("module")))
 	action := strings.TrimSpace(strings.ToLower(c.Query("action")))
+	from, to := strings.TrimSpace(c.Query("from")), strings.TrimSpace(c.Query("to"))
+	if from != "" {
+		if _, err := time.Parse("2006-01-02", from); err != nil {
+			fail(c, 400, "Format tanggal mulai harus YYYY-MM-DD.")
+			return
+		}
+	}
+	if to != "" {
+		if _, err := time.Parse("2006-01-02", to); err != nil {
+			fail(c, 400, "Format tanggal akhir harus YYYY-MM-DD.")
+			return
+		}
+	}
+	if from != "" && to != "" && from > to {
+		fail(c, 400, "Tanggal mulai tidak boleh melewati tanggal akhir.")
+		return
+	}
 	like := "%" + q + "%"
-	filters := "(lower(action) LIKE $1 OR lower(target_type) LIKE $1 OR lower(target_id) LIKE $1 OR lower(summary) LIKE $1)"
+	filters := "(lower(audit_events.action) LIKE $1 OR lower(audit_events.target_type) LIKE $1 OR lower(audit_events.target_id) LIKE $1 OR lower(audit_events.summary) LIKE $1 OR EXISTS (SELECT 1 FROM users au WHERE au.id=audit_events.actor_id AND lower(au.name) LIKE $1))"
 	args := []any{like}
 	if module != "" {
 		args = append(args, module)
-		filters += " AND lower(module)=$" + strconv.Itoa(len(args))
+		filters += " AND lower(audit_events.module)=$" + strconv.Itoa(len(args))
 	}
 	if action != "" {
 		args = append(args, action)
-		filters += " AND lower(action)=$" + strconv.Itoa(len(args))
+		filters += " AND lower(audit_events.action) LIKE '%' || $" + strconv.Itoa(len(args)) + " || '%'"
+	}
+	if from != "" {
+		args = append(args, from)
+		filters += " AND audit_events.created_at >= $" + strconv.Itoa(len(args)) + "::date"
+	}
+	if to != "" {
+		args = append(args, to)
+		filters += " AND audit_events.created_at < ($" + strconv.Itoa(len(args)) + "::date + INTERVAL '1 day')"
 	}
 	var total int
 	if err := a.DB.QueryRowContext(c, `SELECT count(*) FROM audit_events WHERE `+filters, args...).Scan(&total); err != nil {
@@ -1958,7 +1986,7 @@ func listAudit(c *gin.Context, a *auth.Service) {
 		return
 	}
 	args = append(args, limit, (page-1)*limit)
-	rows, err := a.DB.QueryContext(c, `SELECT e.id,e.action,e.module,e.target_type,e.target_id,e.summary,e.created_at,COALESCE(u.name,'System'),e.before_data,e.after_data FROM audit_events e LEFT JOIN users u ON u.id=e.actor_id WHERE `+filters+` ORDER BY e.created_at DESC LIMIT $`+strconv.Itoa(len(args)-1)+` OFFSET $`+strconv.Itoa(len(args)), args...)
+	rows, err := a.DB.QueryContext(c, `SELECT e.id,e.action,e.module,e.target_type,e.target_id,e.summary,e.created_at,COALESCE(u.name,'System') FROM audit_events e LEFT JOIN users u ON u.id=e.actor_id WHERE `+filters+` ORDER BY e.created_at DESC LIMIT $`+strconv.Itoa(len(args)-1)+` OFFSET $`+strconv.Itoa(len(args)), args...)
 	if err != nil {
 		writeError(c, err)
 		return
@@ -1968,14 +1996,39 @@ func listAudit(c *gin.Context, a *auth.Service) {
 	for rows.Next() {
 		var id, action, module, typ, target, summary, actor string
 		var at time.Time
-		var before, after []byte
-		if rows.Scan(&id, &action, &module, &typ, &target, &summary, &at, &actor, &before, &after) != nil {
+		if rows.Scan(&id, &action, &module, &typ, &target, &summary, &at, &actor) != nil {
 			continue
 		}
-		displaySummary := auditDisplaySummary(actor, action, typ, target, summary, before, after)
-		items = append(items, gin.H{"id": id, "action": action, "actionLabel": auditActionLabel(action), "module": module, "targetType": typ, "targetId": target, "summary": displaySummary, "actor": actor, "createdAt": at, "beforeData": json.RawMessage(before), "afterData": json.RawMessage(after)})
+		items = append(items, gin.H{"id": id, "action": action, "actionLabel": auditActionLabel(action), "module": module, "targetType": typ, "targetId": target, "summary": summary, "result": "recorded", "actor": actor, "createdAt": at})
 	}
 	ok(c, gin.H{"items": items, "pagination": gin.H{"page": page, "limit": limit, "totalItems": total, "totalPages": (total + limit - 1) / limit}})
+}
+
+func auditResult(action string, after []byte) string {
+	var data map[string]any
+	_ = json.Unmarshal(after, &data)
+	if result, ok := data["result"].(string); ok && result != "" {
+		return result
+	}
+	if strings.HasSuffix(action, "_failed") || strings.HasSuffix(action, ".rejected") {
+		return "failed"
+	}
+	if strings.HasSuffix(action, "_succeeded") || strings.HasSuffix(action, ".created") || strings.HasSuffix(action, ".updated") || strings.HasSuffix(action, ".deleted") || strings.HasSuffix(action, ".changed") || strings.HasSuffix(action, ".approved") {
+		return "success"
+	}
+	return "recorded"
+}
+
+func getAudit(c *gin.Context, a *auth.Service, id string) {
+	var action, module, typ, target, summary, actor string
+	var at time.Time
+	var before, after []byte
+	err := a.DB.QueryRowContext(c, `SELECT e.action,e.module,e.target_type,e.target_id,e.summary,e.created_at,COALESCE(u.name,'System'),e.before_data,e.after_data FROM audit_events e LEFT JOIN users u ON u.id=e.actor_id WHERE e.id=$1`, id).Scan(&action, &module, &typ, &target, &summary, &at, &actor, &before, &after)
+	if err != nil {
+		fail(c, 404, "Audit event tidak ditemukan.")
+		return
+	}
+	ok(c, gin.H{"id": id, "action": action, "actionLabel": auditActionLabel(action), "module": module, "targetType": typ, "targetId": target, "summary": auditDisplaySummary(actor, action, typ, target, summary, before, after), "result": auditResult(action, after), "actor": actor, "createdAt": at, "beforeData": json.RawMessage(before), "afterData": json.RawMessage(after)})
 }
 
 type wegrowActivity struct {
