@@ -127,7 +127,7 @@ export default function HomePage() {
               <h2>Akses cepat layanan</h2>
               <p className="muted">Pilih layanan yang paling sering Anda gunakan.</p>
             </div>
-            <Link className="home-view-all" href="/services/manpower">Lihat semua layanan <AdminIcon name="arrow" /></Link>
+            {services.length > 0 && <Link className="home-view-all" href="/services">Lihat semua layanan <AdminIcon name="arrow" /></Link>}
           </div>
           {error ? (
             <div className="cms-home-message" role="alert">

@@ -273,7 +273,7 @@ func (s *Service) UserFromID(ctx context.Context, id string) (User, error) {
 	return s.loadUser(ctx, id)
 }
 func (s *Service) Can(u User, p string) bool {
-	if p == "manpower.create" {
+	if p == "manpower.create" || p == "manpower.read_own" {
 		lineManager := false
 		for _, role := range u.Roles {
 			if role == "line_manager" {

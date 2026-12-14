@@ -421,7 +421,7 @@ func scanManpower(c *gin.Context, a *auth.Service, id string) (manpowerRequest, 
 	return m, err
 }
 func manpowerAllowed(a *auth.Service, u auth.User, m manpowerRequest, perm string) bool {
-	return m.OwnerID == u.ID && a.Can(u, "manpower.read_own") || a.Can(u, perm)
+	return m.OwnerID == u.ID && a.Can(u, "manpower.read_own") && a.Can(u, "manpower.create") || a.Can(u, perm)
 }
 func validateManpower(c *gin.Context, a *auth.Service, p manpowerRequest) error {
 	if p.HiringManagerID == nil || strings.TrimSpace(p.HiringManagerName) == "" {
@@ -471,7 +471,7 @@ func listManpower(c *gin.Context, a *auth.Service) {
 		fail(c, 403, "Akses tidak diizinkan.")
 		return
 	}
-	if view == "own" && !a.Can(u, "manpower.read_own") {
+	if view == "own" && (!a.Can(u, "manpower.read_own") || !a.Can(u, "manpower.create")) {
 		fail(c, 403, "Akses tidak diizinkan.")
 		return
 	}
