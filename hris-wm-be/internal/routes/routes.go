@@ -1962,26 +1962,26 @@ func listAudit(c *gin.Context, a *auth.Service) {
 		return
 	}
 	like := "%" + q + "%"
-	filters := "(lower(audit_events.action) LIKE $1 OR lower(audit_events.target_type) LIKE $1 OR lower(audit_events.target_id) LIKE $1 OR lower(audit_events.summary) LIKE $1 OR EXISTS (SELECT 1 FROM users au WHERE au.id=audit_events.actor_id AND lower(au.name) LIKE $1))"
+	filters := "(lower(e.action) LIKE $1 OR lower(e.target_type) LIKE $1 OR lower(e.target_id) LIKE $1 OR lower(e.summary) LIKE $1 OR EXISTS (SELECT 1 FROM users au WHERE au.id=e.actor_id AND lower(au.name) LIKE $1))"
 	args := []any{like}
 	if module != "" {
 		args = append(args, module)
-		filters += " AND lower(audit_events.module)=$" + strconv.Itoa(len(args))
+		filters += " AND lower(e.module)=$" + strconv.Itoa(len(args))
 	}
 	if action != "" {
 		args = append(args, action)
-		filters += " AND lower(audit_events.action) LIKE '%' || $" + strconv.Itoa(len(args)) + " || '%'"
+		filters += " AND lower(e.action) LIKE '%' || $" + strconv.Itoa(len(args)) + " || '%'"
 	}
 	if from != "" {
 		args = append(args, from)
-		filters += " AND audit_events.created_at >= $" + strconv.Itoa(len(args)) + "::date"
+		filters += " AND e.created_at >= $" + strconv.Itoa(len(args)) + "::date"
 	}
 	if to != "" {
 		args = append(args, to)
-		filters += " AND audit_events.created_at < ($" + strconv.Itoa(len(args)) + "::date + INTERVAL '1 day')"
+		filters += " AND e.created_at < ($" + strconv.Itoa(len(args)) + "::date + INTERVAL '1 day')"
 	}
 	var total int
-	if err := a.DB.QueryRowContext(c, `SELECT count(*) FROM audit_events WHERE `+filters, args...).Scan(&total); err != nil {
+	if err := a.DB.QueryRowContext(c, `SELECT count(*) FROM audit_events e WHERE `+filters, args...).Scan(&total); err != nil {
 		writeError(c, err)
 		return
 	}
