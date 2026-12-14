@@ -1,4 +1,4 @@
-.PHONY: run build migrate-up migrate-down migrate-version bootstrap seed-dev
+.PHONY: run build migrate-up migrate-down migrate-version bootstrap seed-dev seed-directory-demo
 
 run:
 	go run .
@@ -20,3 +20,6 @@ bootstrap:
 
 seed-dev:
 	go run ./cmd/seed-dev
+
+seed-directory-demo:
+	go run ./cmd/seed-directory-demo
