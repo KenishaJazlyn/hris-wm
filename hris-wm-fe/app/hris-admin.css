@@ -947,3 +947,48 @@
 .hris-admin .employee-change-history > div strong,.hris-admin .employee-change-history > div span { font-size:12px; }
 .hris-admin .employee-change-history > div small { font-size:11px; }
 
+
+.hris-admin .directory-tabs { display:flex; gap:20px; margin:0 0 16px; border-bottom:1px solid var(--line); }
+.hris-admin .directory-tabs button { display:inline-flex; align-items:center; gap:7px; padding:11px 5px; border:0; border-bottom:3px solid transparent; background:transparent; color:var(--muted); font:inherit; font-weight:700; cursor:pointer; }
+.hris-admin .directory-tabs button.active { border-bottom-color:var(--primary); color:var(--primary); }
+.hris-admin .directory-tabs button .admin-icon { width:17px; height:17px; }
+.hris-admin .organization-chart-grid { display:grid; grid-template-columns:repeat(auto-fit,minmax(min(100%,440px),1fr)); gap:16px; align-items:stretch; }
+.hris-admin .organization-division { padding:20px 22px; overflow:hidden; }
+.hris-admin .organization-division > header { display:flex; align-items:center; justify-content:space-between; gap:12px; padding-bottom:14px; border-bottom:1px solid var(--line); }
+.hris-admin .organization-division > header .eyebrow { margin:0 0 4px; }
+.hris-admin .organization-division > header h2 { display:flex; align-items:center; gap:9px; margin:0; font-size:17px; }
+.hris-admin .org-division-icon { display:grid; flex:0 0 34px; place-items:center; width:34px; height:34px; border-radius:10px; }
+.hris-admin .org-division-icon .admin-icon { width:18px; height:18px; }
+.hris-admin .org-division-icon-people { background:#f2eaff; color:#8054bd; }
+.hris-admin .org-division-icon-operations { background:#e8f1ff; color:#3974ca; }
+.hris-admin .org-division-icon-finance { background:#e7f6ee; color:#288653; }
+.hris-admin .org-division-icon-brand { background:#fff0f4; color:#c64f7a; }
+.hris-admin .org-division-icon-business { background:#e6f7fa; color:#168397; }
+.hris-admin .org-division-icon-clinical { background:#e9f6e9; color:#538c41; }
+.hris-admin .org-division-icon-other { background:#eef1f5; color:#69778a; }
+.hris-admin .org-chart-tree,.hris-admin .org-chart-tree ul { display:grid; justify-items:stretch; gap:10px; margin:0; padding:16px 0 0; list-style:none; }
+.hris-admin .org-chart-tree ul { margin:10px 0 0 14px; padding:12px 0 0 16px; border-left:2px solid #e2eaf5; }
+.hris-admin .org-chart-tree > li,.hris-admin .org-chart-tree li { min-width:0; }
+.hris-admin .org-chart-employee { display:flex; align-items:center; gap:10px; width:auto; max-width:none; padding:10px 12px; border:1px solid var(--line); border-radius:12px; background:var(--paper); box-shadow:0 3px 12px #152c4a0a; }
+.hris-admin .org-chart-employee > span:last-child { display:grid; gap:3px; min-width:0; }
+.hris-admin .org-chart-employee .org-employee-avatar { border:0; }
+.hris-admin .org-employee-avatar-people { background:#eadcff; color:#7042a4; }
+.hris-admin .org-employee-avatar-operations { background:#dceaff; color:#285fae; }
+.hris-admin .org-employee-avatar-finance { background:#d9f2e2; color:#187342; }
+.hris-admin .org-employee-avatar-brand { background:#ffe0eb; color:#a93360; }
+.hris-admin .org-employee-avatar-business { background:#d8f1f5; color:#126f80; }
+.hris-admin .org-employee-avatar-clinical { background:#e0f0d5; color:#4c752c; }
+.hris-admin .org-employee-avatar-other { background:#e6eaf0; color:#526174; }
+.hris-admin .org-chart-employee strong { overflow:hidden; font-size:12px; text-overflow:ellipsis; white-space:nowrap; }
+.hris-admin .org-chart-employee small { color:var(--muted); font-size:10px; }
+@media(max-width:680px){.hris-admin .directory-tabs{gap:12px}.hris-admin .organization-division{padding:16px}}
+
+
+.hris-admin .directory-employee-avatar-people { background:#eadcff; color:#7042a4; }
+.hris-admin .directory-employee-avatar-operations { background:#dceaff; color:#285fae; }
+.hris-admin .directory-employee-avatar-finance { background:#d9f2e2; color:#187342; }
+.hris-admin .directory-employee-avatar-brand { background:#ffe0eb; color:#a93360; }
+.hris-admin .directory-employee-avatar-business { background:#d8f1f5; color:#126f80; }
+.hris-admin .directory-employee-avatar-clinical { background:#e0f0d5; color:#4c752c; }
+.hris-admin .directory-employee-avatar-other { background:#e6eaf0; color:#526174; }
+
