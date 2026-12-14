@@ -910,3 +910,26 @@
   .hris-admin .admin-main { padding-bottom:calc(82px + env(safe-area-inset-bottom)); }
   .hris-admin .admin-mobile-trigger { display:none !important; }
 }
+
+/* Audit trail toolbar and request error state */
+.hris-admin .audit-list-toolbar { display:grid; grid-template-columns:minmax(0,1fr); align-items:stretch; gap:16px; margin-bottom:0; }
+.hris-admin .audit-list-heading { display:flex; align-items:center; justify-content:space-between; gap:12px; }
+.hris-admin .audit-list-heading h2 { margin:0; }
+.hris-admin .audit-filters { display:grid; grid-template-columns:minmax(230px,2fr) repeat(2,minmax(140px,1fr)) repeat(2,minmax(150px,1fr)) auto; align-items:end; gap:10px; width:100%; }
+.hris-admin .audit-filters input,.hris-admin .audit-filters select { box-sizing:border-box; width:100%; min-width:0; min-height:42px; padding:8px 10px; border:1px solid var(--line); border-radius:8px; background:var(--paper); color:var(--ink); font:inherit; font-size:12px; }
+.hris-admin .audit-filters > label { display:grid; min-width:0; gap:5px; color:var(--muted); font-size:11px; font-weight:650; }
+.hris-admin .audit-filters .audit-reset { min-height:42px; white-space:nowrap; }
+.hris-admin .audit-error-state { display:grid; justify-items:start; gap:8px; margin-top:16px; padding:18px; border:1px solid #efc9c5; border-radius:10px; background:#fff8f7; color:#873a34; }
+.hris-admin .audit-error-state p { margin:0; color:#6c5553; font-size:12px; }
+.hris-admin .audit-error-state .btn { margin-top:4px; }
+.hris-admin .audit-list-toolbar + .table-scroll table { min-width:980px; }
+@media (max-width:1180px) {
+  .hris-admin .audit-filters { grid-template-columns:repeat(4,minmax(0,1fr)); }
+  .hris-admin .audit-filters > input { grid-column:span 2; }
+}
+@media (max-width:680px) {
+  .hris-admin .audit-list-heading { align-items:flex-start; flex-direction:column; gap:4px; }
+  .hris-admin .audit-filters { grid-template-columns:minmax(0,1fr); }
+  .hris-admin .audit-filters > input { grid-column:auto; }
+  .hris-admin .audit-filters .audit-reset { justify-self:start; }
+}
