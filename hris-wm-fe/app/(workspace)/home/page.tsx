@@ -2,7 +2,7 @@
 import Link from "next/link";
 import { useEffect, useState } from "react";
 import { AdminIcon } from "@/components/admin-ui";
-import { api } from "@/lib/api";
+import { api, type User } from "@/lib/api";
 type Service = { key: string; label: string };
 type Board = {
   rank: number;
@@ -32,8 +32,46 @@ const details: Record<
   idp: { icon: "articles", description: "Rencanakan pengembangan diri Anda." },
   legal: { icon: "pages", description: "Akses informasi layanan legal." },
 };
+const roleShortcuts: Record<string, { key: string; label: string; href: string; icon: "pages" | "catalog" | "settings" | "articles"; description: string; permission: string }[]> = {
+  superadmin: [
+    { key: "directory", label: "Employee Directory", href: "/directory", icon: "catalog", description: "Cari dan kelola data karyawan.", permission: "directory.employees.read" },
+    { key: "attendance", label: "Attendance", href: "/attendance", icon: "settings", description: "Lihat kehadiran dan jadwal kerja.", permission: "attendance.read_own" },
+    { key: "users", label: "User Management", href: "/admin/users", icon: "articles", description: "Kelola akun dan akses pengguna.", permission: "user.manage" },
+    { key: "master-data", label: "Master Data", href: "/admin/master-data", icon: "catalog", description: "Kelola data cabang perusahaan.", permission: "branch.manage" },
+    { key: "audit", label: "Audit Trail", href: "/admin/audit", icon: "pages", description: "Tinjau aktivitas sistem.", permission: "audit.read" },
+  ],
+  hr_staff: [
+    { key: "directory", label: "Employee Directory", href: "/directory", icon: "catalog", description: "Cari informasi karyawan.", permission: "directory.employees.read" },
+    { key: "manpower", label: "Manpower Request", href: "/manpower", icon: "pages", description: "Tinjau permintaan tenaga kerja.", permission: "manpower.read_queue" },
+    { key: "attendance", label: "Attendance", href: "/attendance", icon: "settings", description: "Pantau kehadiran karyawan.", permission: "attendance.review" },
+    { key: "shifts", label: "Shift Configuration", href: "/admin/shift-configuration", icon: "catalog", description: "Atur jadwal dan shift kerja.", permission: "system.shifts.view" },
+    { key: "wegrow", label: "WeGrow", href: "/wegrow", icon: "articles", description: "Lihat program pengembangan.", permission: "programs.wegrow.read" },
+  ],
+  ga_staff: [
+    { key: "ga", label: "General Affairs Request", href: "/ga", icon: "settings", description: "Kelola permintaan General Affairs.", permission: "ga.read_queue" },
+    { key: "directory", label: "Employee Directory", href: "/directory", icon: "catalog", description: "Cari informasi karyawan.", permission: "directory.employees.read" },
+    { key: "attendance", label: "Attendance", href: "/attendance", icon: "pages", description: "Lihat kehadiran Anda.", permission: "attendance.read_own" },
+    { key: "wegrow", label: "WeGrow", href: "/wegrow", icon: "articles", description: "Ikuti program pengembangan.", permission: "programs.wegrow.read" },
+    { key: "profile", label: "Profil saya", href: "/profile", icon: "pages", description: "Perbarui informasi profil.", permission: "profile.read_self" },
+  ],
+  line_manager: [
+    { key: "manpower", label: "Manpower Request", href: "/manpower", icon: "pages", description: "Ajukan atau tinjau kebutuhan tim.", permission: "manpower.read_own" },
+    { key: "my-requests", label: "Permintaan saya", href: "/my-requests", icon: "catalog", description: "Pantau status permintaan Anda.", permission: "profile.read_self" },
+    { key: "directory", label: "Employee Directory", href: "/directory", icon: "settings", description: "Cari informasi karyawan.", permission: "directory.employees.read" },
+    { key: "attendance", label: "Attendance", href: "/attendance", icon: "articles", description: "Lihat kehadiran Anda.", permission: "attendance.read_own" },
+    { key: "wegrow", label: "WeGrow", href: "/wegrow", icon: "catalog", description: "Ikuti program pengembangan.", permission: "programs.wegrow.read" },
+  ],
+  employee: [
+    { key: "my-requests", label: "Permintaan saya", href: "/my-requests", icon: "catalog", description: "Pantau status permintaan Anda.", permission: "profile.read_self" },
+    { key: "attendance", label: "Attendance", href: "/attendance", icon: "settings", description: "Lihat kehadiran dan jadwal kerja.", permission: "attendance.read_own" },
+    { key: "wegrow", label: "WeGrow", href: "/wegrow", icon: "articles", description: "Ikuti program pengembangan.", permission: "programs.wegrow.read" },
+    { key: "profile", label: "Profil saya", href: "/profile", icon: "pages", description: "Lihat dan perbarui profil Anda.", permission: "profile.read_self" },
+    { key: "referrals", label: "Referral saya", href: "/my-referrals", icon: "catalog", description: "Kelola referral kandidat Anda.", permission: "referral.read_own" },
+  ],
+};
 export default function HomePage() {
   const [data, setData] = useState<HomeData | null>(null),
+    [user, setUser] = useState<User | null>(null),
     [board, setBoard] = useState<Board[]>([]),
     [rank, setRank] = useState(0),
     [error, setError] = useState("");
@@ -43,14 +81,28 @@ export default function HomePage() {
     Promise.all([
       api<HomeData>("home"),
       api<{ items: Board[]; myRank: number }>("wegrow/leaderboard?period=all"),
+      api<User>("auth/session"),
     ])
-      .then(([h, b]) => {
+      .then(([h, b, u]) => {
         setData(h);
         setBoard(b.items);
         setRank(b.myRank);
+        setUser(u);
       })
       .catch((e) => setError((e as Error).message));
   };
+  const roles = user?.roles ?? [];
+  const primaryRole = ["superadmin", "hr_staff", "ga_staff", "line_manager"].find((role) => roles.includes(role)) ?? "employee";
+  const permissions = new Set(user?.permissions ?? []);
+  const permittedServices = services.filter((service) => service.key === "manpower"
+    ? permissions.has("manpower.read_own") || permissions.has("manpower.read_queue") || permissions.has("manpower.review")
+    : service.key === "ga"
+      ? permissions.has("ga.read_own") || permissions.has("ga.read_queue")
+      : permissions.has(`${service.key}.read_own`) || permissions.has(`services.${service.key}.read`));
+  const shortcuts = [
+    ...permittedServices.map((service) => ({ key: service.key, label: service.label, href: `/services/${service.key}`, icon: details[service.key]?.icon ?? "pages" as const, description: details[service.key]?.description ?? "Buka layanan karyawan." })),
+    ...(roleShortcuts[primaryRole] ?? roleShortcuts.employee).filter((item) => permissions.has(item.permission) && !permittedServices.some((service) => service.key === item.key)),
+  ].slice(0, 5);
   useEffect(() => {
     load();
   }, []);
@@ -91,15 +143,15 @@ export default function HomePage() {
               <div className="admin-skeleton" />
               <div className="admin-skeleton" />
             </div>
-          ) : services.length ? (
+          ) : shortcuts.length ? (
             <div className="admin-dashboard-links home-service-grid">
-              {services.map((s) => (
-                <Link key={s.key} href={"/services/" + s.key}>
-                  <AdminIcon name={details[s.key]?.icon ?? "pages"} />
+              {shortcuts.map((s) => (
+                <Link key={s.key} href={s.href}>
+                  <AdminIcon name={s.icon} />
                   <div>
                     <h3>{s.label}</h3>
                     <p className="muted">
-                      {details[s.key]?.description ?? "Buka layanan karyawan."}
+                      {s.description}
                     </p>
                   </div>
                   <AdminIcon name="arrow" />
