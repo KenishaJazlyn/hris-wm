@@ -2,6 +2,7 @@
 import Link from "next/link";
 import { useEffect, useState } from "react";
 import { AdminIcon } from "@/components/admin-ui";
+import { navigationForUser } from "@/components/workspace";
 import { api, type User } from "@/lib/api";
 type Service = { key: string; label: string };
 type Board = {
@@ -75,7 +76,6 @@ export default function HomePage() {
     [board, setBoard] = useState<Board[]>([]),
     [rank, setRank] = useState(0),
     [error, setError] = useState("");
-  const services = data?.services ?? [];
   const load = () => {
     setError("");
     Promise.all([
@@ -91,18 +91,13 @@ export default function HomePage() {
       })
       .catch((e) => setError((e as Error).message));
   };
-  const roles = user?.roles ?? [];
-  const primaryRole = ["superadmin", "hr_staff", "ga_staff", "line_manager"].find((role) => roles.includes(role)) ?? "employee";
-  const permissions = new Set(user?.permissions ?? []);
-  const permittedServices = services.filter((service) => service.key === "manpower"
-    ? (roles.includes("line_manager") && permissions.has("manpower.read_own")) || (roles.includes("hr_staff") && (permissions.has("manpower.read_queue") || permissions.has("manpower.review"))) || roles.includes("superadmin")
-    : service.key === "ga"
-      ? permissions.has("ga.read_own") || permissions.has("ga.read_queue")
-      : permissions.has(`${service.key}.read_own`) || permissions.has(`services.${service.key}.read`));
-  const shortcuts = [
-    ...permittedServices.map((service) => ({ key: service.key, label: service.label, href: `/services/${service.key}`, icon: details[service.key]?.icon ?? "pages" as const, description: details[service.key]?.description ?? "Buka layanan karyawan." })),
-    ...(roleShortcuts[primaryRole] ?? roleShortcuts.employee).filter((item) => permissions.has(item.permission) && !permittedServices.some((service) => service.key === item.key)),
-  ].slice(0, 5);
+  const shortcuts = user ? navigationForUser(user).slice(0, 4).map((item) => ({
+    key: item.href,
+    label: item.label,
+    href: item.href,
+    icon: item.icon,
+    description: item.description,
+  })) : [];
   useEffect(() => {
     load();
   }, []);
@@ -110,36 +105,35 @@ export default function HomePage() {
     <div className="cms-home stack">
       <div className="admin-dashboard-intro">
         <div>
-          <h1>Ruang kerja Anda.</h1>
+          <h1>Your workspace.</h1>
           <p className="muted">
-            Akses layanan, pantau permintaan, dan temukan informasi karyawan
-            dari satu ruang kerja.
+            Access services, track requests, and find employee information in
+            one place.
           </p>
         </div>
         <Link className="btn primary" href="/profile">
-          Lihat profil <AdminIcon name="arrow" />
+          View profile <AdminIcon name="arrow" />
         </Link>
       </div>
       <div className="admin-dashboard-layout home-dashboard-layout">
         <section className="panel home-services-panel">
           <div className="home-section-heading">
             <div>
-              <h2>Akses cepat layanan</h2>
-              <p className="muted">Pilih layanan yang paling sering Anda gunakan.</p>
+              <h2>Quick Access</h2>
+              <p className="muted">Open the menu items you use most often.</p>
             </div>
-            {services.length > 0 && <Link className="home-view-all" href="/services">Lihat semua layanan <AdminIcon name="arrow" /></Link>}
           </div>
           {error ? (
             <div className="cms-home-message" role="alert">
-              <strong>Belum dapat memuat data</strong>
+              <strong>Unable to load data</strong>
               <p>{error}</p>
               <button className="btn" onClick={load}>
-                Coba lagi
+                Try again
               </button>
             </div>
           ) : !data ? (
             <div className="admin-loading-state">
-              <span>Memuat layanan…</span>
+              <span>Loading services…</span>
               <div className="admin-skeleton" />
               <div className="admin-skeleton" />
             </div>
@@ -160,8 +154,8 @@ export default function HomePage() {
             </div>
           ) : (
             <div className="cms-home-message">
-              <strong>Belum ada layanan untuk akun ini</strong>
-              <p>Layanan akan muncul setelah akses diberikan.</p>
+              <strong>No menus available for this account</strong>
+              <p>Menus will appear when access is granted.</p>
             </div>
           )}
         </section>
@@ -169,26 +163,26 @@ export default function HomePage() {
           <section className="panel home-wegrow-summary">
             <div className="home-section-heading">
               <div>
-                <h2>Ringkasan WeGrow</h2>
+                <h2>WeGrow Summary</h2>
               </div>
             </div>
             <div className="wegrow-summary-grid">
-              <div className="approved-seeds-card"><div><small>Seeds Disetujui</small>
+              <div className="approved-seeds-card"><div><small>Approved Seeds</small>
                 <strong>{data?.weGrow?.approvedSeeds ?? "—"}</strong></div>
               </div>
-              <div className="approved-seeds-card"><div><small>Seeds Menunggu</small>
+              <div className="approved-seeds-card"><div><small>Pending Seeds</small>
                 <strong>{data?.weGrow?.pendingSeeds ?? "—"}</strong></div>
               </div>
-              <div className="approved-seeds-card"><div><small>Posisi Anda</small>
-                <strong>{rank || "—"}</strong><span>di Leaderboard</span></div>
+              <div className="approved-seeds-card"><div><small>Your Rank</small>
+                <strong>{rank || "—"}</strong><span>on the leaderboard</span></div>
               </div>
             </div>
           </section>
           <section className="panel home-leaderboard-panel">
-            <div className="home-section-heading"><div><h2>Leaderboard</h2><p className="muted">Top karyawan dalam program WeGrow.</p></div><Link className="home-view-all" href="/wegrow">Lihat semua <AdminIcon name="arrow" /></Link></div>
-            <div className="home-leaderboard-table"><div className="home-leaderboard-row home-leaderboard-header"><b>#</b><b>Karyawan</b><b>Seeds Disetujui</b></div>
+            <div className="home-section-heading"><div><h2>Leaderboard</h2><p className="muted">Top employees in the WeGrow program.</p></div><Link className="home-view-all" href="/wegrow">View all <AdminIcon name="arrow" /></Link></div>
+            <div className="home-leaderboard-table"><div className="home-leaderboard-row home-leaderboard-header"><b>#</b><b>Employee</b><b>Approved Seeds</b></div>
               {board.slice(0, 5).map((x) => <Link href="/wegrow" className="home-leaderboard-row" key={x.userId}><b className={x.rank <= 3 ? `home-rank-medal medal-${x.rank}` : "home-rank-number"}>{x.rank}</b><span className="home-leaderboard-person"><i>{x.name.split(/\s+/).slice(0,2).map((part) => part[0]).join("").toUpperCase()}</i>{x.name}</span><strong>{x.approvedSeeds}</strong></Link>)}
-              {data && !board.length && <p className="muted">Belum ada Seeds yang disetujui.</p>}
+              {data && !board.length && <p className="muted">No Seeds have been approved yet.</p>}
             </div>
           </section>
         </div>
