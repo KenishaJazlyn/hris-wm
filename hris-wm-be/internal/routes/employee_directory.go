@@ -197,6 +197,18 @@ func directoryDetail(c *gin.Context, a *auth.Service) {
 		return
 	}
 	maskDirectory(&e, a, u)
+	if directoryCan(a, u, "view_personal") {
+		records, err := loadDirectoryProfileRecords(c, a.DB, e.ID)
+		if err != nil {
+			writeError(c, err)
+			return
+		}
+		e.Personal, err = mergeDirectoryProfileRecords(e.Personal, records)
+		if err != nil {
+			writeError(c, err)
+			return
+		}
+	}
 	if e.ManagerID != nil {
 		_ = a.DB.QueryRowContext(c, `SELECT full_name FROM employee_directory WHERE id=$1 AND deleted_at IS NULL`, *e.ManagerID).Scan(&e.ManagerName)
 	}
@@ -415,6 +427,12 @@ func directorySave(c *gin.Context, a *auth.Service, create bool) {
 			}
 		}
 	}
+	cleanPersonal, profileRecords, hasProfileRecords, err := splitDirectoryProfileRecords(e.Personal)
+	if err != nil {
+		fail(c, http.StatusBadRequest, err.Error())
+		return
+	}
+	e.Personal = cleanPersonal
 	if e.ManagerID != nil {
 		var managerExists bool
 		if err := a.DB.QueryRowContext(c, `SELECT EXISTS(SELECT 1 FROM employee_directory WHERE id=$1 AND id<>$2 AND employment_status='Active' AND deleted_at IS NULL)`, *e.ManagerID, c.Param("id")).Scan(&managerExists); err != nil {
@@ -486,6 +504,12 @@ func directorySave(c *gin.Context, a *auth.Service, create bool) {
 			writeError(c, err)
 			return
 		}
+		if hasProfileRecords {
+			if err = persistDirectoryProfileRecords(c, tx, e.ID, profileRecords); err != nil {
+				writeError(c, err)
+				return
+			}
+		}
 		if err = directoryEvent(c, tx, e.ID, u.ID, "employee.created", gin.H{"employeeCode": e.EmployeeCode}); err != nil {
 			writeError(c, err)
 			return
@@ -549,6 +573,12 @@ func directorySave(c *gin.Context, a *auth.Service, create bool) {
 			writeError(c, err)
 			return
 		}
+		if hasProfileRecords {
+			if err = persistDirectoryProfileRecords(c, tx, e.ID, profileRecords); err != nil {
+				writeError(c, err)
+				return
+			}
+		}
 		if _, err = tx.ExecContext(c, `UPDATE users SET name=$2,email=$3,department=$4 WHERE id=(SELECT linked_user_id FROM employee_directory WHERE id=$1)`, e.ID, e.FullName, e.Email, e.Department); err != nil {
 			writeError(c, err)
 			return
@@ -587,6 +617,9 @@ func directorySave(c *gin.Context, a *auth.Service, create bool) {
 		if jsonChanged(beforePayroll, e.Payroll) {
 			changedFields = append(changedFields, "Payroll Information")
 		}
+		if hasProfileRecords {
+			changedFields = append(changedFields, "Profile Records")
+		}
 		if len(changedFields) == 0 {
 			changedFields = append(changedFields, "Data Employee")
 		}
@@ -599,6 +632,18 @@ func directorySave(c *gin.Context, a *auth.Service, create bool) {
 			return
 		}
 		if err = tx.Commit(); err != nil {
+			writeError(c, err)
+			return
+		}
+	}
+	if directoryCan(a, u, "view_personal") {
+		records, err := loadDirectoryProfileRecords(c, a.DB, e.ID)
+		if err != nil {
+			writeError(c, err)
+			return
+		}
+		e.Personal, err = mergeDirectoryProfileRecords(e.Personal, records)
+		if err != nil {
 			writeError(c, err)
 			return
 		}
@@ -868,6 +913,12 @@ func directoryProfileRecords(c *gin.Context, a *auth.Service) {
 			}
 		}
 	}
+	if p.Section != "family" {
+		if err := validateDirectoryProfileRecords(p.Section, p.Rows); err != nil {
+			fail(c, http.StatusBadRequest, err.Error())
+			return
+		}
+	}
 	tx, err := a.DB.BeginTx(c, nil)
 	if err != nil {
 		writeError(c, err)
@@ -894,20 +945,31 @@ func directoryProfileRecords(c *gin.Context, a *auth.Service) {
 		writeError(c, err)
 		return
 	}
-	extra, _ := personal["profileExtra"].(map[string]any)
-	if extra == nil {
-		extra = map[string]any{}
-	}
-	extra[p.Section] = p.Rows
-	personal["profileExtra"] = extra
-	updated, err := json.Marshal(personal)
-	if err != nil {
-		writeError(c, err)
-		return
-	}
-	if _, err = tx.ExecContext(c, `UPDATE employee_directory SET personal=$2::jsonb,version=version+1,updated_at=now() WHERE id=$1`, c.Param("id"), string(updated)); err != nil {
-		writeError(c, err)
-		return
+	if p.Section == "family" {
+		extra, _ := personal["profileExtra"].(map[string]any)
+		if extra == nil {
+			extra = map[string]any{}
+		}
+		extra[p.Section] = p.Rows
+		personal["profileExtra"] = extra
+		updated, marshalErr := json.Marshal(personal)
+		if marshalErr != nil {
+			writeError(c, marshalErr)
+			return
+		}
+		if _, err = tx.ExecContext(c, `UPDATE employee_directory SET personal=$2::jsonb,version=version+1,updated_at=now() WHERE id=$1`, c.Param("id"), string(updated)); err != nil {
+			writeError(c, err)
+			return
+		}
+	} else {
+		if err = replaceDirectoryProfileRecords(c, tx, c.Param("id"), p.Section, p.Rows); err != nil {
+			writeError(c, err)
+			return
+		}
+		if _, err = tx.ExecContext(c, `UPDATE employee_directory SET version=version+1,updated_at=now() WHERE id=$1`, c.Param("id")); err != nil {
+			writeError(c, err)
+			return
+		}
 	}
 	if err = directoryEvent(c, tx, c.Param("id"), u.ID, "employee.profile_"+p.Change, gin.H{"section": p.Section, "recordCount": len(p.Rows)}); err != nil {
 		writeError(c, err)
