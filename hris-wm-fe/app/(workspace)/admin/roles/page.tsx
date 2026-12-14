@@ -23,14 +23,22 @@ type Role = {
 };
 type Permission = { key: string; description: string };
 type User = { id: string; name: string; email: string; systemManaged: boolean; roles: string[] };
-const corePermissionActions = ["view", "create", "update", "delete"];
-function permissionActionColumn(key: string) {
-  const action = key.split(".").at(-1) || "";
-  if (["view", "read", "read_own", "read_queue", "read_all", "list"].includes(action)) return "view";
-  if (action === "create") return "create";
-  if (["update", "edit"].includes(action)) return "update";
-  if (action === "delete") return "delete";
-  return action;
+function permissionAction(key: string) {
+  return key.split(".").at(-1) || "";
+}
+function permissionActionOrder(action: string) {
+  if (["view", "read", "read_own", "read_queue", "read_all", "list"].includes(action)) return 0;
+  if (action === "create") return 1;
+  if (["update", "edit"].includes(action)) return 2;
+  if (action === "delete") return 3;
+  return 4;
+}
+function permissionActionLabel(action: string) {
+  const labels: Record<string, string> = {
+    view: "View", read: "View", read_own: "View Own", read_queue: "View Queue", read_all: "View All", list: "View List",
+    create: "Create", update: "Update", edit: "Edit", delete: "Delete",
+  };
+  return labels[action] || action.replaceAll("_", " ").replace(/\b\w/g, (letter) => letter.toUpperCase());
 }
 export default function RolesPage() {
   const activeTab = useSearchParams().get("tab") === "rbac" ? "rbac" : "roles";
@@ -186,22 +194,20 @@ export default function RolesPage() {
     [permissions, matrixQuery],
   );
   const permissionMatrix = useMemo(() => {
-    const rows = new Map<string, Map<string, Permission[]>>();
+    const rows = new Map<string, Map<string, Permission>>();
     const columns = new Set<string>();
     permissions.filter((p) => `${p.key} ${p.description}`.toLowerCase().includes(matrixQuery.toLowerCase())).forEach((permission) => {
       const parts = permission.key.split(".");
-      const action = permissionActionColumn(permission.key);
+      const action = permissionAction(permission.key);
       parts.pop();
       const module = parts.join(".");
       columns.add(action);
       if (!rows.has(module)) rows.set(module, new Map());
-      const entries = rows.get(module)!;
-      entries.set(action, [...(entries.get(action) ?? []), permission]);
+      rows.get(module)!.set(action, permission);
     });
     const orderedColumns = Array.from(columns).sort((a, b) => {
-      const aCore = corePermissionActions.indexOf(a);
-      const bCore = corePermissionActions.indexOf(b);
-      if (aCore >= 0 || bCore >= 0) return (aCore < 0 ? Infinity : aCore) - (bCore < 0 ? Infinity : bCore);
+      const orderDifference = permissionActionOrder(a) - permissionActionOrder(b);
+      if (orderDifference !== 0) return orderDifference;
       return a.localeCompare(b);
     });
     return { columns: orderedColumns, rows: Array.from(rows.entries()) };
@@ -298,7 +304,7 @@ export default function RolesPage() {
           ) : permissionMatrix.rows.length === 0 ? (
             <EmptyState title="Permission tidak ditemukan" />
           ) : (
-            <div className="table-scroll permission-matrix-scroll"><table className="permission-matrix-table"><thead><tr><th>Module</th>{permissionMatrix.columns.map(action => <th key={action}>{action.replaceAll("_", " ")}</th>)}</tr></thead><tbody>{permissionMatrix.rows.map(([module, entries]) => <tr key={module}><td><strong>{module}</strong></td>{permissionMatrix.columns.map(action => { const cellPermissions = entries.get(action) ?? []; return <td key={action}>{cellPermissions.length ? <div className="permission-matrix-cell">{cellPermissions.map(permission => <label key={permission.key} title={`${permission.key} — ${permission.description}`}><input aria-label={permission.key} type="checkbox" checked={selectedKeys.includes(permission.key)} disabled={selected.systemDefault || busy} onChange={e => setSelectedKeys(keys => e.target.checked ? [...keys, permission.key] : keys.filter(key => key !== permission.key))} /></label>)}</div> : <span className="permission-empty">—</span>}</td>})}</tr>)}</tbody></table></div>
+            <div className="table-scroll permission-matrix-scroll"><table className="permission-matrix-table"><thead><tr><th>Module</th>{permissionMatrix.columns.map(action => <th key={action}>{permissionActionLabel(action)}</th>)}</tr></thead><tbody>{permissionMatrix.rows.map(([module, entries]) => <tr key={module}><td><strong>{module}</strong></td>{permissionMatrix.columns.map(action => { const permission = entries.get(action); return <td key={action}>{permission ? <input aria-label={permission.key} title={`${permission.key} — ${permission.description}`} type="checkbox" checked={selectedKeys.includes(permission.key)} disabled={selected.systemDefault || busy} onChange={e => setSelectedKeys(keys => e.target.checked ? [...keys, permission.key] : keys.filter(key => key !== permission.key))} /> : <span className="permission-empty">—</span>}</td>})}</tr>)}</tbody></table></div>
           )}
           {selected && <div className="rbac-matrix-footer"><button className="btn" type="button" onClick={() => void choose(selected)}>Batal</button><PendingButton className="btn primary" busy={busy} disabled={selected.systemDefault} onClick={() => setConfirmAction("permissions")}>Save Permission</PendingButton></div>}
         </section>
