@@ -30,7 +30,7 @@ export async function api<T>(path: string, method = "GET", body?: unknown): Prom
       sessionExpiryTimer = undefined;
       window.location.replace("/login");
     }
-    throw Object.assign(new Error(envelope.message || "Permintaan gagal."), { status: response.status });
+    throw Object.assign(new Error(envelope.message || "Permintaan gagal."), { status: response.status, data: envelope.data });
   }
   return envelope.data;
 }

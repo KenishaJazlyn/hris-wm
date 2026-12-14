@@ -135,4 +135,4 @@ async function handle(req: NextRequest, context: { params: Promise<{ path: strin
   }
 }
 
-export { handle as GET, handle as POST, handle as PATCH, handle as PUT };
+export { handle as GET, handle as POST, handle as PATCH, handle as PUT, handle as DELETE };

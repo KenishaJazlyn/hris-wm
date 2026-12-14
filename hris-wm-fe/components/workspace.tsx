@@ -100,6 +100,15 @@ export function Workspace({ children }: { children: React.ReactNode }) {
     }
     router.push(item.targetPath);
   }
+  async function markNotificationRead(event: React.MouseEvent<HTMLButtonElement>, item: Notification) {
+    event.preventDefault();
+    event.stopPropagation();
+    if (item.readAt) return;
+    const readAt = new Date().toISOString();
+    setNotifications((current) => current.map((notification) => notification.id === item.id ? { ...notification, readAt } : notification));
+    try { await api(`notifications/${item.id}/read`, "POST", {}); }
+    catch { await refreshNotifications(); }
+  }
   useEffect(() => {
     if (user) refreshNotifications();
   }, [user]);
@@ -276,16 +285,14 @@ export function Workspace({ children }: { children: React.ReactNode }) {
                     </p>
                   ) : (
                     notifications.slice(0, 8).map((item) => (
-                      <Link
+                      <div
                         key={item.id}
-                        href={item.targetPath}
                         className={`admin-notification-item ${item.readAt ? "is-read" : "is-unread"}`}
-                        onClick={(event) => void openNotification(event, item)}
                       >
                         <span className={`admin-notification-icon type-${(item.notificationType ?? "other").replace(/[^a-z0-9_-]/gi, "-")}`}>
                           <AdminIcon name={notificationIcon(item.notificationType)} />
                         </span>
-                        <span>
+                        <Link href={item.targetPath} className="admin-notification-content" onClick={(event) => void openNotification(event, item)}>
                           <strong>{item.title}</strong>
                           <small>{item.body}</small>
                           <em>
@@ -294,8 +301,9 @@ export function Workspace({ children }: { children: React.ReactNode }) {
                               timeStyle: "short",
                             })}
                           </em>
-                        </span>
-                      </Link>
+                        </Link>
+                        {!item.readAt && <button type="button" className="admin-notification-mark-read" aria-label={`Tandai ${item.title} sudah dibaca`} title="Tandai sudah dibaca" onClick={(event) => void markNotificationRead(event, item)}><AdminIcon name="check" /><span>Dibaca</span></button>}
+                      </div>
                     ))
                   )}
                 </div>

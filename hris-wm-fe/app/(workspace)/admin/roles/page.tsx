@@ -73,6 +73,8 @@ export default function RolesPage() {
     [selectedUsers, setSelectedUsers] = useState<string[]>([]),
     [show, setShow] = useState(false),
     [showAssign, setShowAssign] = useState(false),
+    [deleting, setDeleting] = useState<Role | null>(null),
+    [deleteBlocked, setDeleteBlocked] = useState<{ role: Role; count: number; members: { id: string; name: string; email: string }[] } | null>(null),
     [editing, setEditing] = useState<Role | null>(null),
     [confirmAction, setConfirmAction] = useState<
       "assign" | "permissions" | null
@@ -191,6 +193,23 @@ export default function RolesPage() {
       setBusy(false);
     }
   }
+  async function confirmDelete() {
+    if (!deleting) return;
+    setBusy(true);
+    try {
+      await api(`admin/roles/${deleting.id}`, "DELETE");
+      const removed = deleting;
+      setDeleting(null);
+      setDeleteBlocked(null);
+      if (selected?.id === removed.id) { setSelected(null); setSelectedKeys([]); }
+      toast(`Role ${removed.name} berhasil dihapus.`, "success");
+      await load();
+    } catch (e) {
+      const error = e as Error & { status?: number; data?: { memberCount?: number; members?: { id: string; name: string; email: string }[] } };
+      if (error.status === 409 && deleting) setDeleteBlocked({ role: deleting, count: error.data?.memberCount ?? deleting.assignedUsers, members: error.data?.members ?? [] });
+      else toast(error.message);
+    } finally { setBusy(false); }
+  }
   const visible = (roles || []).filter((r) =>
     `${r.name} ${r.description} ${r.key}`
       .toLowerCase()
@@ -282,14 +301,14 @@ export default function RolesPage() {
           ) : visible.length === 0 ? (
             <EmptyState title="Role tidak ditemukan" />
           ) : (
-            <><div className="table-scroll"><table className="roles-table"><thead><tr><th>Roles</th><th>Description</th><th>Assigned users</th><th>Action</th></tr></thead><tbody>{visible.slice((rolePage-1)*10,rolePage*10).map(role => <tr key={role.id} className="clickable-row" tabIndex={0} onClick={()=>void choose(role)} onKeyDown={e=>{if(e.key==="Enter"||e.key===" "){e.preventDefault();void choose(role)}}}><td><strong>{role.name}</strong><br/><span className={`role-badge ${role.systemDefault ? "default" : "custom"}`}>{role.systemDefault ? "System Default" : "Custom"}</span></td><td>{role.description || "—"}</td><td>{role.assignedUsers ?? 0}</td><td><div className="role-item-actions"><button className="btn sm" type="button" onClick={e => {e.stopPropagation();void choose(role)}}>Detail</button>{role.key === "superadmin" ? <span className="muted">System managed</span> : <><button className="btn sm" type="button" onClick={e => {e.stopPropagation();void openAssign(role)}}>Assign</button>{!role.systemDefault && <button className="btn sm" type="button" onClick={e => {e.stopPropagation();setEditing(role); setShow(true); }}>Edit</button>}</>}</div></td></tr>)}</tbody></table></div><div className="admin-pagination"><button className="btn" disabled={rolePage<=1} onClick={()=>setRolePage(rolePage-1)}>Sebelumnya</button><span>Halaman {rolePage} dari {Math.max(1,Math.ceil(visible.length/10))}</span><button className="btn" disabled={rolePage>=Math.ceil(visible.length/10)} onClick={()=>setRolePage(rolePage+1)}>Berikutnya</button></div></>
+            <><div className="table-scroll"><table className="roles-table"><thead><tr><th>Roles</th><th>Description</th><th>Assigned users</th><th>Action</th></tr></thead><tbody>{visible.slice((rolePage-1)*10,rolePage*10).map(role => <tr key={role.id} className="clickable-row" tabIndex={0} onClick={()=>void choose(role)} onKeyDown={e=>{if(e.key==="Enter"||e.key===" "){e.preventDefault();void choose(role)}}}><td><strong>{role.name}</strong><br/><span className={`role-badge ${role.systemDefault ? "default" : "custom"}`}>{role.systemDefault ? "System Default" : "Custom"}</span></td><td>{role.description || "-"}</td><td>{role.assignedUsers ?? 0}</td><td><div className="role-item-actions"><button className="btn sm" type="button" onClick={e => {e.stopPropagation();void choose(role)}}>Detail</button>{role.key === "superadmin" ? <span className="muted">System managed</span> : <><button className="btn sm" type="button" onClick={e => {e.stopPropagation();void openAssign(role)}}>Assign</button>{!role.systemDefault && <><button className="btn sm" type="button" onClick={e => {e.stopPropagation();setEditing(role); setShow(true); }}>Edit</button><button className="btn sm" type="button" onClick={e => {e.stopPropagation();setDeleting(role);setDeleteBlocked(null);}}>Delete</button></>}</>}</div></td></tr>)}</tbody></table></div><div className="admin-pagination"><button className="btn" disabled={rolePage<=1} onClick={()=>setRolePage(rolePage-1)}>Sebelumnya</button><span>Halaman {rolePage} dari {Math.max(1,Math.ceil(visible.length/10))}</span><button className="btn" disabled={rolePage>=Math.ceil(visible.length/10)} onClick={()=>setRolePage(rolePage+1)}>Berikutnya</button></div></>
           )}
         </section>
         <section className="panel permission-matrix-panel">
           <div className="permission-panel-heading">
             <label className="rbac-role-select-label">Edit role<select className="rbac-role-select" value={selected?.id ?? ""} onChange={e => { const role = visible.find(item => item.id === e.target.value); if (role) void choose(role); }}><option value="">Pilih role</option>{visible.map(role => <option key={role.id} value={role.id}>{role.name}</option>)}</select></label>
             <div className="rbac-role-summary"><h2>{selected?.name || "Pilih role"}</h2>{selected && <p>{selected.description || "Tidak ada deskripsi role."}</p>}</div>
-            <div className="rbac-role-actions">{selected && selected.key !== "superadmin" && <><button className="btn" type="button" disabled={selected.systemDefault} onClick={() => { setEditing(selected); setShow(true); }}>Edit details</button><button className="btn" type="button" onClick={() => void openAssign(selected)}>Assign employees</button></>}</div>
+            <div className="rbac-role-actions">{selected && selected.key !== "superadmin" && <><button className="btn" type="button" disabled={selected.systemDefault} onClick={() => { setEditing(selected); setShow(true); }}>Edit details</button><button className="btn" type="button" onClick={() => void openAssign(selected)}>Assign employees</button>{!selected.systemDefault && <button className="btn" type="button" onClick={() => { setDeleting(selected); setDeleteBlocked(null); }}>Delete role</button>}</>}</div>
           </div>
           {selected && (
             <input
@@ -321,6 +340,8 @@ export default function RolesPage() {
           {selected && <div className="rbac-matrix-footer"><button className="btn" type="button" onClick={() => void choose(selected)}>Batal</button><PendingButton className="btn primary" busy={busy} disabled={selected.systemDefault} onClick={() => setConfirmAction("permissions")}>Save Permission</PendingButton></div>}
         </section>
       </div>
+      {deleting && !deleteBlocked && <ConfirmationModal title={`Hapus role ${deleting.name}?`} description={`Role custom “${deleting.name}” akan dihapus permanen dan tidak lagi tersedia untuk assignment.`} confirmLabel="Hapus Role" busy={busy} onCancel={() => setDeleting(null)} onConfirm={() => void confirmDelete()} />}
+      {deleteBlocked && <div className="admin-modal-backdrop"><section className="admin-modal" role="dialog" aria-modal="true"><h2>Role masih digunakan</h2><p>Role <strong>{deleteBlocked.role.name}</strong> masih ditetapkan pada {deleteBlocked.count} akun. Pindahkan anggota melalui HR008 terlebih dahulu.</p>{deleteBlocked.members.length > 0 && <ul>{deleteBlocked.members.map(member => <li key={member.id}>{member.name} · {member.email}</li>)}</ul>}<div className="admin-modal-actions"><button className="btn primary" type="button" onClick={() => { setDeleteBlocked(null); setDeleting(null); }}>Tutup</button></div></section></div>}
       {show && (
         <div className="admin-modal-backdrop">
           <section className="admin-modal" role="dialog" aria-modal="true">

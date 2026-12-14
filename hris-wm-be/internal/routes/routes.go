@@ -292,6 +292,7 @@ func New(a *auth.Service, origins []string) *gin.Engine {
 	roles.GET("/permissions", func(c *gin.Context) { listPermissions(c, a) })
 	roles.POST("/roles", requirePermission(a, "role.manage"), func(c *gin.Context) { createRole(c, a) })
 	roles.PATCH("/roles/:id", requirePermission(a, "role.manage"), func(c *gin.Context) { updateRole(c, a, c.Param("id")) })
+	roles.DELETE("/roles/:id", requirePermission(a, "role.manage"), func(c *gin.Context) { deleteRole(c, a, c.Param("id")) })
 	roles.POST("/roles/:id/assign", requirePermission(a, "role.manage"), func(c *gin.Context) { assignRoleToUsers(c, a, c.Param("id")) })
 	roles.PUT("/roles/:id/permissions", requirePermission(a, "permission.configure"), func(c *gin.Context) { setRolePermissions(c, a, c.Param("id")) })
 	secured.GET("/admin/audit-events", requirePermission(a, "audit.read"), func(c *gin.Context) { listAudit(c, a) })
@@ -1408,6 +1409,82 @@ func updateRole(c *gin.Context, a *auth.Service, id string) {
 	after, _ := json.Marshal(gin.H{"name": p.Name, "description": p.Description})
 	_, _ = a.DB.ExecContext(c, `INSERT INTO audit_events(id,actor_id,action,module,target_type,target_id,before_data,after_data,summary) VALUES($1,$2,'role.updated','system_admin','role',$3,$4,$5,$6)`, ksuid.New().String(), actor.ID, id, before, after, auditDisplaySummary(actor.Name, "role.updated", "role", id, beforeName, before, after))
 	listRoles(c, a)
+}
+
+func deleteRole(c *gin.Context, a *auth.Service, id string) {
+	tx, err := a.DB.BeginTx(c, nil)
+	if err != nil {
+		writeError(c, err)
+		return
+	}
+	defer tx.Rollback()
+	var key, name string
+	var systemDefault bool
+	if err := tx.QueryRowContext(c, `SELECT role_key,name,is_system_default FROM roles WHERE id=$1 FOR UPDATE`, id).Scan(&key, &name, &systemDefault); err != nil {
+		if errors.Is(err, sql.ErrNoRows) {
+			fail(c, 404, "Role tidak ditemukan atau sudah dihapus.")
+			return
+		}
+		writeError(c, err)
+		return
+	}
+	actor, _ := current(c)
+	if systemDefault || key == "superadmin" {
+		_, _ = tx.ExecContext(c, `INSERT INTO audit_events(id,actor_id,action,module,target_type,target_id,after_data,summary) VALUES($1,$2,'role.delete_rejected','system_admin','role',$3,$4,$5)`, ksuid.New().String(), actor.ID, id, []byte(`{"result":"rejected","reason":"system_default"}`), auditDisplaySummary(actor.Name, "role.delete_rejected", "role", id, name, nil, nil))
+		_ = tx.Commit()
+		fail(c, 409, "System Default role tidak dapat dihapus.")
+		return
+	}
+	rows, err := tx.QueryContext(c, `SELECT u.id,u.name,u.email FROM user_roles ur JOIN users u ON u.id=ur.user_id WHERE ur.role_id=$1 ORDER BY u.name`, id)
+	if err != nil {
+		writeError(c, err)
+		return
+	}
+	members := []gin.H{}
+	for rows.Next() {
+		var userID, memberName, email string
+		if err := rows.Scan(&userID, &memberName, &email); err != nil {
+			rows.Close()
+			writeError(c, err)
+			return
+		}
+		members = append(members, gin.H{"id": userID, "name": memberName, "email": email})
+	}
+	if err := rows.Err(); err != nil {
+		rows.Close()
+		writeError(c, err)
+		return
+	}
+	rows.Close()
+	if len(members) > 0 {
+		before, _ := json.Marshal(gin.H{"name": name, "memberCount": len(members), "result": "rejected"})
+		_, _ = tx.ExecContext(c, `INSERT INTO audit_events(id,actor_id,action,module,target_type,target_id,before_data,after_data,summary) VALUES($1,$2,'role.delete_rejected','system_admin','role',$3,$4,$5,$6)`, ksuid.New().String(), actor.ID, id, before, []byte(`{"result":"rejected","reason":"role_in_use"}`), fmt.Sprintf("%s gagal menghapus role %s karena masih digunakan oleh %d akun.", actor.Name, name, len(members)))
+		if err := tx.Commit(); err != nil {
+			writeError(c, err)
+			return
+		}
+		c.AbortWithStatusJSON(409, envelope{409, "Role masih ditetapkan pada akun. Pindahkan anggota melalui HR008 terlebih dahulu.", gin.H{"reason": "role_in_use", "memberCount": len(members), "members": members}, gin.H{"message": "Role masih ditetapkan pada akun."}})
+		return
+	}
+	before, _ := json.Marshal(gin.H{"name": name, "key": key, "result": "deleted"})
+	if _, err := tx.ExecContext(c, `DELETE FROM roles WHERE id=$1 AND is_system_default=false`, id); err != nil {
+		if strings.Contains(strings.ToLower(err.Error()), "foreign key") {
+			fail(c, 409, "Role baru saja ditetapkan pada akun. Hapus assignment melalui HR008 terlebih dahulu.")
+			return
+		}
+		writeError(c, err)
+		return
+	}
+	_, err = tx.ExecContext(c, `INSERT INTO audit_events(id,actor_id,action,module,target_type,target_id,before_data,after_data,summary) VALUES($1,$2,'role.deleted','system_admin','role',$3,$4,$5,$6)`, ksuid.New().String(), actor.ID, id, before, []byte(`{"result":"deleted"}`), fmt.Sprintf("%s menghapus role %s.", actor.Name, name))
+	if err != nil {
+		writeError(c, err)
+		return
+	}
+	if err := tx.Commit(); err != nil {
+		writeError(c, err)
+		return
+	}
+	ok(c, gin.H{"id": id, "name": name, "deleted": true})
 }
 
 func listPermissions(c *gin.Context, a *auth.Service) {
