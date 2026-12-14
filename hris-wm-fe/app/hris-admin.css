@@ -1075,6 +1075,15 @@
 .hris-admin .employee-form-record-group-heading { margin:8px 4px 12px; }
 .hris-admin .employee-form-record-group-heading h2 { margin:0 0 4px; color:var(--ink); font-size:17px; }
 .hris-admin .employee-form-record-group-heading p { margin:0; color:var(--muted); font-size:12px; }
+.hris-admin .employee-create-confirm-modal .admin-modal-head { align-items:center; margin-bottom:12px; }
+.hris-admin .employee-create-confirm-modal .eyebrow { margin:0 0 5px; color:var(--primary); font-size:10px; font-weight:750; letter-spacing:.08em; }
+.hris-admin .employee-create-confirm-modal h2 { font-size:20px; }
+.hris-admin .employee-create-confirm-copy { margin:0 0 16px; color:var(--muted); font-size:13px; }
+.hris-admin .employee-create-confirm-id { display:grid; gap:5px; padding:15px 16px; border:1px solid var(--line); border-radius:10px; background:var(--surface); }
+.hris-admin .employee-create-confirm-id small,.hris-admin .employee-create-confirm-note { color:var(--muted); font-size:12px; }
+.hris-admin .employee-create-confirm-id strong { color:var(--primary); font-size:20px; letter-spacing:.025em; overflow-wrap:anywhere; }
+.hris-admin .employee-create-confirm-note { margin:10px 0 0; }
+.hris-admin .employee-create-confirm-modal .admin-modal-actions { margin-top:18px; padding-top:14px; border-top:1px solid var(--line); }
 .employee-form-record-table { min-width:760px; }
 .employee-form-record-table th { white-space:nowrap; }
 .employee-form-record-table input { box-sizing:border-box; width:100%; min-width:105px; min-height:36px; padding:7px 8px; border:1px solid var(--line); border-radius:7px; background:var(--paper); color:var(--ink); font:inherit; font-size:12px; }

@@ -9,9 +9,10 @@ import (
 	"time"
 )
 
-var normalizedDirectoryRecordSections = []string{"emergency", "formal", "informal", "experience", "additional"}
+var normalizedDirectoryRecordSections = []string{"family", "emergency", "formal", "informal", "experience", "additional"}
 
 var directoryRecordRequired = map[string][]string{
+	"family":     {"name"},
 	"emergency":  {"name", "phone"},
 	"formal":     {"institution"},
 	"informal":   {"name"},
@@ -82,7 +83,7 @@ func validateDirectoryProfileRecords(section string, rows []map[string]string) e
 			}
 		}
 	}
-	dateFields := map[string][]string{"informal": {"date"}, "experience": {"start", "end"}}
+	dateFields := map[string][]string{"family": {"birth"}, "informal": {"date"}, "experience": {"start", "end"}}
 	for _, key := range dateFields[section] {
 		for _, row := range rows {
 			if value := strings.TrimSpace(row[key]); value != "" {
@@ -101,6 +102,8 @@ func replaceDirectoryProfileRecords(ctx context.Context, tx *sql.Tx, employeeID,
 	}
 	var deleteSQL string
 	switch section {
+	case "family":
+		deleteSQL = `DELETE FROM employee_family_members WHERE employee_id=$1`
 	case "emergency":
 		deleteSQL = `DELETE FROM employee_emergency_contacts WHERE employee_id=$1`
 	case "formal", "informal":
@@ -123,6 +126,9 @@ func replaceDirectoryProfileRecords(ctx context.Context, tx *sql.Tx, employeeID,
 		var query string
 		var args []any
 		switch section {
+		case "family":
+			query = `INSERT INTO employee_family_members(employee_id,full_name,relationship,birthdate,gender,occupation,phone_number,sort_order) VALUES($1,$2,$3,NULLIF($4,'')::date,$5,$6,$7,$8)`
+			args = []any{employeeID, strings.TrimSpace(row["name"]), strings.TrimSpace(row["relationship"]), strings.TrimSpace(row["birth"]), strings.TrimSpace(row["gender"]), strings.TrimSpace(row["occupation"]), strings.TrimSpace(row["phone"]), index}
 		case "emergency":
 			query = `INSERT INTO employee_emergency_contacts(employee_id,contact_name,relationship,phone_number,alternative_phone_number,sort_order) VALUES($1,$2,$3,$4,$5,$6)`
 			args = []any{employeeID, strings.TrimSpace(row["name"]), strings.TrimSpace(row["relationship"]), strings.TrimSpace(row["phone"]), strings.TrimSpace(row["alternate"]), index}
@@ -169,6 +175,7 @@ func loadDirectoryProfileRecords(ctx context.Context, db *sql.DB, employeeID str
 		query   string
 		keys    []string
 	}{
+		{"family", `SELECT full_name,relationship,COALESCE(to_char(birthdate,'YYYY-MM-DD'),''),gender,occupation,phone_number FROM employee_family_members WHERE employee_id=$1 ORDER BY sort_order,id`, []string{"name", "relationship", "birth", "gender", "occupation", "phone"}},
 		{"emergency", `SELECT contact_name,relationship,phone_number,alternative_phone_number FROM employee_emergency_contacts WHERE employee_id=$1 ORDER BY sort_order,id`, []string{"name", "relationship", "phone", "alternate"}},
 		{"formal", `SELECT institution_name,degree,field_of_study,period,grade FROM employee_educations WHERE employee_id=$1 AND education_type='formal' ORDER BY sort_order,id`, []string{"institution", "degree", "study", "period", "grade"}},
 		{"informal", `SELECT training_name,organizer,COALESCE(to_char(education_date,'YYYY-MM-DD'),''),certificate_reference FROM employee_educations WHERE employee_id=$1 AND education_type='informal' ORDER BY sort_order,id`, []string{"name", "organizer", "date", "certificate"}},

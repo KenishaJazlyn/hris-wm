@@ -913,11 +913,9 @@ func directoryProfileRecords(c *gin.Context, a *auth.Service) {
 			}
 		}
 	}
-	if p.Section != "family" {
-		if err := validateDirectoryProfileRecords(p.Section, p.Rows); err != nil {
-			fail(c, http.StatusBadRequest, err.Error())
-			return
-		}
+	if err := validateDirectoryProfileRecords(p.Section, p.Rows); err != nil {
+		fail(c, http.StatusBadRequest, err.Error())
+		return
 	}
 	tx, err := a.DB.BeginTx(c, nil)
 	if err != nil {
@@ -925,9 +923,8 @@ func directoryProfileRecords(c *gin.Context, a *auth.Service) {
 		return
 	}
 	defer tx.Rollback()
-	var raw json.RawMessage
 	var version int
-	err = tx.QueryRowContext(c, `SELECT personal,version FROM employee_directory WHERE id=$1 AND deleted_at IS NULL FOR UPDATE`, c.Param("id")).Scan(&raw, &version)
+	err = tx.QueryRowContext(c, `SELECT version FROM employee_directory WHERE id=$1 AND deleted_at IS NULL FOR UPDATE`, c.Param("id")).Scan(&version)
 	if err == sql.ErrNoRows {
 		fail(c, http.StatusNotFound, "Karyawan tidak ditemukan.")
 		return
@@ -940,36 +937,13 @@ func directoryProfileRecords(c *gin.Context, a *auth.Service) {
 		fail(c, http.StatusConflict, "Data employee berubah. Muat ulang sebelum menyimpan.")
 		return
 	}
-	personal := map[string]any{}
-	if err = json.Unmarshal(raw, &personal); err != nil {
+	if err = replaceDirectoryProfileRecords(c, tx, c.Param("id"), p.Section, p.Rows); err != nil {
 		writeError(c, err)
 		return
 	}
-	if p.Section == "family" {
-		extra, _ := personal["profileExtra"].(map[string]any)
-		if extra == nil {
-			extra = map[string]any{}
-		}
-		extra[p.Section] = p.Rows
-		personal["profileExtra"] = extra
-		updated, marshalErr := json.Marshal(personal)
-		if marshalErr != nil {
-			writeError(c, marshalErr)
-			return
-		}
-		if _, err = tx.ExecContext(c, `UPDATE employee_directory SET personal=$2::jsonb,version=version+1,updated_at=now() WHERE id=$1`, c.Param("id"), string(updated)); err != nil {
-			writeError(c, err)
-			return
-		}
-	} else {
-		if err = replaceDirectoryProfileRecords(c, tx, c.Param("id"), p.Section, p.Rows); err != nil {
-			writeError(c, err)
-			return
-		}
-		if _, err = tx.ExecContext(c, `UPDATE employee_directory SET version=version+1,updated_at=now() WHERE id=$1`, c.Param("id")); err != nil {
-			writeError(c, err)
-			return
-		}
+	if _, err = tx.ExecContext(c, `UPDATE employee_directory SET version=version+1,updated_at=now() WHERE id=$1`, c.Param("id")); err != nil {
+		writeError(c, err)
+		return
 	}
 	if err = directoryEvent(c, tx, c.Param("id"), u.ID, "employee.profile_"+p.Change, gin.H{"section": p.Section, "recordCount": len(p.Rows)}); err != nil {
 		writeError(c, err)
