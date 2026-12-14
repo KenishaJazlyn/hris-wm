@@ -40,6 +40,23 @@ function permissionActionLabel(action: string) {
   };
   return labels[action] || action.replaceAll("_", " ").replace(/\b\w/g, (letter) => letter.toUpperCase());
 }
+const permissionModuleMeta: Record<string, { section: string; label: string; description: string }> = {
+  "directory.employees": { section: "Employee Data", label: "Employee Directory", description: "Employee records, work details, and personal information." },
+  manpower: { section: "Employee Services", label: "Manpower Request", description: "Create and review workforce requests and manage their recruitment status." },
+  ga: { section: "Employee Services", label: "General Affairs Request", description: "Submit and review workplace, equipment, and facility requests." },
+  idp: { section: "Employee Services", label: "Individual Development Plan", description: "Submit and review employee development and training plans." },
+  loan: { section: "Employee Services", label: "Employee Loan", description: "Submit and process employee loan requests." },
+  legal: { section: "Employee Services", label: "Legal Request", description: "Submit and process employee legal requests." },
+  referral: { section: "Employee Services", label: "Employee Referral", description: "Submit and review candidate referrals and incentives." },
+  attendance: { section: "Workforce & Programs", label: "Attendance", description: "View attendance, clock in and out, and manage corrections." },
+  wegrow: { section: "Workforce & Programs", label: "WeGrow", description: "Configure activities and review employee submissions." },
+  system: { section: "System Administration", label: "System Settings", description: "Configure system-wide settings and access." },
+  branch: { section: "System Administration", label: "Branch Management", description: "View and manage company branches." },
+  user: { section: "System Administration", label: "User Management", description: "Manage user accounts and role assignments." },
+  role: { section: "System Administration", label: "Role Management", description: "Create roles and manage their permissions." },
+  permission: { section: "System Administration", label: "Permission Management", description: "Configure the permissions assigned to roles." },
+  audit: { section: "System Administration", label: "Audit Trail", description: "View and export administrative activity." },
+};
 export default function RolesPage() {
   const activeTab = useSearchParams().get("tab") === "rbac" ? "rbac" : "roles";
   const toast = useToast();
@@ -179,20 +196,6 @@ export default function RolesPage() {
       .toLowerCase()
       .includes(roleQuery.toLowerCase()),
   );
-  const grouped = useMemo(
-    () =>
-      permissions.reduce<Record<string, Permission[]>>((a, p) => {
-        const m = p.key.split(".")[0];
-        if (
-          `${m} ${p.key} ${p.description}`
-            .toLowerCase()
-            .includes(matrixQuery.toLowerCase())
-        )
-          (a[m] ??= []).push(p);
-        return a;
-      }, {}),
-    [permissions, matrixQuery],
-  );
   const permissionMatrix = useMemo(() => {
     const rows = new Map<string, Map<string, Permission>>();
     const columns = new Set<string>();
@@ -304,7 +307,16 @@ export default function RolesPage() {
           ) : permissionMatrix.rows.length === 0 ? (
             <EmptyState title="Permission tidak ditemukan" />
           ) : (
-            <div className="table-scroll permission-matrix-scroll"><table className="permission-matrix-table"><thead><tr><th>Module</th>{permissionMatrix.columns.map(action => <th key={action}>{permissionActionLabel(action)}</th>)}</tr></thead><tbody>{permissionMatrix.rows.map(([module, entries]) => <tr key={module}><td><strong>{module}</strong></td>{permissionMatrix.columns.map(action => { const permission = entries.get(action); return <td key={action}>{permission ? <input aria-label={permission.key} title={`${permission.key} — ${permission.description}`} type="checkbox" checked={selectedKeys.includes(permission.key)} disabled={selected.systemDefault || busy} onChange={e => setSelectedKeys(keys => e.target.checked ? [...keys, permission.key] : keys.filter(key => key !== permission.key))} /> : <span className="permission-empty">—</span>}</td>})}</tr>)}</tbody></table></div>
+            <div className="permission-module-groups">{Object.entries(permissionMatrix.rows.reduce<Record<string, [string, Map<string, Permission>][]>>((groups, row) => {
+              const [module] = row;
+              const section = permissionModuleMeta[module]?.section ?? "Other Permissions";
+              (groups[section] ??= []).push(row);
+              return groups;
+            }, {})).sort(([a], [b]) => ["Employee Data", "Employee Services", "Workforce & Programs", "System Administration", "Other Permissions"].indexOf(a) - ["Employee Data", "Employee Services", "Workforce & Programs", "System Administration", "Other Permissions"].indexOf(b)).map(([section, modules]) => <section className="permission-section" key={section}><h3>{section}</h3>{modules.map(([module, entries]) => {
+              const meta = permissionModuleMeta[module] ?? { label: module.replaceAll(".", " ").replace(/\b\w/g, letter => letter.toUpperCase()), description: "Permissions for this module." };
+              const modulePermissions = Array.from(entries.entries()).sort(([a], [b]) => permissionActionOrder(a) - permissionActionOrder(b) || a.localeCompare(b));
+              return <article className="permission-module-card" key={module}><div className="permission-module-heading"><h4>{meta.label}</h4><p>{meta.description}</p></div><div className="permission-module-options">{modulePermissions.map(([action, permission]) => <label className="permission-option-card" key={permission.key}><input aria-label={permission.key} type="checkbox" checked={selectedKeys.includes(permission.key)} disabled={selected.systemDefault || busy} onChange={e => setSelectedKeys(keys => e.target.checked ? [...keys, permission.key] : keys.filter(key => key !== permission.key))} /><span><strong>{permissionActionLabel(action)}</strong><small>{permission.description}</small></span></label>)}</div></article>;
+            })}</section>)}</div>
           )}
           {selected && <div className="rbac-matrix-footer"><button className="btn" type="button" onClick={() => void choose(selected)}>Batal</button><PendingButton className="btn primary" busy={busy} disabled={selected.systemDefault} onClick={() => setConfirmAction("permissions")}>Save Permission</PendingButton></div>}
         </section>

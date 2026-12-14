@@ -133,6 +133,23 @@
 .hris-admin .permission-matrix-table th,.hris-admin .permission-matrix-table td { text-align:center; vertical-align:middle; }
 .hris-admin .permission-matrix-table th:first-child,.hris-admin .permission-matrix-table td:first-child { min-width:220px; text-align:left; }
 .hris-admin .permission-matrix-table input { width:19px; height:19px; accent-color:var(--primary); }
+.hris-admin .permission-matrix-option { display:flex; min-width:135px; align-items:flex-start; justify-content:flex-start; gap:8px; text-align:left; font-size:12px; line-height:1.4; color:#536783; cursor:pointer; }
+.hris-admin .permission-matrix-option input { flex:0 0 19px; margin:1px 0 0; }
+.hris-admin .permission-module-groups { display:grid; gap:28px; margin-top:24px; }
+.hris-admin .permission-section { display:grid; gap:12px; }
+.hris-admin .permission-section > h3 { margin:0; color:#8292a9; font-size:13px; font-weight:800; letter-spacing:.12em; text-transform:uppercase; }
+.hris-admin .permission-module-card { display:grid; grid-template-columns:minmax(220px,26%) minmax(0,1fr); overflow:hidden; border:1px solid #dbe5f2; border-radius:20px; background:#fff; }
+.hris-admin .permission-module-heading { padding:24px; background:#f6f9ff; }
+.hris-admin .permission-module-heading h4 { margin:0 0 8px; color:#153b68; font-size:17px; }
+.hris-admin .permission-module-heading p { margin:0; color:#7285a0; font-size:13px; line-height:1.55; }
+.hris-admin .permission-module-options { display:flex; flex-wrap:wrap; align-content:flex-start; gap:10px; padding:18px; }
+.hris-admin .permission-option-card { display:flex; min-width:200px; max-width:310px; flex:1 1 200px; align-items:flex-start; gap:10px; padding:13px 14px; border:1px solid #dbe5f2; border-radius:13px; background:#fff; cursor:pointer; }
+.hris-admin .permission-option-card:has(input:checked) { border-color:#a9c8ff; background:#f2f7ff; }
+.hris-admin .permission-option-card input { flex:0 0 19px; width:19px; height:19px; margin:2px 0 0; accent-color:var(--primary); }
+.hris-admin .permission-option-card span { display:grid; gap:4px; }
+.hris-admin .permission-option-card strong { color:#244b7b; font-size:13px; font-weight:650; }
+.hris-admin .permission-option-card small { color:#6d7f99; font-size:11px; line-height:1.4; }
+@media (max-width:760px) { .hris-admin .permission-module-card { grid-template-columns:1fr; } .hris-admin .permission-module-heading { padding:18px; } }
 .hris-admin .permission-empty { color:#b5bfcc; }
 .hris-admin .roles-table { min-width:720px; }
 .hris-admin .roles-table td { vertical-align:middle; }
