@@ -1021,6 +1021,8 @@
 .employee-profile-fields > div { display:grid; gap:4px; min-width:0; padding:11px 0; border-bottom:1px solid var(--line); overflow-wrap:anywhere; }
 .employee-profile-fields small,.employee-profile-section-head p { color:var(--muted); font-size:11px; }
 .employee-profile-fields strong { font-size:13px; font-weight:600; }
+.employee-profile-fields strong a { color:var(--primary); text-decoration:none; }
+.employee-profile-fields strong a:hover { text-decoration:underline; text-underline-offset:2px; }
 .employee-profile-section-head { display:flex; align-items:center; justify-content:space-between; gap:12px; margin-bottom:10px; }
 .employee-profile-section-head h2 { margin:0; }
 .employee-profile-section-head p { margin:4px 0 0; }
@@ -1064,4 +1066,18 @@
 
 .hris-admin .employee-profile-main > h1 { font-size:20px !important; }
 .hris-admin .employee-profile-identity h1 { font-size:17px !important; }
+
+
+.employee-form-record-scroll { max-height:340px; }
+.hris-admin .employee-form-record-header { display:flex; align-items:flex-start; justify-content:space-between; gap:16px; }
+.hris-admin .employee-form-record-header > div { min-width:0; }
+.hris-admin .employee-form-record-header > button { flex:0 0 auto; margin-left:auto; }
+.hris-admin .employee-form-record-group-heading { margin:8px 4px 12px; }
+.hris-admin .employee-form-record-group-heading h2 { margin:0 0 4px; color:var(--ink); font-size:17px; }
+.hris-admin .employee-form-record-group-heading p { margin:0; color:var(--muted); font-size:12px; }
+.employee-form-record-table { min-width:760px; }
+.employee-form-record-table th { white-space:nowrap; }
+.employee-form-record-table input { box-sizing:border-box; width:100%; min-width:105px; min-height:36px; padding:7px 8px; border:1px solid var(--line); border-radius:7px; background:var(--paper); color:var(--ink); font:inherit; font-size:12px; }
+.employee-form-record-table td:last-child { white-space:nowrap; }
+.employee-form-record-empty { padding:18px !important; color:var(--muted); text-align:center; }
 

@@ -451,14 +451,27 @@ func directorySave(c *gin.Context, a *auth.Service, create bool) {
 			return
 		}
 		defer tx.Rollback()
-		if e.EmployeeCode == "" {
-			e.EmployeeCode, err = nextDirectoryCode(c, tx, *e.BranchID, e.Position)
-			if err != nil {
-				writeError(c, err)
+		if err = lockEmployeeManagerGraph(c, tx); err != nil {
+			writeError(c, err)
+			return
+		}
+		e.EmployeeCode, err = nextDirectoryCode(c, tx, *e.BranchID, e.Position)
+		if err != nil {
+			writeError(c, err)
+			return
+		}
+		e.ID = "emp-" + ksuid.New().String()
+		if e.ManagerID != nil {
+			cycle, cycleErr := directoryManagerCycle(c, tx, e.ID, *e.ManagerID)
+			if cycleErr != nil {
+				writeError(c, cycleErr)
+				return
+			}
+			if cycle {
+				fail(c, http.StatusBadRequest, "Atasan langsung tidak eligible atau membentuk siklus reporting line.")
 				return
 			}
 		}
-		e.ID = "emp-" + ksuid.New().String()
 		if len(e.Personal) == 0 {
 			e.Personal = json.RawMessage(`{}`)
 		}
@@ -497,6 +510,10 @@ func directorySave(c *gin.Context, a *auth.Service, create bool) {
 			return
 		}
 		defer tx.Rollback()
+		if err = lockEmployeeManagerGraph(c, tx); err != nil {
+			writeError(c, err)
+			return
+		}
 		var currentBranch, currentName, currentEmail, currentDepartment, currentPosition, currentType string
 		var currentJoinDate, currentContractEnd sql.NullTime
 		var currentManager sql.NullString
@@ -511,6 +528,17 @@ func directorySave(c *gin.Context, a *auth.Service, create bool) {
 		if currentBranch != *e.BranchID {
 			fail(c, 400, "Perubahan cabang harus dilakukan melalui Transfer Branch.")
 			return
+		}
+		if e.ManagerID != nil {
+			cycle, cycleErr := directoryManagerCycle(c, tx, e.ID, *e.ManagerID)
+			if cycleErr != nil {
+				writeError(c, cycleErr)
+				return
+			}
+			if cycle {
+				fail(c, http.StatusBadRequest, "Atasan langsung tidak eligible atau membentuk siklus reporting line.")
+				return
+			}
 		}
 		err = tx.QueryRowContext(c, `UPDATE employee_directory SET full_name=$2,email=$3,department=$4,position=$5,employment_type=$6,join_date=NULLIF($7,'')::date,contract_end=NULLIF($8,'')::date,manager_id=$9,personal=$10::jsonb,identity=$11::jsonb,payroll=$12::jsonb,version=version+1,updated_at=now() WHERE id=$1 AND version=$13 AND deleted_at IS NULL RETURNING employee_code,employment_status,branch_id,version`, e.ID, e.FullName, e.Email, e.Department, e.Position, e.EmploymentType, dateString(e.JoinDate), dateString(e.ContractEnd), e.ManagerID, jsonValue(e.Personal), jsonValue(e.Identity), jsonValue(e.Payroll), e.Version).Scan(&e.EmployeeCode, &e.EmploymentStatus, &currentBranch, &e.Version)
 		if err == sql.ErrNoRows {
@@ -988,24 +1016,7 @@ func nextDirectoryCode(ctx context.Context, tx *sql.Tx, branchID, position strin
 	if err := tx.QueryRowContext(ctx, `SELECT code FROM branches WHERE id=$1 AND status='Active'`, branchID).Scan(&branchCode); err != nil {
 		return "", err
 	}
-	words := strings.Fields(position)
-	initials := ""
-	for _, word := range words {
-		if len(word) > 0 {
-			initials += strings.ToUpper(word[:1])
-		}
-	}
-	if initials == "" {
-		initials = "EMP"
-	}
-	if len(initials) > 4 {
-		initials = initials[:4]
-	}
-	branchCode = strings.ToUpper(regexp.MustCompile(`[^A-Za-z0-9]`).ReplaceAllString(branchCode, ""))
-	if branchCode == "" {
-		branchCode = "BR"
-	}
-	key := branchCode + "-" + initials
+	key := directoryCodeKey(branchCode, position)
 	for range 1000 {
 		var n int
 		if err := tx.QueryRowContext(ctx, `INSERT INTO employee_code_sequences(sequence_key,next_value) VALUES($1,1) ON CONFLICT(sequence_key) DO UPDATE SET next_value=employee_code_sequences.next_value+1 RETURNING next_value`, key).Scan(&n); err != nil {
@@ -1021,6 +1032,102 @@ func nextDirectoryCode(ctx context.Context, tx *sql.Tx, branchID, position strin
 		}
 	}
 	return "", fmt.Errorf("employee code sequence exhausted for %s", key)
+}
+
+func directoryCodeKey(branchCode, position string) string {
+	initials := ""
+	for _, word := range strings.Fields(position) {
+		if word != "" {
+			initials += strings.ToUpper(string([]rune(word)[0]))
+		}
+	}
+	if initials == "" {
+		initials = "EMP"
+	}
+	runes := []rune(initials)
+	if len(runes) > 4 {
+		initials = string(runes[:4])
+	}
+	branchCode = strings.ToUpper(regexp.MustCompile(`[^A-Za-z0-9]`).ReplaceAllString(branchCode, ""))
+	if branchCode == "" {
+		branchCode = "BR"
+	}
+	return branchCode + "-" + initials
+}
+
+func directoryCodePreview(c *gin.Context, a *auth.Service) {
+	u, _ := current(c)
+	if !directoryCan(a, u, "create") {
+		fail(c, http.StatusForbidden, "Akses membuat employee tidak diizinkan.")
+		return
+	}
+	branchID := strings.TrimSpace(c.Query("branchId"))
+	position := strings.TrimSpace(c.Query("position"))
+	if branchID == "" || position == "" {
+		fail(c, http.StatusBadRequest, "Pilih cabang dan jabatan untuk melihat preview Employee ID.")
+		return
+	}
+	var branchCode string
+	if err := a.DB.QueryRowContext(c, `SELECT code FROM branches WHERE id=$1 AND status='Active'`, branchID).Scan(&branchCode); err == sql.ErrNoRows {
+		fail(c, http.StatusBadRequest, "Cabang aktif tidak ditemukan.")
+		return
+	} else if err != nil {
+		writeError(c, err)
+		return
+	}
+	key := directoryCodeKey(branchCode, position)
+	var next int
+	if err := a.DB.QueryRowContext(c, `SELECT COALESCE((SELECT next_value+1 FROM employee_code_sequences WHERE sequence_key=$1),1)`, key).Scan(&next); err != nil {
+		writeError(c, err)
+		return
+	}
+	for range 1000 {
+		code := fmt.Sprintf("%s-%04d", key, next)
+		var exists bool
+		if err := a.DB.QueryRowContext(c, `SELECT EXISTS(SELECT 1 FROM employee_directory WHERE employee_code=$1)`, code).Scan(&exists); err != nil {
+			writeError(c, err)
+			return
+		}
+		if !exists {
+			ok(c, gin.H{"employeeCode": code})
+			return
+		}
+		next++
+	}
+	fail(c, http.StatusConflict, "Preview Employee ID tidak tersedia.")
+}
+
+func lockEmployeeManagerGraph(ctx context.Context, tx *sql.Tx) error {
+	_, err := tx.ExecContext(ctx, `SELECT pg_advisory_xact_lock(719286432)`)
+	return err
+}
+
+func directoryManagerCycle(ctx context.Context, tx *sql.Tx, employeeID, managerID string) (bool, error) {
+	seen := map[string]struct{}{}
+	current := managerID
+	for current != "" {
+		if current == employeeID {
+			return true, nil
+		}
+		if _, exists := seen[current]; exists {
+			return true, nil
+		}
+		seen[current] = struct{}{}
+		var next sql.NullString
+		err := tx.QueryRowContext(ctx, `SELECT manager_id FROM employee_directory WHERE id=$1 AND employment_status='Active' AND deleted_at IS NULL`, current).Scan(&next)
+		if err == sql.ErrNoRows {
+			return true, nil
+		}
+		if err != nil {
+			return false, err
+		}
+		if next.Valid {
+			current = next.String
+		} else {
+			current = ""
+		}
+	}
+	return false, nil
 }
 
 func validEmail(value string) bool {
@@ -1088,6 +1195,7 @@ func jsonValue(value json.RawMessage) string {
 
 func registerEmployeeDirectoryRoutes(r *gin.RouterGroup, a *auth.Service) {
 	r.GET("/directory/employees", func(c *gin.Context) { directoryList(c, a) })
+	r.GET("/directory/employees/code-preview", func(c *gin.Context) { directoryCodePreview(c, a) })
 	r.POST("/directory/employees", func(c *gin.Context) { directorySave(c, a, true) })
 	r.POST("/directory/employees/import/preview", func(c *gin.Context) { directoryImport(c, a, false) })
 	r.POST("/directory/employees/import", func(c *gin.Context) { directoryImport(c, a, true) })
