@@ -96,15 +96,15 @@ UPDATE employee_directory d SET
   branch_id = s.next_branch_id,
   manager_id = CASE WHEN s.id=s.division_lead_id THEN NULL ELSE s.division_lead_id END,
   email = COALESCE(NULLIF(btrim(s.email),''), 'employee.'||regexp_replace(lower(s.id),'[^a-z0-9]+','-','g')||'@example.test'),
-  join_date = COALESCE(s.join_date, DATE '2020-01-01' + ((s.seed_no*29) % 1800)),
-  contract_end = CASE WHEN s.employment_type IN ('Contract','Intern') THEN COALESCE(s.contract_end,COALESCE(s.join_date,DATE '2020-01-01' + ((s.seed_no*29) % 1800)) + INTERVAL '1 year')::date ELSE s.contract_end END,
+  join_date = COALESCE(s.join_date, DATE '2020-01-01' + (((s.seed_no*29) % 1800)::integer)),
+  contract_end = CASE WHEN s.employment_type IN ('Contract','Intern') THEN COALESCE(s.contract_end,COALESCE(s.join_date,DATE '2020-01-01' + (((s.seed_no*29) % 1800)::integer)) + INTERVAL '1 year')::date ELSE s.contract_end END,
   personal = s.personal || jsonb_build_object(
     'firstName',COALESCE(NULLIF(s.personal->>'firstName',''),split_part(s.full_name,' ',1)),
     'lastName',COALESCE(NULLIF(s.personal->>'lastName',''),NULLIF(regexp_replace(s.full_name,'^\S+\s*',''),''),'Employee'),
     'phone',COALESCE(NULLIF(s.personal->>'phone',''),'0812'||lpad(s.seed_no::text,8,'0')),
     'personalEmail',COALESCE(NULLIF(s.personal->>'personalEmail',''),'demo.employee.'||s.seed_no||'@example.test'),
     'birthPlace',COALESCE(NULLIF(s.personal->>'birthPlace',''),'Jakarta (data demo)'),
-    'birthday',COALESCE(NULLIF(s.personal->>'birthday',''),to_char(DATE '1980-01-01' + ((s.seed_no*37) % 8000),'YYYY-MM-DD')),
+    'birthday',COALESCE(NULLIF(s.personal->>'birthday',''),to_char(DATE '1980-01-01' + (((s.seed_no*37) % 8000)::integer),'YYYY-MM-DD')),
     'gender',COALESCE(NULLIF(s.personal->>'gender',''),CASE WHEN s.seed_no%2=0 THEN 'Perempuan' ELSE 'Laki-laki' END),
     'level',COALESCE(NULLIF(s.personal->>'level',''),'Staff')),
   identity = s.identity || jsonb_build_object(
@@ -145,3 +145,4 @@ GROUP BY next_branch_code,initials
 ON CONFLICT(sequence_key) DO UPDATE SET next_value=GREATEST(employee_code_sequences.next_value,EXCLUDED.next_value);
 
 COMMIT;
+
