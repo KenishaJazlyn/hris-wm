@@ -95,7 +95,7 @@ export default function HomePage() {
   const primaryRole = ["superadmin", "hr_staff", "ga_staff", "line_manager"].find((role) => roles.includes(role)) ?? "employee";
   const permissions = new Set(user?.permissions ?? []);
   const permittedServices = services.filter((service) => service.key === "manpower"
-    ? permissions.has("manpower.read_own") || permissions.has("manpower.read_queue") || permissions.has("manpower.review")
+    ? (roles.includes("line_manager") && permissions.has("manpower.read_own")) || (roles.includes("hr_staff") && (permissions.has("manpower.read_queue") || permissions.has("manpower.review"))) || roles.includes("superadmin")
     : service.key === "ga"
       ? permissions.has("ga.read_own") || permissions.has("ga.read_queue")
       : permissions.has(`${service.key}.read_own`) || permissions.has(`services.${service.key}.read`));
