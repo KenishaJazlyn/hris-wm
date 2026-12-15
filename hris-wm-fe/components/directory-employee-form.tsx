@@ -13,9 +13,10 @@ type Employee = { id: string; employeeCode: string; fullName: string; email: str
 type Branch = { id: string; code: string; name: string; status: string };
 type Division = { id: string; name: string; status: string };
 type FormState = Record<string, string>;
-type RecordKey = "emergency" | "formal" | "informal" | "experience";
+type RecordKey = "family" | "emergency" | "formal" | "informal" | "experience";
 type ProfileRow = Record<string, string>;
 const employeeRecordFields: Record<RecordKey, { title: string; fields: { key: string; label: string; type?: string; required?: boolean }[] }> = {
+  family: { title: "Family Members", fields: [{ key: "name", label: "Full Name", required: true }, { key: "relationship", label: "Relationship" }, { key: "birth", label: "Birthdate", type: "date" }, { key: "gender", label: "Gender" }, { key: "occupation", label: "Occupation" }, { key: "phone", label: "Phone Number", type: "tel" }] },
   emergency: { title: "Emergency Contact", fields: [{ key: "name", label: "Contact Name", required: true }, { key: "relationship", label: "Relationship" }, { key: "phone", label: "Phone Number", type: "tel", required: true }, { key: "alternate", label: "Alternative Phone Number", type: "tel" }] },
   formal: { title: "Formal Education", fields: [{ key: "institution", label: "Institution Name", required: true }, { key: "degree", label: "Degree" }, { key: "study", label: "Field of Study" }, { key: "period", label: "Period" }, { key: "grade", label: "Grade" }] },
   informal: { title: "Informal Education", fields: [{ key: "name", label: "Training Name", required: true }, { key: "organizer", label: "Organizer" }, { key: "date", label: "Date", type: "date" }, { key: "certificate", label: "Certificate / Reference" }] },
@@ -115,9 +116,6 @@ export default function DirectoryEmployeeForm({ employeeId }: { employeeId?: str
         <label className="employee-copy-address"><input type="checkbox" checked={form.domicileSame === "true"} onChange={e => toggleSameAddress(e.target.checked)} /> Alamat domisili sama dengan alamat KTP</label>
         {form.domicileSame !== "true" && <><div className="employee-form-subtitle">Alamat Domisili</div>{addressFields("domicile")}</>}
       </div></section>
-      {recordSection("emergency")}
-      <section className="panel employee-form-section"><header><h2>Education / Employee Record</h2><p>Riwayat pendidikan dan pengalaman dapat ditambahkan sekarang atau diperbarui dari profil employee.</p></header></section>
-      {recordSection("formal")}{recordSection("informal")}{recordSection("experience")}
       <section className="panel employee-form-section"><header><h2>Info Pekerjaan</h2><p>User Account serta permission dikelola terpisah.</p></header><div className="employee-form-grid">
         <label className="employee-form-field"><span>Employee ID · Otomatis</span><input readOnly value={employeeCode} /><small>Nomor tetap setelah karyawan dibuat.</small></label>
         {field("department", "Divisi", "text", true, divisions.filter(d => d.status === "Active" || d.name === form.department).map(d => d.name))}{field("position", "Pekerjaan / Role", "text", true)}{field("level", "Level")}
@@ -130,6 +128,10 @@ export default function DirectoryEmployeeForm({ employeeId }: { employeeId?: str
       <section className="panel employee-form-section"><header><h2>Info Payroll</h2><p>Informasi payroll dan BPJS dibatasi untuk HR / Admin berwenang.</p></header><div className="employee-form-grid">
         {field("bank", "Bank")}{field("bankAccount", "Nomor Rekening")}<label className="employee-form-field"><span>NPWP (menggunakan NIK)</span><input readOnly value={form.nik} /><small>Terisi otomatis dari NIK.</small></label>{field("payrollStatus", "Status Payroll")}<div className="employee-form-subtitle">Informasi BPJS</div>{field("bpjsTk", "BPJS Ketenagakerjaan (TK)")}{field("bpjsHealth", "BPJS Kesehatan")}
       </div></section>
+      {recordSection("family")}
+      {recordSection("emergency")}
+      <section className="panel employee-form-section"><header><h2>Education / Employee Record</h2><p>Riwayat pendidikan dan pengalaman dapat ditambahkan sekarang atau diperbarui dari profil employee.</p></header></section>
+      {recordSection("formal")}{recordSection("informal")}{recordSection("experience")}
       <aside className="employee-next-step"><strong>Selanjutnya: User Account</strong><p>Setelah Employee disimpan, buat akun terpisah dari Account Access. Employee ID menjadi identitas kepegawaian yang tetap.</p></aside>
       <footer className="employee-form-footer"><span>Semua bagian tersimpan sebagai satu master Employee.</span><div><button className="btn" type="button" onClick={leave}>Batal</button><PendingButton className="btn primary" type="submit" busy={busy}>{employeeId ? "Simpan Perubahan" : "Simpan Karyawan"}</PendingButton></div></footer>
     </form>

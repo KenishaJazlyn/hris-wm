@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"database/sql"
+	_ "embed"
 	"encoding/csv"
 	"encoding/json"
 	"fmt"
@@ -20,6 +21,59 @@ import (
 	"github.com/segmentio/ksuid"
 	"hris-wm-be/internal/auth"
 )
+
+//go:embed indonesia-regions.json
+var directoryRegionsData []byte
+
+type directoryRegion struct {
+	Name      string            `json:"name"`
+	Regencies []directoryRegion `json:"regencies"`
+	Districts []directoryRegion `json:"districts"`
+	Villages  []directoryRegion `json:"villages"`
+}
+
+var directoryRegions = func() []directoryRegion {
+	var data struct {
+		Provinces []directoryRegion `json:"provinces"`
+	}
+	if err := json.Unmarshal(directoryRegionsData, &data); err != nil {
+		panic(err)
+	}
+	return data.Provinces
+}()
+
+func directoryAddressValid(identity map[string]any, prefix string) bool {
+	levels := directoryRegions
+	for _, suffix := range []string{"Province", "Regency", "District", "Village"} {
+		name, _ := identity[prefix+suffix].(string)
+		found := false
+		for _, region := range levels {
+			if region.Name != name {
+				continue
+			}
+			found = true
+			switch suffix {
+			case "Province":
+				levels = region.Regencies
+			case "Regency":
+				levels = region.Districts
+			case "District":
+				levels = region.Villages
+			}
+			break
+		}
+		if !found {
+			return false
+		}
+	}
+	return true
+}
+func directoryTodayWIB() string {
+	return time.Now().In(time.FixedZone("WIB", 7*60*60)).Format("2006-01-02")
+}
+func directoryPhoneValid(value string) bool {
+	return regexp.MustCompile(`^\+?[0-9][0-9 ()-]{6,19}[0-9]$`).MatchString(strings.TrimSpace(value))
+}
 
 type directoryEmployee struct {
 	ID               string                  `json:"id"`
@@ -467,7 +521,7 @@ func directorySave(c *gin.Context, a *auth.Service, create bool) {
 			return
 		}
 	}
-	if !validEmail(personalEmail) || strings.TrimSpace(phone) == "" {
+	if !validEmail(personalEmail) || !directoryPhoneValid(phone) {
 		fail(c, 400, "Email pribadi dan nomor handphone wajib diisi dengan format valid.")
 		return
 	}
@@ -515,6 +569,10 @@ func directorySave(c *gin.Context, a *auth.Service, create bool) {
 		addressPrefix = append(addressPrefix, "domicile")
 	}
 	for _, prefix := range addressPrefix {
+		if !directoryAddressValid(identity, prefix) {
+			fail(c, 400, "Hierarki alamat tidak valid. Pilih ulang wilayah sesuai induknya.")
+			return
+		}
 		for _, suffix := range []string{"Province", "Regency", "District", "Village", "Street", "Postal"} {
 			value, _ := identity[prefix+suffix].(string)
 			if strings.TrimSpace(value) == "" {
@@ -723,7 +781,10 @@ func directorySave(c *gin.Context, a *auth.Service, create bool) {
 		if len(changedFields) == 0 {
 			changedFields = append(changedFields, "Data Employee")
 		}
-		if err = directoryEvent(c, tx, e.ID, u.ID, "employee.updated", gin.H{"changedFields": changedFields}); err != nil {
+		if err = directoryEvent(c, tx, e.ID, u.ID, "employee.updated", gin.H{"changedFields": changedFields,
+			"before": gin.H{"fullName": currentName, "email": currentEmail, "department": currentDepartment, "position": currentPosition, "employmentType": currentType, "managerId": currentManager.String},
+			"after":  gin.H{"fullName": e.FullName, "email": e.Email, "department": e.Department, "position": e.Position, "employmentType": e.EmploymentType, "managerId": e.ManagerID},
+		}); err != nil {
 			writeError(c, err)
 			return
 		}
@@ -771,7 +832,7 @@ func directoryTransfer(c *gin.Context, a *auth.Service) {
 		fail(c, 400, "Tanggal efektif dan alasan transfer wajib diisi.")
 		return
 	}
-	today := time.Now().Format("2006-01-02")
+	today := directoryTodayWIB()
 	if p.EffectiveDate < today {
 		fail(c, 400, "Tanggal transfer tidak boleh di masa lalu.")
 		return
@@ -847,7 +908,7 @@ func directoryTransfer(c *gin.Context, a *auth.Service) {
 		return
 	}
 	transferStatus := "Scheduled"
-	if !date.After(time.Now()) {
+	if p.EffectiveDate <= directoryTodayWIB() {
 		transferStatus = "Applied"
 	}
 	ok(c, gin.H{"id": id, "employeeId": c.Param("id"), "fromBranchId": from.String, "toBranchId": p.DestinationBranchID, "effectiveDate": p.EffectiveDate, "status": transferStatus})
@@ -862,14 +923,22 @@ func directoryResign(c *gin.Context, a *auth.Service) {
 	var p struct {
 		EffectiveDate string `json:"effectiveDate"`
 		Reason        string `json:"reason"`
+		Status        string `json:"status"`
 	}
 	if !bind(c, &p) {
 		return
 	}
 	p.Reason = strings.TrimSpace(p.Reason)
+	if p.Status == "" {
+		p.Status = "Resigned"
+	}
+	if p.Status != "Inactive" && p.Status != "Resigned" {
+		fail(c, 400, "Status harus Inactive atau Resigned.")
+		return
+	}
 	resignDate, err := time.Parse("2006-01-02", p.EffectiveDate)
-	if err != nil || p.Reason == "" || len(p.Reason) > 1000 {
-		fail(c, 400, "Tanggal resign dan alasan wajib diisi.")
+	if err != nil || len(p.Reason) > 1000 {
+		fail(c, 400, "Tanggal efektif wajib diisi dan alasan maksimal 1000 karakter.")
 		return
 	}
 	tx, err := a.DB.BeginTx(c, nil)
@@ -908,16 +977,16 @@ func directoryResign(c *gin.Context, a *auth.Service) {
 		fail(c, 409, "Selesaikan transfer cabang yang masih terjadwal sebelum menjadwalkan resign.")
 		return
 	}
-	_, err = tx.ExecContext(c, `UPDATE employee_directory SET resignation_date=$2,resignation_reason=$3,resignation_by=$4,version=version+1,updated_at=now() WHERE id=$1`, c.Param("id"), resignDate, p.Reason, u.ID)
+	_, err = tx.ExecContext(c, `UPDATE employee_directory SET resignation_date=$2,resignation_reason=$3,resignation_by=$4,scheduled_employment_status=$5,version=version+1,updated_at=now() WHERE id=$1`, c.Param("id"), resignDate, p.Reason, u.ID, p.Status)
 	if err != nil {
 		writeError(c, err)
 		return
 	}
-	if err = directoryEvent(c, tx, c.Param("id"), u.ID, "employee.resignation_scheduled", gin.H{"effectiveDate": p.EffectiveDate, "reason": p.Reason}); err != nil {
+	if err = directoryEvent(c, tx, c.Param("id"), u.ID, "employee.status_scheduled", gin.H{"status": p.Status, "effectiveDate": p.EffectiveDate, "reason": p.Reason}); err != nil {
 		writeError(c, err)
 		return
 	}
-	if err = directoryAudit(c, tx, u.ID, "employee.resignation_scheduled", c.Param("id"), p.EffectiveDate+" · "+p.Reason); err != nil {
+	if err = directoryAudit(c, tx, u.ID, "employee.status_scheduled", c.Param("id"), p.Status+" · "+p.EffectiveDate+" · "+p.Reason); err != nil {
 		writeError(c, err)
 		return
 	}
@@ -930,8 +999,8 @@ func directoryResign(c *gin.Context, a *auth.Service) {
 		return
 	}
 	resignationStatus := "Scheduled"
-	if !resignDate.After(time.Now()) {
-		resignationStatus = "Resigned"
+	if p.EffectiveDate <= directoryTodayWIB() {
+		resignationStatus = p.Status
 	}
 	ok(c, gin.H{"employeeId": c.Param("id"), "effectiveDate": p.EffectiveDate, "reason": p.Reason, "status": resignationStatus})
 }
@@ -1060,9 +1129,28 @@ func directoryProfileRecords(c *gin.Context, a *auth.Service) {
 	ok(c, gin.H{"version": version + 1, "rows": p.Rows})
 }
 
+// RunEmployeeTransitions applies scheduled changes even when no user is active.
+func RunEmployeeTransitions(ctx context.Context, db *sql.DB) {
+	ticker := time.NewTicker(time.Minute)
+	defer ticker.Stop()
+	for {
+		runCtx, cancel := context.WithTimeout(ctx, 30*time.Second)
+		err := applyDueEmployeeTransitions(runCtx, db)
+		cancel()
+		if err != nil && ctx.Err() == nil {
+			log.Printf("employee transitions: %v", err)
+		}
+		select {
+		case <-ctx.Done():
+			return
+		case <-ticker.C:
+		}
+	}
+}
+
 func applyDueEmployeeTransitions(ctx context.Context, db *sql.DB) error {
 	var due bool
-	if err := db.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM employee_branch_transfers WHERE status='Scheduled' AND effective_date<=CURRENT_DATE) OR EXISTS(SELECT 1 FROM employee_directory WHERE employment_status='Active' AND resignation_date<=CURRENT_DATE AND resignation_by IS NOT NULL AND deleted_at IS NULL)`).Scan(&due); err != nil {
+	if err := db.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM employee_branch_transfers WHERE status='Scheduled' AND effective_date<=(now() AT TIME ZONE 'Asia/Jakarta')::date) OR EXISTS(SELECT 1 FROM employee_directory WHERE employment_status='Active' AND resignation_date<=(now() AT TIME ZONE 'Asia/Jakarta')::date AND resignation_by IS NOT NULL AND deleted_at IS NULL)`).Scan(&due); err != nil {
 		return err
 	}
 	if !due {
@@ -1074,7 +1162,7 @@ func applyDueEmployeeTransitions(ctx context.Context, db *sql.DB) error {
 	}
 	defer tx.Rollback()
 	type transfer struct{ id, employee, from, to, actor string }
-	rows, err := tx.QueryContext(ctx, `SELECT t.id,t.employee_id,t.from_branch_id,t.to_branch_id,t.created_by FROM employee_branch_transfers t JOIN employee_directory d ON d.id=t.employee_id WHERE t.status='Scheduled' AND t.effective_date<=CURRENT_DATE AND d.employment_status='Active' AND d.deleted_at IS NULL FOR UPDATE OF t SKIP LOCKED`)
+	rows, err := tx.QueryContext(ctx, `SELECT t.id,t.employee_id,t.from_branch_id,t.to_branch_id,t.created_by FROM employee_branch_transfers t JOIN employee_directory d ON d.id=t.employee_id WHERE t.status='Scheduled' AND t.effective_date<=(now() AT TIME ZONE 'Asia/Jakarta')::date AND d.employment_status='Active' AND d.deleted_at IS NULL FOR UPDATE OF t SKIP LOCKED`)
 	if err != nil {
 		return err
 	}
@@ -1110,15 +1198,15 @@ func applyDueEmployeeTransitions(ctx context.Context, db *sql.DB) error {
 			return err
 		}
 	}
-	type resignation struct{ employee, actor, reason string }
-	rrows, err := tx.QueryContext(ctx, `SELECT id,resignation_by,resignation_reason FROM employee_directory WHERE employment_status='Active' AND resignation_date<=CURRENT_DATE AND resignation_by IS NOT NULL AND deleted_at IS NULL FOR UPDATE SKIP LOCKED`)
+	type resignation struct{ employee, actor, reason, target string }
+	rrows, err := tx.QueryContext(ctx, `SELECT id,resignation_by,resignation_reason,COALESCE(scheduled_employment_status,'Resigned') FROM employee_directory WHERE employment_status='Active' AND resignation_date<=(now() AT TIME ZONE 'Asia/Jakarta')::date AND resignation_by IS NOT NULL AND deleted_at IS NULL FOR UPDATE SKIP LOCKED`)
 	if err != nil {
 		return err
 	}
 	resignations := []resignation{}
 	for rrows.Next() {
 		var item resignation
-		if err = rrows.Scan(&item.employee, &item.actor, &item.reason); err != nil {
+		if err = rrows.Scan(&item.employee, &item.actor, &item.reason, &item.target); err != nil {
 			rrows.Close()
 			return err
 		}
@@ -1130,17 +1218,24 @@ func applyDueEmployeeTransitions(ctx context.Context, db *sql.DB) error {
 	}
 	rrows.Close()
 	for _, item := range resignations {
-		if _, err = tx.ExecContext(ctx, `UPDATE employee_directory SET employment_status='Resigned',version=version+1,updated_at=now() WHERE id=$1`, item.employee); err != nil {
+		if _, err = tx.ExecContext(ctx, `UPDATE employee_directory SET employment_status=$2,scheduled_employment_status=NULL,version=version+1,updated_at=now() WHERE id=$1`, item.employee, item.target); err != nil {
 			return err
 		}
 		if _, err = tx.ExecContext(ctx, `UPDATE users SET status='Inactive' WHERE id=(SELECT linked_user_id FROM employee_directory WHERE id=$1)`, item.employee); err != nil {
 			return err
 		}
-		details, _ := json.Marshal(gin.H{"reason": item.reason})
-		if err = directoryEvent(ctx, tx, item.employee, item.actor, "employee.resigned", details); err != nil {
+		if _, err = tx.ExecContext(ctx, `DELETE FROM sessions WHERE user_id=(SELECT linked_user_id FROM employee_directory WHERE id=$1)`, item.employee); err != nil {
 			return err
 		}
-		if err = directoryAudit(ctx, tx, item.actor, "employee.resigned", item.employee, item.reason); err != nil {
+		details, _ := json.Marshal(gin.H{"reason": item.reason, "status": item.target})
+		event := "employee.resigned"
+		if item.target == "Inactive" {
+			event = "employee.inactive"
+		}
+		if err = directoryEvent(ctx, tx, item.employee, item.actor, event, details); err != nil {
+			return err
+		}
+		if err = directoryAudit(ctx, tx, item.actor, event, item.employee, item.reason); err != nil {
 			return err
 		}
 	}

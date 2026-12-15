@@ -161,6 +161,7 @@ export default function EmployeeDetailPage() {
     const payload = action === "transfer"
       ? { destinationBranchId: String(form.get("destinationBranchId") || ""), effectiveDate: String(form.get("effectiveDate") || ""), reason: String(form.get("reason") || "").trim() }
       : { effectiveDate: String(form.get("effectiveDate") || ""), reason: String(form.get("reason") || "").trim() };
+    if (!window.confirm(`Konfirmasi ${action === "transfer" ? "transfer ke " + (branches.find(branch => branch.id === payload.destinationBranchId)?.name || "") : "resign"} untuk ${employee.fullName}, efektif ${payload.effectiveDate} WIB?`)) return;
     setBusy(true);
     try { await api(`directory/employees/${encodeURIComponent(employee.id)}/${action}`, "POST", payload); setAction(null); await refresh(); toast(action === "transfer" ? "Transfer cabang tersimpan." : "Resign tersimpan.", "success"); }
     catch (error) { toast((error as Error).message); }
