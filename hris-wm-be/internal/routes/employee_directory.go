@@ -210,7 +210,7 @@ func directoryExport(c *gin.Context, a *auth.Service) {
 	department, kind := strings.TrimSpace(c.Query("department")), strings.TrimSpace(c.Query("type"))
 	rows, err := a.DB.QueryContext(c, `SELECT d.employee_code,d.full_name,d.email,d.department,COALESCE(b.name,''),d.position,d.employment_type,d.employment_status,TO_CHAR(d.join_date,'YYYY-MM-DD'),TO_CHAR(d.contract_end,'YYYY-MM-DD'),d.personal::text,d.identity::text,d.payroll::text FROM employee_directory d LEFT JOIN branches b ON b.id=d.branch_id WHERE d.deleted_at IS NULL AND ($1='' OR lower(d.full_name||' '||d.employee_code||' '||d.email||' '||d.position||' '||d.department) LIKE $1) AND ($2='all' OR d.employment_status=$2) AND ($3='' OR d.branch_id=$3) AND ($4='' OR d.department=$4) AND ($5='' OR d.employment_type=$5) ORDER BY d.full_name,d.employee_code`, q, status, branch, department, kind)
 	if err != nil {
-		_, _ = a.DB.ExecContext(c, `INSERT INTO audit_events(id,actor_id,action,module,target_type,summary) VALUES($1,$2,'employee.export_failed','employee_directory','employee_export',$3)`, ksuid.New().String(), u.ID, "Employee export gagal: backend query error.")
+		_, _ = a.DB.ExecContext(c, `INSERT INTO audit_events(id,actor_id,action,module,target_type,target_id,summary) VALUES($1,$2,'employee.export_failed','employee_directory','employee_export','employee_directory',$3)`, ksuid.New().String(), u.ID, "Employee export gagal: backend query error.")
 		writeError(c, err)
 		return
 	}
@@ -253,18 +253,18 @@ func directoryExport(c *gin.Context, a *auth.Service) {
 		count++
 	}
 	if err = rows.Err(); err != nil {
-		_, _ = a.DB.ExecContext(c, `INSERT INTO audit_events(id,actor_id,action,module,target_type,summary) VALUES($1,$2,'employee.export_failed','employee_directory','employee_export',$3)`, ksuid.New().String(), u.ID, "Employee export gagal saat membaca hasil.")
+		_, _ = a.DB.ExecContext(c, `INSERT INTO audit_events(id,actor_id,action,module,target_type,target_id,summary) VALUES($1,$2,'employee.export_failed','employee_directory','employee_export','employee_directory',$3)`, ksuid.New().String(), u.ID, "Employee export gagal saat membaca hasil.")
 		writeError(c, err)
 		return
 	}
 	w.Flush()
 	if err = w.Error(); err != nil {
-		_, _ = a.DB.ExecContext(c, `INSERT INTO audit_events(id,actor_id,action,module,target_type,summary) VALUES($1,$2,'employee.export_failed','employee_directory','employee_export',$3)`, ksuid.New().String(), u.ID, "Employee export gagal saat membuat CSV.")
+		_, _ = a.DB.ExecContext(c, `INSERT INTO audit_events(id,actor_id,action,module,target_type,target_id,summary) VALUES($1,$2,'employee.export_failed','employee_directory','employee_export','employee_directory',$3)`, ksuid.New().String(), u.ID, "Employee export gagal saat membuat CSV.")
 		writeError(c, err)
 		return
 	}
 	filterSummary := url.Values{"q": {c.Query("q")}, "branch": {branch}, "department": {department}, "status": {status}, "type": {kind}}.Encode()
-	if _, err = a.DB.ExecContext(c, `INSERT INTO audit_events(id,actor_id,action,module,target_type,summary) VALUES($1,$2,'employee.export_succeeded','employee_directory','employee_export',$3)`, ksuid.New().String(), u.ID, fmt.Sprintf("Employee export berhasil; rows=%d; private=%t; filters=%s", count, includePrivate, filterSummary)); err != nil {
+	if _, err = a.DB.ExecContext(c, `INSERT INTO audit_events(id,actor_id,action,module,target_type,target_id,summary) VALUES($1,$2,'employee.export_succeeded','employee_directory','employee_export','employee_directory',$3)`, ksuid.New().String(), u.ID, fmt.Sprintf("Employee export berhasil; rows=%d; private=%t; filters=%s", count, includePrivate, filterSummary)); err != nil {
 		fail(c, http.StatusInternalServerError, "Audit export gagal disimpan; file tidak dibuat.")
 		return
 	}
