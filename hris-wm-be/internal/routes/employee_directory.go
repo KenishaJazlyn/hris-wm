@@ -7,6 +7,7 @@ import (
 	"encoding/csv"
 	"encoding/json"
 	"fmt"
+	"log"
 	"net/http"
 	"net/mail"
 	"net/url"
@@ -265,6 +266,7 @@ func directoryExport(c *gin.Context, a *auth.Service) {
 	}
 	filterSummary := url.Values{"q": {c.Query("q")}, "branch": {branch}, "department": {department}, "status": {status}, "type": {kind}}.Encode()
 	if _, err = a.DB.ExecContext(c, `INSERT INTO audit_events(id,actor_id,action,module,target_type,target_id,summary) VALUES($1,$2,'employee.export_succeeded','employee_directory','employee_export','employee_directory',$3)`, ksuid.New().String(), u.ID, fmt.Sprintf("Employee export berhasil; rows=%d; private=%t; filters=%s", count, includePrivate, filterSummary)); err != nil {
+		log.Printf("employee export audit insert failed: %v", err)
 		fail(c, http.StatusInternalServerError, "Audit export gagal disimpan; file tidak dibuat.")
 		return
 	}
