@@ -4,7 +4,7 @@ import { FormEvent, ReactNode, useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
 import { AdminIcon, ConfirmationModal, EmptyState, LoadingState, PendingButton } from "@/components/admin-ui";
 import { PageBanner } from "@/components/workspace";
-import { api } from "@/lib/api";
+import { api, downloadEmployeeExport } from "@/lib/api";
 import { useToast } from "@/components/toast";
 import { DirectoryImport } from "@/components/directory-import";
 
@@ -58,6 +58,7 @@ export default function DirectoryPage() {
   const [busy, setBusy] = useState(false);
   const [importOpen, setImportOpen] = useState(false);
   const [openEmployeeMenu,setOpenEmployeeMenu]=useState<string|null>(null);
+  const [exporting,setExporting]=useState(false);
   const toast = useToast();
   const router = useRouter();
   const canCreate = permissions.includes("user.manage") || permissions.includes("directory.employees.create");
@@ -123,13 +124,16 @@ export default function DirectoryPage() {
     finally { setBusy(false); }
   }
 
-  function exportCSV() {
-    const header = ["employeeCode", "fullName", "email", "department", "branch", "position", "employmentType", "employmentStatus", "joinDate"];
-    const rows = result?.items ?? [];
-    const quote = (value: unknown) => `"${String(value ?? "").replaceAll('"', '""')}"`;
-    const csv = [header, ...rows.map((employee) => [employee.employeeCode, employee.fullName, employee.email, employee.department, employee.branchName, employee.position, employee.employmentType, employee.employmentStatus, employee.joinDate])].map((row) => row.map(quote).join(",")).join("\r\n");
-    const url = URL.createObjectURL(new Blob([csv], { type: "text/csv;charset=utf-8" }));
-    const link = document.createElement("a"); link.href = url; link.download = "employee_directory.csv"; link.click(); URL.revokeObjectURL(url);
+  async function exportCSV() {
+    if (exporting) return;
+    setExporting(true);
+    try {
+      const params = new URLSearchParams({ q: query, status, branch: branch === "all" ? "" : branch, department: department === "all" ? "" : department, type: employmentType === "all" ? "" : employmentType });
+      const count = await downloadEmployeeExport(params.toString());
+      if (!count) toast("Tidak ada employee yang sesuai filter export.");
+      else toast(`Export ${count} employee berhasil diunduh.`, "success");
+    } catch (error) { toast((error as Error).message); }
+    finally { setExporting(false); }
   }
 
   const grouped = orgEmployees.reduce<Record<string, Employee[]>>((groups, employee) => { const key = employee.department?.trim() || "Belum ditentukan"; (groups[key] ??= []).push(employee); return groups; }, {});
@@ -149,7 +153,7 @@ export default function DirectoryPage() {
     return "other";
   };
   return <>
-    <PageBanner eyebrow="PEOPLE" title="Employee Directory" description="Cari dan kelola data dasar karyawan." action={<div className="directory-banner-buttons">{canExport && <button className="btn" type="button" onClick={exportCSV}>Export CSV</button>}{canImport && <button className="btn" type="button" onClick={()=>setImportOpen(true)}>Import CSV</button>}{canCreate && <button className="btn primary" type="button" onClick={() => router.push("/directory/new")}><AdminIcon name="users" /> Tambah karyawan</button>}</div>} />
+    <PageBanner eyebrow="PEOPLE" title="Employee Directory" description="Cari dan kelola data dasar karyawan." action={<div className="directory-banner-buttons">{canExport && <button className="btn" type="button" disabled={exporting} onClick={() => void exportCSV()}>{exporting ? "Exporting…" : "Export CSV"}</button>}{canImport && <button className="btn" type="button" onClick={()=>setImportOpen(true)}>Import CSV</button>}{canCreate && <button className="btn primary" type="button" onClick={() => router.push("/directory/new")}><AdminIcon name="users" /> Tambah karyawan</button>}</div>} />
     <nav className="directory-tabs" aria-label="Employee Directory views"><button type="button" className={activeTab === "directory" ? "active" : ""} aria-current={activeTab === "directory" ? "page" : undefined} onClick={() => setActiveTab("directory")}><AdminIcon name="users" />Directory</button><button type="button" className={activeTab === "organization" ? "active" : ""} aria-current={activeTab === "organization" ? "page" : undefined} onClick={() => setActiveTab("organization")}>Organization Chart</button></nav>
     {activeTab === "directory" ? <>
     <div className="directory-summary" aria-label="Ringkasan karyawan">{([ ["Total karyawan", result?.summary.total], ["Active", result?.summary.active], ["Resigned", result?.summary.resigned], ["New joiner (90 hari)", result?.summary.newJoiners] ] as const).map(([label, value]) => <section className="panel directory-summary-card" key={label}><span>{label}</span><strong>{value ?? "—"}</strong></section>)}</div>

@@ -1242,3 +1242,102 @@ func registerEmployeeDirectoryRoutes(r *gin.RouterGroup, a *auth.Service) {
 	r.POST("/directory/employees/:id/resign", func(c *gin.Context) { directoryResign(c, a) })
 	r.DELETE("/directory/employees/:id", func(c *gin.Context) { directoryDelete(c, a) })
 }
+	"encoding/csv"
+	"net/url"
+func csvSafe(value string) string {
+	trimmed := strings.TrimLeft(value, "\t\r\n ")
+	if strings.HasPrefix(trimmed, "=") || strings.HasPrefix(trimmed, "+") || strings.HasPrefix(trimmed, "-") || strings.HasPrefix(trimmed, "@") {
+		return "'" + value
+	}
+	return value
+}
+
+func directoryExport(c *gin.Context, a *auth.Service) {
+	u, _ := current(c)
+	if !directoryCan(a, u, "export") {
+		fail(c, http.StatusForbidden, "Akses export direktori tidak diizinkan.")
+		return
+	}
+	includePrivate := a.Can(u, "user.manage") || a.Can(u, "directory.employees.export_private")
+	branch := strings.TrimSpace(c.Query("branch"))
+	if u.BranchID != nil && !a.Can(u, "user.manage") {
+		if branch != "" && branch != *u.BranchID {
+			branch = "__denied__"
+		} else {
+			branch = *u.BranchID
+		}
+	}
+	q := "%" + strings.ToLower(strings.TrimSpace(c.Query("q"))) + "%"
+	status := c.DefaultQuery("status", "all")
+	if !includePrivate && !directoryCan(a, u, "edit") && !directoryCan(a, u, "view_personal") && !directoryCan(a, u, "view_identity") && !directoryCan(a, u, "view_payroll") {
+		status = "Active"
+	}
+	department, kind := strings.TrimSpace(c.Query("department")), strings.TrimSpace(c.Query("type"))
+	rows, err := a.DB.QueryContext(c, `SELECT d.employee_code,d.full_name,d.email,d.department,COALESCE(b.name,''),d.position,d.employment_type,d.employment_status,TO_CHAR(d.join_date,'YYYY-MM-DD'),TO_CHAR(d.contract_end,'YYYY-MM-DD'),d.personal::text,d.identity::text,d.payroll::text FROM employee_directory d LEFT JOIN branches b ON b.id=d.branch_id WHERE d.deleted_at IS NULL AND ($1='' OR lower(d.full_name||' '||d.employee_code||' '||d.email||' '||d.position||' '||d.department) LIKE $1) AND ($2='all' OR d.employment_status=$2) AND ($3='' OR d.branch_id=$3) AND ($4='' OR d.department=$4) AND ($5='' OR d.employment_type=$5) ORDER BY d.full_name,d.employee_code`, q, status, branch, department, kind)
+	if err != nil {
+		_, _ = a.DB.ExecContext(c, `INSERT INTO audit_events(id,actor_id,action,module,target_type,summary) VALUES($1,$2,'employee.export_failed','employee_directory','employee_export',$3)`, ksuid.New().String(), u.ID, "Employee export gagal: backend query error.")
+		writeError(c, err)
+		return
+	}
+	defer rows.Close()
+	buffer := &bytes.Buffer{}
+	buffer.Write([]byte{0xEF, 0xBB, 0xBF})
+	w := csv.NewWriter(buffer)
+	header := []string{"Employee ID", "Nama", "Email", "Divisi", "Branch", "Jabatan", "Tipe Kerja", "Status", "Tanggal Bergabung", "Akhir Kontrak"}
+	if includePrivate {
+		header = append(header, "Personal", "Identity", "Payroll")
+	}
+	if err = w.Write(header); err != nil {
+		writeError(c, err)
+		return
+	}
+	count := 0
+	for rows.Next() {
+		var values [13]sql.NullString
+		args := make([]any, len(values))
+		for i := range values {
+			args[i] = &values[i]
+		}
+		if err = rows.Scan(args...); err != nil {
+			writeError(c, err)
+			return
+		}
+		record := make([]string, 0, len(header))
+		for i := 0; i < 10; i++ {
+			record = append(record, csvSafe(values[i].String))
+		}
+		if includePrivate {
+			for i := 10; i < 13; i++ {
+				record = append(record, csvSafe(values[i].String))
+			}
+		}
+		if err = w.Write(record); err != nil {
+			writeError(c, err)
+			return
+		}
+		count++
+	}
+	if err = rows.Err(); err != nil {
+		_, _ = a.DB.ExecContext(c, `INSERT INTO audit_events(id,actor_id,action,module,target_type,summary) VALUES($1,$2,'employee.export_failed','employee_directory','employee_export',$3)`, ksuid.New().String(), u.ID, "Employee export gagal saat membaca hasil.")
+		writeError(c, err)
+		return
+	}
+	w.Flush()
+	if err = w.Error(); err != nil {
+		_, _ = a.DB.ExecContext(c, `INSERT INTO audit_events(id,actor_id,action,module,target_type,summary) VALUES($1,$2,'employee.export_failed','employee_directory','employee_export',$3)`, ksuid.New().String(), u.ID, "Employee export gagal saat membuat CSV.")
+		writeError(c, err)
+		return
+	}
+	filterSummary := url.Values{"q": {c.Query("q")}, "branch": {branch}, "department": {department}, "status": {status}, "type": {kind}}.Encode()
+	if _, err = a.DB.ExecContext(c, `INSERT INTO audit_events(id,actor_id,action,module,target_type,summary) VALUES($1,$2,'employee.export_succeeded','employee_directory','employee_export',$3)`, ksuid.New().String(), u.ID, fmt.Sprintf("Employee export berhasil; rows=%d; private=%t; filters=%s", count, includePrivate, filterSummary)); err != nil {
+		fail(c, http.StatusInternalServerError, "Audit export gagal disimpan; file tidak dibuat.")
+		return
+	}
+	c.Header("Content-Type", "text/csv; charset=utf-8")
+	c.Header("Content-Disposition", `attachment; filename="employee_directory.csv"`)
+	c.Header("Cache-Control", "private, no-store")
+	c.Header("X-Export-Rows", strconv.Itoa(count))
+	c.Data(http.StatusOK, "text/csv; charset=utf-8", buffer.Bytes())
+}
+
+	r.GET("/directory/employees/export", func(c *gin.Context) { directoryExport(c, a) })

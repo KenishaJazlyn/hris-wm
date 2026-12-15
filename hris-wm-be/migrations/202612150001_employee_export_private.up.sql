@@ -1,0 +1,2 @@
+INSERT INTO permissions(id,permission_key,description) VALUES ('perm_directory_export_private','directory.employees.export_private','Export private employee fields.') ON CONFLICT(permission_key) DO NOTHING;
+INSERT INTO role_permissions(role_id,permission_id) SELECT r.id,p.id FROM roles r JOIN permissions p ON p.permission_key='directory.employees.export_private' WHERE r.role_key IN ('superadmin','hr_staff') ON CONFLICT DO NOTHING;

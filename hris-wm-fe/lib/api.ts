@@ -34,3 +34,22 @@ export async function api<T>(path: string, method = "GET", body?: unknown): Prom
   }
   return envelope.data;
 }
+
+export async function downloadEmployeeExport(search: string): Promise<number> {
+  const response = await fetch(`/api/hris/directory/employees/export${search ? `?${search}` : ""}`, { cache: "no-store" });
+  if (!response.ok) {
+    const body = await response.json() as Envelope<unknown>;
+    throw Object.assign(new Error(body.message || "Export gagal."), { status: response.status });
+  }
+  const count = Number(response.headers.get("X-Export-Rows") || 0);
+  if (!count) return 0;
+  const blob = await response.blob();
+  if (!blob.size) throw new Error("File export kosong atau gagal dibuat.");
+  const url = URL.createObjectURL(blob);
+  const link = document.createElement("a");
+  link.href = url;
+  link.download = "employee_directory.csv";
+  link.click();
+  URL.revokeObjectURL(url);
+  return count;
+}

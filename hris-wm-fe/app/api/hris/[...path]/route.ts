@@ -3,7 +3,7 @@ import { NextRequest, NextResponse } from "next/server";
 
 type Envelope<T> = { status: number; message: string; data: T; error: { message: string } | null };
 type Tokens = { accessToken: string; refreshToken: string; accessExpiresIn: number; refreshExpiresIn: number; user: unknown };
-const allowed = /^(auth\/(login|refresh|logout|session|change-password)|me|home|my-requests|notifications(?:\/stream|\/read-all|\/[^/]+\/read)?|branches|divisions|directory\/(users|employees(?:\/import(?:\/preview)?|\/[^/]+(?:\/(transfer|resign))?)?)|attendance\/(shift-types(?:\/[^/]+)?|employees|me|shifts(?:\/import)?|locations(?:\/[^/]+(?:\/qr)?)?|clock|corrections(?:\/[^/]+(?:\/(decision|events))?)?|report|periods(?:\/[^/]+\/publish)?)|admin\/(users(?:\/summary|\/eligible-employees(?:\/[^/]+)?|\/[^/]+(?:\/(activate|deactivate|roles|resend-activation))?)?|roles(?:\/[^/]+(?:\/(permissions|assign))?)?|permissions|audit-events|divisions(?:\/[^/]+)?|branches(?:\/[^/]+)?|ga\/damage-types(?:\/[^/]+)?)|manpower\/(drafts|requests(?:\/[^/]+(?:\/(submit|approval-actions|recruitment-actions))?)?)|ga\/(damage-types|requests(?:\/[^/]+(?:\/(start-review|approve|reject|request-revision|resubmit|attachments\/[^/]+))?)?)|idp\/requests(?:\/[^/]+(?:\/(start-review|approve|reject|request-revision|resubmit))?)?|wegrow\/(activities(?:\/[^/]+)?|evidence|submissions(?:\/[^/]+(?:\/(approve|reject|request-revision))?)?|leaderboard|cutoff))$/;
+const allowed = /^(auth\/(login|refresh|logout|session|change-password)|me|home|my-requests|notifications(?:\/stream|\/read-all|\/[^/]+\/read)?|branches|divisions|directory\/(users|employees(?:\/export|\/import(?:\/preview)?|\/[^/]+(?:\/(transfer|resign))?)?)|attendance\/(shift-types(?:\/[^/]+)?|employees|me|shifts(?:\/import)?|locations(?:\/[^/]+(?:\/qr)?)?|clock|corrections(?:\/[^/]+(?:\/(decision|events))?)?|report|periods(?:\/[^/]+\/publish)?)|admin\/(users(?:\/summary|\/eligible-employees(?:\/[^/]+)?|\/[^/]+(?:\/(activate|deactivate|roles|resend-activation))?)?|roles(?:\/[^/]+(?:\/(permissions|assign))?)?|permissions|audit-events|divisions(?:\/[^/]+)?|branches(?:\/[^/]+)?|ga\/damage-types(?:\/[^/]+)?)|manpower\/(drafts|requests(?:\/[^/]+(?:\/(submit|approval-actions|recruitment-actions))?)?)|ga\/(damage-types|requests(?:\/[^/]+(?:\/(start-review|approve|reject|request-revision|resubmit|attachments\/[^/]+))?)?)|idp\/requests(?:\/[^/]+(?:\/(start-review|approve|reject|request-revision|resubmit))?)?|wegrow\/(activities(?:\/[^/]+)?|evidence|submissions(?:\/[^/]+(?:\/(approve|reject|request-revision))?)?|leaderboard|cutoff))$/;
 const fail = (status: number, message: string) => NextResponse.json({ status, message, data: null, error: { message } }, { status, headers: { "Cache-Control": "no-store" } });
 
 function remainingSessionSeconds(token?: string) {
@@ -117,6 +117,17 @@ async function handle(req: NextRequest, context: { params: Promise<{ path: strin
     }
     if (path === "notifications/stream") {
       const response = new NextResponse(upstream.body, { status: upstream.status, headers: { "Content-Type": "text/event-stream", "Cache-Control": "no-cache, no-transform", "X-Accel-Buffering": "no", Connection: "keep-alive" } });
+      if (rotated) setTokens(response, rotated);
+      return attachSessionExpiry(response, rotated?.refreshToken ?? jar.get("hris_refresh")?.value);
+    }
+    if (path === "directory/employees/export") {
+      if (!upstream.ok) {
+        const body = await upstream.json() as Envelope<unknown>;
+      const response = NextResponse.json(body, { status: upstream.status, headers: { "Cache-Control": "no-store", ...(path === "directory/employees/export" && upstream.headers.get("x-export-rows") ? { "X-Export-Rows": upstream.headers.get("x-export-rows")! } : {}) } });
+        if (rotated) setTokens(response, rotated);
+        return attachSessionExpiry(response, rotated?.refreshToken ?? jar.get("hris_refresh")?.value);
+      }
+      const response = new NextResponse(upstream.body, { status: upstream.status, headers: { "Content-Type": upstream.headers.get("content-type") || "text/csv; charset=utf-8", "Content-Disposition": upstream.headers.get("content-disposition") || "attachment; filename=employee_directory.csv", "Cache-Control": "private, no-store", "X-Export-Rows": upstream.headers.get("x-export-rows") || "0" } });
       if (rotated) setTokens(response, rotated);
       return attachSessionExpiry(response, rotated?.refreshToken ?? jar.get("hris_refresh")?.value);
     }
