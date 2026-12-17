@@ -990,6 +990,12 @@ func directoryResign(c *gin.Context, a *auth.Service) {
 		writeError(c, err)
 		return
 	}
+	// Record the scheduling event before committing so a same-day transition
+	// can be applied without failing due to a missing history actor.
+	if err = directoryEvent(c, tx, c.Param("id"), u.ID, "employee.status_scheduled", gin.H{"status": p.Status, "effectiveDate": p.EffectiveDate, "reason": p.Reason}); err != nil {
+		writeError(c, err)
+		return
+	}
 	if err = tx.Commit(); err != nil {
 		writeError(c, err)
 		return
