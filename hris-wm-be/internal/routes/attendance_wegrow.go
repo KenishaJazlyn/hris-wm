@@ -84,7 +84,7 @@ func awardAttendanceStreaks(ctx context.Context, tx *sql.Tx, ownerID string) (in
 	rows, err := tx.QueryContext(ctx, `SELECT s.work_date::text,s.is_off,
  EXISTS(SELECT 1 FROM attendance_events e WHERE e.employee_id=s.employee_id AND e.work_date=s.work_date AND e.event_type='IN') OR
  EXISTS(SELECT 1 FROM attendance_corrections x WHERE x.employee_id=s.employee_id AND x.work_date=s.work_date AND x.event_type='IN' AND x.status='Approved')
- FROM attendance_shifts s JOIN attendance_shift_periods p ON p.branch_id=s.branch_id AND p.month_start=date_trunc('month',s.work_date)::date AND p.status='Published'
+ FROM attendance_effective_shifts s
  WHERE s.employee_id=$1 AND s.work_date<=$2::date ORDER BY s.work_date`, ownerID, attendanceToday())
 	if err != nil {
 		return 0, err

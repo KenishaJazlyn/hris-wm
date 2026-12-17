@@ -68,6 +68,7 @@ func registerAttendanceRoutes(r *gin.RouterGroup, a *auth.Service) {
 	r.GET("/attendance/report", attendanceAccess(a, "attendance.review", true), func(c *gin.Context) { attendanceReport(c, a) })
 	r.GET("/attendance/logs", attendanceAccess(a, "attendance.review", true), func(c *gin.Context) { attendanceLogs(c, a) })
 	r.GET("/attendance/periods", attendanceAccess(a, "attendance.review", true), func(c *gin.Context) { attendancePeriods(c, a) })
+	r.GET("/attendance/periods/:id/publish-preview", attendanceAccess(a, "attendance.manage", true), func(c *gin.Context) { attendancePublishPreview(c, a) })
 	r.POST("/attendance/periods/:id/publish", attendanceAccess(a, "attendance.manage", true), func(c *gin.Context) { attendancePublishPeriod(c, a) })
 }
 
@@ -135,7 +136,7 @@ func attendanceMe(c *gin.Context, a *auth.Service) {
 		return
 	}
 	shifts := []gin.H{}
-	rows, err := a.DB.QueryContext(c, `SELECT s.id,s.work_date::text,s.branch_id,b.name,COALESCE(to_char(s.start_time,'HH24:MI'),''),COALESCE(to_char(s.end_time,'HH24:MI'),''),s.is_off,s.version,COALESCE(l.radius_m,0) FROM attendance_shifts s JOIN branches b ON b.id=s.branch_id LEFT JOIN attendance_locations l ON l.branch_id=s.branch_id LEFT JOIN attendance_shift_periods p ON p.branch_id=s.branch_id AND p.month_start=date_trunc('month',s.work_date)::date WHERE (p.status='Published' OR s.source='fixed') AND s.employee_id=$1 AND s.work_date >= $2::date AND s.work_date < $3::date ORDER BY s.work_date`, u.ID, m+"-01", end)
+	rows, err := a.DB.QueryContext(c, `SELECT s.id,s.work_date::text,s.branch_id,b.name,COALESCE(to_char(s.start_time,'HH24:MI'),''),COALESCE(to_char(s.end_time,'HH24:MI'),''),s.is_off,s.version,COALESCE(l.radius_m,0) FROM attendance_effective_shifts s JOIN branches b ON b.id=s.branch_id LEFT JOIN attendance_locations l ON l.branch_id=s.branch_id WHERE s.employee_id=$1 AND s.work_date >= $2::date AND s.work_date < $3::date ORDER BY s.work_date`, u.ID, m+"-01", end)
 	if err != nil {
 		writeError(c, err)
 		return
@@ -272,7 +273,7 @@ func attendanceSaveShift(c *gin.Context, a *auth.Service) {
 	if !bind(c, &p) {
 		return
 	}
-	if !attendanceDate(p.WorkDate) || p.WorkDate < attendanceToday() || p.EmployeeID == "" || p.BranchID == "" || (!p.Off && (!attendanceTime(p.Start) || !attendanceTime(p.End))) {
+	if !attendanceDate(p.WorkDate) || p.WorkDate < attendanceToday() || p.EmployeeID == "" || p.BranchID == "" || (!p.Off && (!attendanceTime(p.Start) || !attendanceTime(p.End) || p.End <= p.Start)) {
 		fail(c, 400, "Data shift tidak valid atau tanggal sudah lewat.")
 		return
 	}
@@ -311,8 +312,8 @@ func attendanceSaveShift(c *gin.Context, a *auth.Service) {
 		writeError(c, err)
 		return
 	}
-	if periodStatus != "Draft" {
-		fail(c, 409, "Jadwal bulan ini sudah dipublikasi.")
+	if periodStatus != "Draft" && periodStatus != "Published" {
+		fail(c, 409, "Status periode tidak valid.")
 		return
 	}
 	err = tx.QueryRowContext(c, `INSERT INTO attendance_shifts(id,employee_id,work_date,branch_id,start_time,end_time,is_off,updated_by) VALUES($1,$2,$3,$4,$5,$6,$7,$8) ON CONFLICT(employee_id,work_date) DO UPDATE SET start_time=EXCLUDED.start_time,end_time=EXCLUDED.end_time,is_off=EXCLUDED.is_off,updated_by=EXCLUDED.updated_by,updated_at=now(),version=attendance_shifts.version+1 WHERE attendance_shifts.version=$9 AND attendance_shifts.branch_id=EXCLUDED.branch_id RETURNING id,version`, ksuid.New().String(), p.EmployeeID, p.WorkDate, p.BranchID, start, end, p.Off, u.ID, p.Version).Scan(&id, &version)
@@ -321,6 +322,10 @@ func attendanceSaveShift(c *gin.Context, a *auth.Service) {
 		return
 	}
 	if err != nil {
+		writeError(c, err)
+		return
+	}
+	if _, err = tx.ExecContext(c, `UPDATE attendance_shift_periods SET version=version+1,updated_at=now() WHERE branch_id=$1 AND month_start=$2::date`, p.BranchID, monthStart); err != nil {
 		writeError(c, err)
 		return
 	}
@@ -483,7 +488,7 @@ func attendanceClock(c *gin.Context, a *auth.Service) {
 	}
 	var branch string
 	var off bool
-	err = a.DB.QueryRowContext(c, `SELECT s.branch_id,s.is_off FROM attendance_shifts s JOIN branches b ON b.id=s.branch_id LEFT JOIN attendance_shift_periods p ON p.branch_id=s.branch_id AND p.month_start=date_trunc('month',s.work_date)::date WHERE (p.status='Published' OR s.source='fixed') AND s.employee_id=$1 AND s.work_date=$2`, u.ID, today).Scan(&branch, &off)
+	err = a.DB.QueryRowContext(c, `SELECT s.branch_id,s.is_off FROM attendance_effective_shifts s JOIN branches b ON b.id=s.branch_id WHERE s.employee_id=$1 AND s.work_date=$2`, u.ID, today).Scan(&branch, &off)
 	if err == sql.ErrNoRows {
 		fail(c, 422, "Jadwal hari ini belum tersedia.")
 		return
@@ -562,7 +567,7 @@ func attendanceCreateCorrection(c *gin.Context, a *auth.Service) {
 		return
 	}
 	var hasShift bool
-	err := a.DB.QueryRowContext(c, `SELECT EXISTS(SELECT 1 FROM attendance_shifts s LEFT JOIN attendance_shift_periods p ON p.branch_id=s.branch_id AND p.month_start=date_trunc('month',s.work_date)::date WHERE (p.status='Published' OR s.source='fixed') AND s.employee_id=$1 AND s.work_date=$2 AND NOT s.is_off)`, u.ID, p.WorkDate).Scan(&hasShift)
+	err := a.DB.QueryRowContext(c, `SELECT EXISTS(SELECT 1 FROM attendance_effective_shifts s WHERE s.employee_id=$1 AND s.work_date=$2 AND NOT s.is_off)`, u.ID, p.WorkDate).Scan(&hasShift)
 	if err != nil {
 		writeError(c, err)
 		return
@@ -662,7 +667,7 @@ func attendanceCreateCorrectionsBatch(c *gin.Context, a *auth.Service) {
 	}
 	defer tx.Rollback()
 	var hasShift bool
-	err = tx.QueryRowContext(c, `SELECT EXISTS(SELECT 1 FROM attendance_shifts s LEFT JOIN attendance_shift_periods p ON p.branch_id=s.branch_id AND p.month_start=date_trunc('month',s.work_date)::date WHERE (p.status='Published' OR s.source='fixed') AND s.employee_id=$1 AND s.work_date=$2 AND NOT s.is_off)`, u.ID, p.WorkDate).Scan(&hasShift)
+	err = tx.QueryRowContext(c, `SELECT EXISTS(SELECT 1 FROM attendance_effective_shifts s WHERE s.employee_id=$1 AND s.work_date=$2 AND NOT s.is_off)`, u.ID, p.WorkDate).Scan(&hasShift)
 	if err != nil {
 		writeError(c, err)
 		return

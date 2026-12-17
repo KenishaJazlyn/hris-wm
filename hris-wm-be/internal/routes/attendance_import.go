@@ -40,7 +40,7 @@ func attendanceImportShifts(c *gin.Context, a *auth.Service) {
 			branchID = e.BranchID
 		}
 		key := e.EmployeeID + "|" + e.WorkDate
-		if branchID == "" || (e.BranchID != "" && e.BranchID != branchID) || e.EmployeeID == "" || !attendanceDate(e.WorkDate) || e.WorkDate[:7] != p.Month || e.WorkDate < attendanceToday() || !e.Off && (!attendanceTime(e.Start) || !attendanceTime(e.End)) || seen[key] {
+		if branchID == "" || (e.BranchID != "" && e.BranchID != branchID) || e.EmployeeID == "" || !attendanceDate(e.WorkDate) || e.WorkDate[:7] != p.Month || e.WorkDate < attendanceToday() || !e.Off && (!attendanceTime(e.Start) || !attendanceTime(e.End) || e.End <= e.Start) || seen[key] {
 			fail(c, 400, "Baris import tidak valid, duplikat, atau tanggal sudah lewat.")
 			return
 		}
@@ -81,8 +81,8 @@ func attendanceImportShifts(c *gin.Context, a *auth.Service) {
 			writeError(c, err)
 			return
 		}
-		if status != "Draft" {
-			fail(c, 409, "Periode sudah dipublikasi.")
+		if status != "Draft" && status != "Published" {
+			fail(c, 409, "Status periode tidak valid.")
 			return
 		}
 		eligibleRows, queryErr := tx.QueryContext(c, `SELECT u.id,to_char(day.work_date,'YYYY-MM-DD')
@@ -140,6 +140,12 @@ func attendanceImportShifts(c *gin.Context, a *auth.Service) {
 		n, _ := result.RowsAffected()
 		if n != 1 {
 			fail(c, 409, "Ada shift yang berubah atau berasal dari cabang lain. Unggah ulang CSV setelah memuat data terbaru.")
+			return
+		}
+	}
+	for _, branchID := range orderedBranches {
+		if _, err = tx.ExecContext(c, `UPDATE attendance_shift_periods SET version=version+1,updated_at=now() WHERE branch_id=$1 AND month_start=$2::date`, branchID, monthStart); err != nil {
+			writeError(c, err)
 			return
 		}
 	}

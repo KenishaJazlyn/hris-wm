@@ -9,6 +9,7 @@ type Branch = { id: string; name: string; scheduleType?: string; status?: string
 type Employee = { id: string; name: string; branchId?: string; joinDate?: string };
 type ShiftType = { code: string; name: string; start: string; end: string; off?: boolean };
 type Entry = { employeeId: string; branchId: string; workDate: string; start: string; end: string; off: boolean; version: number };
+type PublishPreview = { id: string; branchName: string; month: string; version: number; publishedVersion: number; employees: number; eligibleDates: number; missing: number; invalid: number; changed: number; attended: number; canPublish: boolean };
 type Props = {
   month: string; setMonth: (month: string) => void; branches: Branch[]; employees: Employee[];
   shifts: Shift[]; periods: ShiftPeriod[]; busy: boolean; actionError: string; canEdit: boolean; today: string;
@@ -49,6 +50,8 @@ export function ShiftPlanner({ month, setMonth, branches, employees, shifts, per
   const [error, setError] = useState("");
   const [reading, setReading] = useState(false);
   const [confirmPublish, setConfirmPublish] = useState(false);
+  const [publishPreview, setPublishPreview] = useState<PublishPreview[]>([]);
+  const [previewBusy, setPreviewBusy] = useState(false);
   useEffect(() => {
     if (canEdit) api<{ items: ShiftType[] }>("attendance/shift-types")
       .then(result => setTypes(result.items ?? []))
@@ -71,15 +74,14 @@ export function ShiftPlanner({ month, setMonth, branches, employees, shifts, per
   const selected = visible.find(item => item.id === employeeId) ?? visible[0];
   const assigned = shifts.filter(item => item.workDate.startsWith(month) && monthly.some(option => option.id === item.branchId) && (!branch || item.branchId === branch));
   const byDate = new Map(assigned.map(item => [item.employeeId + "|" + item.workDate, item]));
-  const draftPeriods = periods.filter(item => item.month.startsWith(month) && item.status === "Draft" && (!branch || item.branchId === branch));
-  const published = new Set(periods.filter(item => item.month.startsWith(month) && item.status === "Published").map(item => item.branchId));
+  const draftPeriods = periods.filter(item => item.month.startsWith(month) && (item.status === "Draft" || item.version > item.publishedVersion) && (!branch || item.branchId === branch));
   const header = ["employee_id", "full_name", ...dates.map(date => `${date} (${weekdays[(new Date(date + "T12:00:00Z").getUTCDay() + 6) % 7]})`)];
   const lookup = (employee: Employee, date: string) => byDate.get(employee.id + "|" + date);
   const shiftType = (shift?: Shift) => shift && types.find(type => shift.off ? type.off : !type.off && type.start === shift.start && type.end === shift.end);
-  const editable = (employee: Employee, date: string) => canEdit && !busy && date >= today && (!employee.joinDate || date >= employee.joinDate) && !!employee.branchId && !published.has(employee.branchId);
+  const editable = (employee: Employee, date: string) => canEdit && !busy && date >= today && (!employee.joinDate || date >= employee.joinDate) && !!employee.branchId;
 
   function download() {
-    const lines = [header, ...scoped.map(employee => [employee.id, /^[=+\-@]/.test(employee.name) ? "'" + employee.name : employee.name, ...dates.map(date => date >= today && !published.has(employee.branchId ?? "") && (!employee.joinDate || date >= employee.joinDate) ? shiftType(lookup(employee, date))?.code ?? "" : "")]), ["# Legend", ...types.map(type => `${type.code}=${type.name}${type.off ? " (Off)" : ` (${type.start}-${type.end})`}`)]];
+    const lines = [header, ...scoped.map(employee => [employee.id, /^[=+\-@]/.test(employee.name) ? "'" + employee.name : employee.name, ...dates.map(date => date >= today && (!employee.joinDate || date >= employee.joinDate) ? shiftType(lookup(employee, date))?.code ?? "" : "")]), ["# Legend", ...types.map(type => `${type.code}=${type.name}${type.off ? " (Off)" : ` (${type.start}-${type.end})`}`)]];
     const url = URL.createObjectURL(new Blob(["\uFEFF", lines.map(line => line.map(csvCell).join(";")).join("\r\n")], { type: "text/csv;charset=utf-8" }));
     const link = document.createElement("a");
     link.href = url; link.download = "monthly-shifts-" + month + ".csv"; document.body.appendChild(link); link.click(); link.remove();
@@ -125,6 +127,15 @@ export function ShiftPlanner({ month, setMonth, branches, employees, shifts, per
     finally { setReading(false); }
   }
 
+  async function openPublishPreview() {
+    setError(""); setPreviewBusy(true);
+    try {
+      const summaries = await Promise.all(draftPeriods.map(period => api<PublishPreview>(`attendance/periods/${period.id}/publish-preview`)));
+      setPublishPreview(summaries); setConfirmPublish(true);
+    } catch (cause) { setError((cause as Error).message); }
+    finally { setPreviewBusy(false); }
+  }
+
   function cell(employee: Employee, date: string, showDay = false) {
     const existing = lookup(employee, date);
     const type = shiftType(existing);
@@ -137,7 +148,7 @@ export function ShiftPlanner({ month, setMonth, branches, employees, shifts, per
   }
 
   return <section className="panel attendance-planner">
-    <div className="list-toolbar"><div><h2>Monthly Shift Planner</h2><p>{assigned.length} shift terisi · {draftPeriods.reduce((total, item) => total + item.shiftCount, 0)} shift draft</p></div></div>
+    <div className="list-toolbar"><div><h2>Monthly Shift Planner</h2><p>{assigned.length} shift terisi · {draftPeriods.reduce((total, item) => total + item.shiftCount, 0)} shift draft/revisi</p></div></div>
     <div className="attendance-actions attendance-filters">
       <label>Period<input type="month" value={month} onChange={event => event.target.value && setMonth(event.target.value)} /></label>
       <label>Branch<select value={branch} onChange={event => { setBranch(event.target.value); setEmployeeId(""); setPage(1); }}><option value="">All branches</option>{monthly.map(item => <option key={item.id} value={item.id}>{item.name}</option>)}</select></label>
@@ -145,10 +156,11 @@ export function ShiftPlanner({ month, setMonth, branches, employees, shifts, per
     </div>
     {canEdit && <div className="attendance-actions">
       <button className="btn" disabled={!scoped.length || !types.length || busy} onClick={download}>Download Template</button>
-      <button className="btn" disabled={!types.length || !scoped.some(employee => employee.branchId && !published.has(employee.branchId)) || busy} onClick={() => { setPreview([]); setPreviewIssues([]); setError(""); setUpload(true); }}>Upload CSV</button>
-      <button className="btn primary" disabled={busy || !draftPeriods.length} onClick={() => { setError(""); setConfirmPublish(true); }}>Publish Schedule</button>
+      <button className="btn" disabled={!types.length || !scoped.length || busy} onClick={() => { setPreview([]); setPreviewIssues([]); setError(""); setUpload(true); }}>Upload CSV</button>
+      <button className="btn primary" disabled={busy || previewBusy || !draftPeriods.length} onClick={() => void openPublishPreview()}>{previewBusy ? "Memeriksa…" : "Publish Schedule"}</button>
     </div>}
-    {canEdit && (!scoped.length || (branch && published.has(branch))) && <p className="muted" role="status">{!monthly.length ? "Belum ada cabang aktif dengan Monthly Schedule." : !scoped.length ? "Belum ada employee aktif pada periode tersebut." : "Jadwal cabang ini sudah dipublikasi; upload CSV tidak tersedia."}</p>}
+    {canEdit && !scoped.length && <p className="muted" role="status">{!monthly.length ? "Belum ada cabang aktif dengan Monthly Schedule." : "Belum ada employee aktif pada periode tersebut."}</p>}
+    {periods.some(item => item.month.startsWith(month) && item.status === "Published" && item.version > item.publishedVersion && (!branch || item.branchId === branch)) && <p className="attendance-alert" role="status">Ada revisi draft. My Shift dan attendance tetap memakai versi published sebelumnya sampai re-publish.</p>}
     <p className="muted">Pilih All branches untuk mengunduh atau mengunggah CSV seluruh cabang Monthly Schedule. Isi kode shift pada tanggal yang ingin disimpan; kosongkan tanggal lainnya. Klik tanggal untuk mengubah draft.</p>
     <div className="attendance-legend">{types.map(type => <span key={type.code}><b>{type.code}</b> {type.name}{type.off ? "" : " " + type.start + "–" + type.end}</span>)}</div>
     {(error || actionError) && !upload && !edit && <p className="form-error" role="alert">{error || actionError}</p>}
@@ -181,11 +193,10 @@ export function ShiftPlanner({ month, setMonth, branches, employees, shifts, per
       {!!preview.length && <div className="table-scroll"><table><thead><tr><th>Employee</th><th>Tanggal</th><th>Shift</th><th>Status</th></tr></thead><tbody>{preview.slice(0, 100).map(entry => <tr key={entry.employeeId + entry.workDate}><td>{scoped.find(employee => employee.id === entry.employeeId)?.name}</td><td>{entry.workDate}</td><td>{entry.off ? "O · Off" : `${entry.start}–${entry.end}`}</td><td>{entry.version ? "Update" : "New"}</td></tr>)}</tbody></table>{preview.length > 100 && <p>Menampilkan 100 dari {preview.length} shift.</p>}</div>}
       <div className="admin-modal-actions"><button className="btn" disabled={busy || reading} onClick={() => { setUpload(false); setError(""); }}>Cancel</button><button className="btn primary" disabled={busy || reading || !preview.length || !!previewIssues.length} onClick={() => void act(() => api("attendance/shifts/import", "POST", { branchId: branch, month, entries: preview }), "Shift diimpor sebagai draft.").then(ok => { if (ok) setUpload(false); })}>Save Draft</button></div>
     </section></div>}
-    {confirmPublish && <ConfirmationModal title="Publikasikan jadwal?" description={`Jadwal untuk ${draftPeriods.map(item => item.branchName).join(", ")} akan dikunci setelah dipublikasikan.`} confirmLabel="Publikasikan" busy={busy} onCancel={() => setConfirmPublish(false)} onConfirm={() => {
-      setConfirmPublish(false);
+    {confirmPublish && <ConfirmationModal title="Publikasikan jadwal?" description="Periksa kelengkapan dan dampak perubahan sebelum menerbitkan roster resmi." confirmLabel="Publikasikan" busy={busy} confirmDisabled={publishPreview.some(item => !item.canPublish)} onCancel={() => setConfirmPublish(false)} onConfirm={() => {
       void act(async () => {
-        for (const period of draftPeriods) await api("attendance/periods/" + period.id + "/publish", "POST", { version: period.version });
-      }, "Jadwal dipublikasikan.");
-    }} />}
+        for (const item of publishPreview) await api("attendance/periods/" + item.id + "/publish", "POST", { version: item.version });
+      }, "Jadwal dipublikasikan.").then(ok => { if (ok) setConfirmPublish(false); });
+    }}><div>{publishPreview.map(item => <div key={item.id}><strong>{item.branchName} · {item.month}</strong><p>{item.employees} employee · {item.eligibleDates} tanggal eligible · {item.missing} sel kosong · {item.invalid} sel invalid · {item.changed} shift berubah</p><p>Versi draft {item.version} → published {item.publishedVersion || "belum ada"}. {item.publishedVersion ? "Ini akan mengganti roster resmi untuk tanggal terkait." : "Ini publikasi pertama."}</p>{item.attended > 0 && <p className="attendance-alert">{item.attended} perubahan menyentuh tanggal dengan presensi; publish diblokir agar riwayat tidak berubah.</p>}{!item.canPublish && <p className="form-error">Publish diblokir. Lengkapi tanggal eligible, perbaiki sel invalid, dan selesaikan konflik presensi.</p>}</div>)}{publishPreview.length > 1 && <p className="attendance-alert">Cabang dipublikasikan satu per satu; jika salah satu gagal, cabang yang sudah berhasil tetap terbit.</p>}</div></ConfirmationModal>}
   </section>;
 }
