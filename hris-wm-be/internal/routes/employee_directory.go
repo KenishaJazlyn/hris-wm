@@ -990,19 +990,15 @@ func directoryResign(c *gin.Context, a *auth.Service) {
 		writeError(c, err)
 		return
 	}
-	// Record the scheduling event before committing so a same-day transition
-	// can be applied without failing due to a missing history actor.
-	if err = directoryEvent(c, tx, c.Param("id"), u.ID, "employee.status_scheduled", gin.H{"status": p.Status, "effectiveDate": p.EffectiveDate, "reason": p.Reason}); err != nil {
-		writeError(c, err)
-		return
-	}
 	if err = tx.Commit(); err != nil {
 		writeError(c, err)
 		return
 	}
 	if err = applyDueEmployeeTransitions(c.Request.Context(), a.DB); err != nil {
-		writeError(c, err)
-		return
+		// The resignation schedule is already committed. Leave the transition
+		// for the background worker to retry instead of returning a misleading
+		// 500 that may cause the client to submit the schedule again.
+		log.Printf("employee resignation transition pending: employee=%s error=%v", c.Param("id"), err)
 	}
 	resignationStatus := "Scheduled"
 	if p.EffectiveDate <= directoryTodayWIB() {
