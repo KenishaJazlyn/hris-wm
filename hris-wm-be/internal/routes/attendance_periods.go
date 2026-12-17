@@ -76,7 +76,7 @@ func attendancePublishPreview(c *gin.Context, a *auth.Service) {
 		writeError(c, err)
 		return
 	}
-	ok(c, gin.H{"id": c.Param("id"), "branchId": branch, "branchName": branchName, "month": month[:7], "status": status, "version": version, "publishedVersion": publishedVersion, "employees": employees, "eligibleDates": eligibleDates, "missing": missing, "invalid": invalid, "changed": changed, "attended": attended, "canPublish": missing == 0 && invalid == 0 && attended == 0 && eligibleDates > 0 && (status == "Draft" || version > publishedVersion)})
+	ok(c, gin.H{"id": c.Param("id"), "branchId": branch, "branchName": branchName, "month": month[:7], "status": status, "version": version, "publishedVersion": publishedVersion, "employees": employees, "eligibleDates": eligibleDates, "missing": missing, "invalid": invalid, "changed": changed, "attended": attended, "canPublish": missing == 0 && invalid == 0 && eligibleDates > 0 && (status == "Draft" || version > publishedVersion)})
 }
 
 func attendancePublishPeriod(c *gin.Context, a *auth.Service) {
@@ -151,16 +151,31 @@ func attendancePublishPeriod(c *gin.Context, a *auth.Service) {
 		writeError(c, err)
 		return
 	}
-	if attendedChanges > 0 {
-		fail(c, 422, "Revisi menyentuh tanggal yang sudah memiliki presensi. Selesaikan konflik sebelum publish.")
-		return
-	}
-	_, err = tx.ExecContext(c, `DELETE FROM attendance_published_shifts WHERE branch_id=$1 AND work_date>=$2::date AND work_date<($2::date+interval '1 month')`, branch, month)
+	// Preserve attended dates and discard their proposed draft changes in the same transaction.
+	_, err = tx.ExecContext(c, `UPDATE attendance_shifts s SET start_time=old.start_time,end_time=old.end_time,is_off=old.is_off,version=s.version+1,updated_at=now()
+	 FROM attendance_published_shifts old WHERE old.employee_id=s.employee_id AND old.work_date=s.work_date
+	 AND s.branch_id=$1 AND s.work_date>=$2::date AND s.work_date<($2::date+interval '1 month')
+	 AND EXISTS(SELECT 1 FROM attendance_events ev WHERE ev.employee_id=s.employee_id AND ev.work_date=s.work_date)
+	 AND (s.start_time,s.end_time,s.is_off) IS DISTINCT FROM (old.start_time,old.end_time,old.is_off)`, branch, month)
 	if err != nil {
 		writeError(c, err)
 		return
 	}
-	_, err = tx.ExecContext(c, `INSERT INTO attendance_published_shifts SELECT * FROM attendance_shifts WHERE branch_id=$1 AND work_date>=$2::date AND work_date<($2::date+interval '1 month') AND source<>'fixed'`, branch, month)
+	_, err = tx.ExecContext(c, `DELETE FROM attendance_shifts s WHERE s.branch_id=$1 AND s.work_date>=$2::date AND s.work_date<($2::date+interval '1 month')
+	 AND NOT EXISTS(SELECT 1 FROM attendance_published_shifts old WHERE old.employee_id=s.employee_id AND old.work_date=s.work_date)
+	 AND EXISTS(SELECT 1 FROM attendance_events ev WHERE ev.employee_id=s.employee_id AND ev.work_date=s.work_date)`, branch, month)
+	if err != nil {
+		writeError(c, err)
+		return
+	}
+	_, err = tx.ExecContext(c, `DELETE FROM attendance_published_shifts old WHERE old.branch_id=$1 AND old.work_date>=$2::date AND old.work_date<($2::date+interval '1 month')
+	 AND NOT EXISTS(SELECT 1 FROM attendance_events ev WHERE ev.employee_id=old.employee_id AND ev.work_date=old.work_date)`, branch, month)
+	if err != nil {
+		writeError(c, err)
+		return
+	}
+	_, err = tx.ExecContext(c, `INSERT INTO attendance_published_shifts SELECT s.* FROM attendance_shifts s WHERE s.branch_id=$1 AND s.work_date>=$2::date AND s.work_date<($2::date+interval '1 month') AND s.source<>'fixed'
+	 AND NOT EXISTS(SELECT 1 FROM attendance_events ev WHERE ev.employee_id=s.employee_id AND ev.work_date=s.work_date)`, branch, month)
 	if err != nil {
 		writeError(c, err)
 		return
@@ -181,8 +196,8 @@ func attendancePublishPeriod(c *gin.Context, a *auth.Service) {
 		return
 	}
 	before, _ := json.Marshal(gin.H{"status": status, "draftVersion": version, "publishedVersion": publishedVersion, "branch": branchName, "month": month[:7]})
-	after, _ := json.Marshal(gin.H{"status": "Published", "draftVersion": version + 1, "publishedVersion": version + 1, "branch": branchName, "month": month[:7], "shiftCount": count, "changedShifts": changedCount})
-	summary := fmt.Sprintf("%s menerbitkan roster %s · %s: versi resmi %d → %d; %d shift berubah dari %d total.", actor.Name, branchName, month[:7], publishedVersion, version+1, changedCount, count)
+	after, _ := json.Marshal(gin.H{"status": "Published", "draftVersion": version + 1, "publishedVersion": version + 1, "branch": branchName, "month": month[:7], "shiftCount": count, "changedShifts": changedCount - attendedChanges, "skippedAttendedShifts": attendedChanges})
+	summary := fmt.Sprintf("%s menerbitkan roster %s · %s: versi resmi %d → %d; %d shift berubah, %d perubahan dilewati karena sudah ada presensi.", actor.Name, branchName, month[:7], publishedVersion, version+1, changedCount-attendedChanges, attendedChanges)
 	_, err = tx.ExecContext(c, `INSERT INTO audit_events(id,actor_id,action,module,target_type,target_id,before_data,after_data,summary) VALUES($1,$2,'attendance.shift_published','attendance','attendance_shift_period',$3,$4,$5,$6)`, ksuid.New().String(), actor.ID, c.Param("id"), before, after, summary)
 	if err != nil {
 		writeError(c, err)
@@ -193,5 +208,5 @@ func attendancePublishPeriod(c *gin.Context, a *auth.Service) {
 		return
 	}
 	broadcastNotification()
-	ok(c, gin.H{"status": "Published", "version": version + 1, "shiftCount": count})
+	ok(c, gin.H{"status": "Published", "version": version + 1, "shiftCount": count, "skippedAttendedShifts": attendedChanges})
 }

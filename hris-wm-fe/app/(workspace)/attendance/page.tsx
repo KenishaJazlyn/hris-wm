@@ -190,15 +190,18 @@ export default function AttendancePage() {
   }, [tab, personalAccess, shiftMonth]);
   async function act(operation: () => Promise<unknown>, success: string): Promise<boolean> {
     setBusy(true); setError(""); setMessage("");
+    let result: unknown;
     try {
-      await operation();
+      result = await operation();
     } catch (cause) {
       setError((cause as Error).message);
       await load();
       setBusy(false);
       return false;
     }
-    if (tab === "schedule") toast(success, "success"); else setMessage(success);
+    const skipped = result && typeof result === "object" && "skippedAttendedShifts" in result ? Number(result.skippedAttendedShifts) : 0;
+    const message = skipped > 0 ? `${success} ${skipped} perubahan pada tanggal dengan presensi dilewati.` : success;
+    if (tab === "schedule") toast(message, "success"); else setMessage(message);
     await load();
     setBusy(false);
     return true;

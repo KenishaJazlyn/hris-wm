@@ -195,8 +195,13 @@ export function ShiftPlanner({ month, setMonth, branches, employees, shifts, per
     </section></div>}
     {confirmPublish && <ConfirmationModal title="Publikasikan jadwal?" description="Periksa kelengkapan dan dampak perubahan sebelum menerbitkan roster resmi." confirmLabel="Publikasikan" busy={busy} confirmDisabled={publishPreview.some(item => !item.canPublish)} onCancel={() => setConfirmPublish(false)} onConfirm={() => {
       void act(async () => {
-        for (const item of publishPreview) await api("attendance/periods/" + item.id + "/publish", "POST", { version: item.version });
+        let skippedAttendedShifts = 0;
+        for (const item of publishPreview) {
+          const result = await api<{ skippedAttendedShifts: number }>("attendance/periods/" + item.id + "/publish", "POST", { version: item.version });
+          skippedAttendedShifts += result.skippedAttendedShifts ?? 0;
+        }
+        return { skippedAttendedShifts };
       }, "Jadwal dipublikasikan.").then(ok => { if (ok) setConfirmPublish(false); });
-    }}><div>{publishPreview.map(item => <div key={item.id}><strong>{item.branchName} · {item.month}</strong><p>{item.employees} employee · {item.eligibleDates} tanggal eligible · {item.missing} sel kosong · {item.invalid} sel invalid · {item.changed} shift berubah</p><p>Versi draft {item.version} → published {item.publishedVersion || "belum ada"}. {item.publishedVersion ? "Ini akan mengganti roster resmi untuk tanggal terkait." : "Ini publikasi pertama."}</p>{item.attended > 0 && <p className="attendance-alert">{item.attended} perubahan menyentuh tanggal dengan presensi; publish diblokir agar riwayat tidak berubah.</p>}{!item.canPublish && <p className="form-error">Publish diblokir. Lengkapi tanggal eligible, perbaiki sel invalid, dan selesaikan konflik presensi.</p>}</div>)}{publishPreview.length > 1 && <p className="attendance-alert">Cabang dipublikasikan satu per satu; jika salah satu gagal, cabang yang sudah berhasil tetap terbit.</p>}</div></ConfirmationModal>}
+    }}><div>{publishPreview.map(item => <div key={item.id}><strong>{item.branchName} · {item.month}</strong><p>{item.employees} employee · {item.eligibleDates} tanggal eligible · {item.missing} sel kosong · {item.invalid} sel invalid · {item.changed} shift berubah</p><p>Versi draft {item.version} → published {item.publishedVersion || "belum ada"}. {item.publishedVersion ? "Ini akan mengganti roster resmi untuk tanggal terkait." : "Ini publikasi pertama."}</p>{item.attended > 0 && <p className="attendance-alert">{item.attended} perubahan pada tanggal dengan presensi akan dilewati. Shift resmi dan riwayat pada tanggal itu tetap seperti sebelumnya; tanggal lain tetap diterbitkan.</p>}{!item.canPublish && <p className="form-error">Publish diblokir. Lengkapi tanggal eligible dan perbaiki sel invalid.</p>}</div>)}{publishPreview.length > 1 && <p className="attendance-alert">Cabang dipublikasikan satu per satu; jika salah satu gagal, cabang yang sudah berhasil tetap terbit.</p>}</div></ConfirmationModal>}
   </section>;
 }
