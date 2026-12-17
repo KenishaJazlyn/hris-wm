@@ -4,6 +4,7 @@ import (
 	"crypto/rand"
 	"database/sql"
 	"encoding/base64"
+	"encoding/json"
 	"math"
 	"net/http"
 	"strings"
@@ -60,6 +61,7 @@ func registerAttendanceRoutes(r *gin.RouterGroup, a *auth.Service) {
 	r.GET("/attendance/locations/:branch/qr", attendanceAccess(a, "attendance.qr.view", true), func(c *gin.Context) { attendanceLocationQR(c, a) })
 	r.POST("/attendance/corrections/batch", attendanceAccess(a, "attendance.correct", false), func(c *gin.Context) { attendanceCreateCorrectionsBatch(c, a) })
 	r.PUT("/attendance/locations/:branch", attendanceAccess(a, "attendance.manage", true), func(c *gin.Context) { attendanceSaveLocation(c, a) })
+	r.POST("/attendance/clock/preview", attendanceAccess(a, "attendance.clock", false), func(c *gin.Context) { attendanceClockPreview(c, a) })
 	r.POST("/attendance/clock", attendanceAccess(a, "attendance.clock", false), func(c *gin.Context) { attendanceClock(c, a) })
 	r.GET("/attendance/corrections", attendanceAccess(a, "attendance.review", true), func(c *gin.Context) { attendanceCorrections(c, a, true) })
 	r.POST("/attendance/corrections", attendanceAccess(a, "attendance.correct", false), func(c *gin.Context) { attendanceCreateCorrection(c, a) })
@@ -114,7 +116,34 @@ func attendanceZone() *time.Location {
 	}
 	return z
 }
+const attendanceLateGraceMinutes = 5
+
 func attendanceToday() string { return time.Now().In(attendanceZone()).Format("2006-01-02") }
+
+func isClockInLate(workDate, shiftStart string, at time.Time) bool {
+	if workDate == "" || shiftStart == "" {
+		return false
+	}
+	startAt, err := time.ParseInLocation("2006-01-02 15:04", workDate+" "+shiftStart, attendanceZone())
+	if err != nil {
+		return false
+	}
+	return at.In(attendanceZone()).After(startAt.Add(attendanceLateGraceMinutes * time.Minute))
+}
+
+func isClockOutEarly(workDate, shiftStart, shiftEnd string, at time.Time) bool {
+	if workDate == "" || shiftStart == "" || shiftEnd == "" {
+		return false
+	}
+	endAt, err := time.ParseInLocation("2006-01-02 15:04", workDate+" "+shiftEnd, attendanceZone())
+	if err != nil {
+		return false
+	}
+	if shiftEnd < shiftStart {
+		endAt = endAt.AddDate(0, 0, 1)
+	}
+	return at.In(attendanceZone()).Before(endAt)
+}
 func attendanceRange(c *gin.Context) (string, string, bool) {
 	m := c.DefaultQuery("month", attendanceToday()[:7])
 	if !attendanceMonth(m) {
@@ -136,6 +165,7 @@ func attendanceMe(c *gin.Context, a *auth.Service) {
 		return
 	}
 	shifts := []gin.H{}
+	shiftByDate := map[string]struct{ start, end string }{}
 	rows, err := a.DB.QueryContext(c, `SELECT s.id,s.work_date::text,s.branch_id,b.name,COALESCE(to_char(s.start_time,'HH24:MI'),''),COALESCE(to_char(s.end_time,'HH24:MI'),''),s.is_off,s.version,COALESCE(l.radius_m,0) FROM attendance_effective_shifts s JOIN branches b ON b.id=s.branch_id LEFT JOIN attendance_locations l ON l.branch_id=s.branch_id WHERE s.employee_id=$1 AND s.work_date >= $2::date AND s.work_date < $3::date ORDER BY s.work_date`, u.ID, m+"-01", end)
 	if err != nil {
 		writeError(c, err)
@@ -150,6 +180,7 @@ func attendanceMe(c *gin.Context, a *auth.Service) {
 			fail(c, 500, "Gagal membaca jadwal.")
 			return
 		}
+		shiftByDate[date] = struct{ start, end string }{start: start, end: finish}
 		shifts = append(shifts, gin.H{"id": id, "workDate": date, "branchId": branch, "branchName": name, "start": start, "end": finish, "off": off, "version": version, "radiusM": radius})
 	}
 	if rows.Err() != nil {
@@ -171,7 +202,17 @@ func attendanceMe(c *gin.Context, a *auth.Service) {
 			fail(c, 500, "Gagal membaca presensi.")
 			return
 		}
-		events = append(events, gin.H{"id": id, "workDate": date, "type": typ, "at": at, "branchId": branch, "distanceM": distance})
+		shift := shiftByDate[date]
+		events = append(events, gin.H{
+			"id":        id,
+			"workDate":  date,
+			"type":      typ,
+			"at":        at,
+			"branchId":  branch,
+			"distanceM": distance,
+			"late":      typ == "IN" && isClockInLate(date, shift.start, at),
+			"earlyOut":  typ == "OUT" && isClockOutEarly(date, shift.start, shift.end, at),
+		})
 	}
 	if er.Err() != nil {
 		fail(c, 500, "Gagal membaca presensi.")
@@ -273,7 +314,7 @@ func attendanceSaveShift(c *gin.Context, a *auth.Service) {
 	if !bind(c, &p) {
 		return
 	}
-	if !attendanceDate(p.WorkDate) || p.WorkDate < attendanceToday() || p.EmployeeID == "" || p.BranchID == "" || (!p.Off && (!attendanceTime(p.Start) || !attendanceTime(p.End) || p.End <= p.Start)) {
+	if !attendanceDate(p.WorkDate) || p.WorkDate < attendanceToday() || p.EmployeeID == "" || p.BranchID == "" || (!p.Off && (!attendanceTime(p.Start) || !attendanceTime(p.End) || p.End == p.Start)) {
 		fail(c, 400, "Data shift tidak valid atau tanggal sudah lewat.")
 		return
 	}
@@ -423,88 +464,219 @@ func distanceMeters(lat1, lon1, lat2, lon2 float64) float64 {
 	a := math.Sin(dlat/2)*math.Sin(dlat/2) + math.Cos(lat1*toRad)*math.Cos(lat2*toRad)*math.Sin(dlon/2)*math.Sin(dlon/2)
 	return 2 * r * math.Atan2(math.Sqrt(a), math.Sqrt(1-a))
 }
-func attendanceClock(c *gin.Context, a *auth.Service) {
-	u, _ := current(c)
+type clockPayload struct {
+	Type       string  `json:"type"`
+	QRValue    string  `json:"qrValue"`
+	Latitude   float64 `json:"latitude"`
+	Longitude  float64 `json:"longitude"`
+	AccuracyM  float64 `json:"accuracyM"`
+	RequestKey string  `json:"requestKey"`
+}
+
+type clockValidationResult struct {
+	BranchID      string
+	BranchName    string
+	WorkDate      string
+	ShiftStart    string
+	ShiftEnd      string
+	DistanceM     float64
+	RadiusM       int
+	LocationValid bool
+	ClockInAt     *time.Time
+	Now           time.Time
+}
+
+func isWithinOvernightCutoff(today, todayShiftStart string, todayOff bool, now time.Time) bool {
+	if todayOff || todayShiftStart == "" {
+		return true
+	}
+	cutoff, err := time.ParseInLocation("2006-01-02 15:04", today+" "+todayShiftStart, attendanceZone())
+	if err != nil {
+		return false
+	}
+	return now.In(attendanceZone()).Before(cutoff)
+}
+
+func resolveClockWorkDate(c *gin.Context, db *sql.DB, employeeID, eventType string, now time.Time) (string, error) {
+	todayTime := now.In(attendanceZone())
+	today := todayTime.Format("2006-01-02")
+	yesterday := todayTime.AddDate(0, 0, -1).Format("2006-01-02")
+	tomorrow := todayTime.AddDate(0, 0, 1).Format("2006-01-02")
+	if err := materializeFixedShifts(c, db, yesterday, tomorrow, employeeID); err != nil {
+		return "", err
+	}
+	if eventType != "OUT" {
+		return today, nil
+	}
+	var yStart, yEnd string
+	var yOff bool
+	err := db.QueryRowContext(c, `SELECT COALESCE(to_char(start_time,'HH24:MI'),''),COALESCE(to_char(end_time,'HH24:MI'),''),is_off FROM attendance_effective_shifts WHERE employee_id=$1 AND work_date=$2`, employeeID, yesterday).Scan(&yStart, &yEnd, &yOff)
+	if err != nil || yOff || yStart == "" || yEnd == "" || yEnd >= yStart {
+		return today, nil
+	}
+	var yPrev string
+	_ = db.QueryRowContext(c, `SELECT event_type FROM attendance_events WHERE employee_id=$1 AND work_date=$2 ORDER BY occurred_at DESC LIMIT 1`, employeeID, yesterday).Scan(&yPrev)
+	if yPrev != "IN" {
+		return today, nil
+	}
+	var tStart string
+	var tOff bool
+	err = db.QueryRowContext(c, `SELECT COALESCE(to_char(start_time,'HH24:MI'),''),is_off FROM attendance_effective_shifts WHERE employee_id=$1 AND work_date=$2`, employeeID, today).Scan(&tStart, &tOff)
+	if err == sql.ErrNoRows {
+		tOff = true
+	} else if err != nil {
+		return "", err
+	}
+	if isWithinOvernightCutoff(today, tStart, tOff, todayTime) {
+		return yesterday, nil
+	}
+	return today, nil
+}
+
+func validateClockRequest(c *gin.Context, a *auth.Service, u auth.User, p clockPayload) (*clockValidationResult, bool) {
 	if u.Status != "Active" {
 		fail(c, 403, "Akun tidak aktif.")
-		return
+		return nil, false
 	}
-	var p struct {
-		Type       string  `json:"type"`
-		QRValue    string  `json:"qrValue"`
-		Latitude   float64 `json:"latitude"`
-		Longitude  float64 `json:"longitude"`
-		AccuracyM  float64 `json:"accuracyM"`
-		RequestKey string  `json:"requestKey"`
+	if p.Type != "IN" && p.Type != "OUT" || math.IsNaN(p.Latitude) || math.IsNaN(p.Longitude) || math.Abs(p.Latitude) > 90 || math.Abs(p.Longitude) > 180 || math.IsNaN(p.AccuracyM) || p.AccuracyM < 0 || p.AccuracyM > 100 {
+		fail(c, 400, "Data presensi atau akurasi lokasi tidak valid.")
+		return nil, false
 	}
+	parts := strings.Split(p.QRValue, ":")
+	if len(parts) != 3 || parts[0] != "WMATT" {
+		fail(c, 400, "QR tidak valid.")
+		return nil, false
+	}
+	var lat, lon float64
+	var radius int
+	var token, qrBranchName string
+	err := a.DB.QueryRowContext(c, `SELECT l.latitude,l.longitude,l.radius_m,l.qr_token,b.name FROM attendance_locations l JOIN branches b ON b.id=l.branch_id WHERE l.branch_id=$1`, parts[1]).Scan(&lat, &lon, &radius, &token, &qrBranchName)
+	if err == sql.ErrNoRows || token != parts[2] {
+		fail(c, 400, "QR tidak valid atau telah diganti.")
+		return nil, false
+	}
+	if err != nil {
+		writeError(c, err)
+		return nil, false
+	}
+	distance := distanceMeters(lat, lon, p.Latitude, p.Longitude)
+	locationValid := distance+p.AccuracyM <= float64(radius)
+	now := time.Now().In(attendanceZone())
+	workDate, err := resolveClockWorkDate(c, a.DB, u.ID, p.Type, now)
+	if err != nil {
+		writeError(c, err)
+		return nil, false
+	}
+	var branch, shiftStart, shiftEnd string
+	var off bool
+	err = a.DB.QueryRowContext(c, `SELECT s.branch_id,COALESCE(to_char(s.start_time,'HH24:MI'),''),COALESCE(to_char(s.end_time,'HH24:MI'),''),s.is_off FROM attendance_effective_shifts s JOIN branches b ON b.id=s.branch_id WHERE s.employee_id=$1 AND s.work_date=$2`, u.ID, workDate).Scan(&branch, &shiftStart, &shiftEnd, &off)
+	if err == sql.ErrNoRows {
+		fail(c, 422, "Jadwal hari ini belum tersedia.")
+		return nil, false
+	}
+	if err != nil {
+		writeError(c, err)
+		return nil, false
+	}
+	if off || branch != parts[1] {
+		fail(c, 422, "QR tidak sesuai dengan jadwal cabang hari ini.")
+		return nil, false
+	}
+	var previous string
+	var prevAt time.Time
+	_ = a.DB.QueryRowContext(c, `SELECT event_type,occurred_at FROM attendance_events WHERE employee_id=$1 AND work_date=$2 ORDER BY occurred_at DESC LIMIT 1`, u.ID, workDate).Scan(&previous, &prevAt)
+	if p.Type == "OUT" && previous == "" {
+		fail(c, 422, "Belum ada Clock In yang valid untuk sesi ini. Ajukan melalui Attendance Request.")
+		return nil, false
+	}
+	if p.Type == "OUT" && previous != "IN" {
+		fail(c, 409, "Clock Out sudah tercatat untuk sesi ini.")
+		return nil, false
+	}
+	if p.Type == "IN" && previous != "" {
+		fail(c, 409, "Urutan presensi tidak valid atau sudah tercatat.")
+		return nil, false
+	}
+	var clockInAt *time.Time
+	if p.Type == "OUT" && previous == "IN" {
+		t := prevAt
+		clockInAt = &t
+	}
+	return &clockValidationResult{
+		BranchID:      branch,
+		BranchName:    qrBranchName,
+		WorkDate:      workDate,
+		ShiftStart:    shiftStart,
+		ShiftEnd:      shiftEnd,
+		DistanceM:     distance,
+		RadiusM:       radius,
+		LocationValid: locationValid,
+		ClockInAt:     clockInAt,
+		Now:           now,
+	}, true
+}
+
+func attendanceClockPreview(c *gin.Context, a *auth.Service) {
+	u, _ := current(c)
+	var p clockPayload
 	if !bind(c, &p) {
 		return
 	}
-	if p.Type != "IN" && p.Type != "OUT" || len(p.RequestKey) < 8 || len(p.RequestKey) > 100 || math.IsNaN(p.Latitude) || math.IsNaN(p.Longitude) || math.Abs(p.Latitude) > 90 || math.Abs(p.Longitude) > 180 || math.IsNaN(p.AccuracyM) || p.AccuracyM < 0 || p.AccuracyM > 100 {
-		fail(c, 400, "Data presensi atau akurasi lokasi tidak valid.")
+	res, valid := validateClockRequest(c, a, u, p)
+	if !valid {
 		return
 	}
-	var existingID, existingType, existingDate string
-	err := a.DB.QueryRowContext(c, `SELECT id,event_type,work_date::text FROM attendance_events WHERE employee_id=$1 AND request_key=$2`, u.ID, p.RequestKey).Scan(&existingID, &existingType, &existingDate)
+	msg := "Lokasi terverifikasi di dalam radius cabang."
+	if !res.LocationValid {
+		msg = "Lokasi berada di luar radius cabang atau akurasi GPS terlalu rendah."
+	}
+	ok(c, gin.H{
+		"branchId":      res.BranchID,
+		"branchName":    res.BranchName,
+		"workDate":      res.WorkDate,
+		"shiftStart":    res.ShiftStart,
+		"shiftEnd":      res.ShiftEnd,
+		"distanceM":     int(math.Round(res.DistanceM)),
+		"accuracyM":     int(math.Round(p.AccuracyM)),
+		"radiusM":       res.RadiusM,
+		"locationValid": res.LocationValid,
+		"eligible":      res.LocationValid,
+		"clockInAt":     res.ClockInAt,
+		"message":       msg,
+	})
+}
+
+func attendanceClock(c *gin.Context, a *auth.Service) {
+	u, _ := current(c)
+	var p clockPayload
+	if !bind(c, &p) {
+		return
+	}
+	if len(p.RequestKey) < 8 || len(p.RequestKey) > 100 {
+		fail(c, 400, "Kunci permintaan presensi tidak valid.")
+		return
+	}
+	var existingID, existingType, existingDate, existingBranch string
+	var existingAt time.Time
+	err := a.DB.QueryRowContext(c, `SELECT id,event_type,work_date::text,branch_id,occurred_at FROM attendance_events WHERE employee_id=$1 AND request_key=$2`, u.ID, p.RequestKey).Scan(&existingID, &existingType, &existingDate, &existingBranch, &existingAt)
 	if err == nil {
 		if existingType != p.Type {
 			fail(c, 409, "Kunci permintaan sudah dipakai untuk presensi lain.")
 			return
 		}
-		ok(c, gin.H{"id": existingID, "workDate": existingDate, "type": p.Type})
+		ok(c, gin.H{"id": existingID, "workDate": existingDate, "type": p.Type, "branchId": existingBranch, "occurredAt": existingAt})
 		return
 	}
 	if err != sql.ErrNoRows {
 		writeError(c, err)
 		return
 	}
-	parts := strings.Split(p.QRValue, ":")
-	if len(parts) != 3 || parts[0] != "WMATT" {
-		fail(c, 400, "QR tidak valid.")
+	res, valid := validateClockRequest(c, a, u, p)
+	if !valid {
 		return
 	}
-	var lat, lon float64
-	var radius int
-	var token string
-	err = a.DB.QueryRowContext(c, `SELECT latitude,longitude,radius_m,qr_token FROM attendance_locations WHERE branch_id=$1`, parts[1]).Scan(&lat, &lon, &radius, &token)
-	if err == sql.ErrNoRows || token != parts[2] {
-		fail(c, 400, "QR tidak valid atau telah diganti.")
-		return
-	}
-	if err != nil {
-		writeError(c, err)
-		return
-	}
-	distance := distanceMeters(lat, lon, p.Latitude, p.Longitude)
-	if distance+p.AccuracyM > float64(radius) {
+	if !res.LocationValid {
 		fail(c, 422, "Lokasi berada di luar radius cabang atau akurasi GPS terlalu rendah.")
-		return
-	}
-	today := attendanceToday()
-	tomorrow, _ := time.Parse("2006-01-02", today)
-	if err := materializeFixedShifts(c, a.DB, today, tomorrow.AddDate(0, 0, 1).Format("2006-01-02"), u.ID); err != nil {
-		writeError(c, err)
-		return
-	}
-	var branch string
-	var off bool
-	err = a.DB.QueryRowContext(c, `SELECT s.branch_id,s.is_off FROM attendance_effective_shifts s JOIN branches b ON b.id=s.branch_id WHERE s.employee_id=$1 AND s.work_date=$2`, u.ID, today).Scan(&branch, &off)
-	if err == sql.ErrNoRows {
-		fail(c, 422, "Jadwal hari ini belum tersedia.")
-		return
-	}
-	if err != nil {
-		writeError(c, err)
-		return
-	}
-	if off || branch != parts[1] {
-		fail(c, 422, "QR tidak sesuai dengan jadwal cabang hari ini.")
-		return
-	}
-	var previous string
-	_ = a.DB.QueryRowContext(c, `SELECT event_type FROM attendance_events WHERE employee_id=$1 AND work_date=$2 ORDER BY occurred_at DESC LIMIT 1`, u.ID, today).Scan(&previous)
-	if (p.Type == "IN" && previous != "") || (p.Type == "OUT" && previous != "IN") {
-		fail(c, 409, "Urutan presensi tidak valid atau sudah tercatat.")
 		return
 	}
 	id := ksuid.New().String()
@@ -514,12 +686,45 @@ func attendanceClock(c *gin.Context, a *auth.Service) {
 		return
 	}
 	defer tx.Rollback()
-	err = tx.QueryRowContext(c, `INSERT INTO attendance_events(id,employee_id,work_date,event_type,branch_id,distance_m,accuracy_m,request_key) VALUES($1,$2,$3,$4,$5,$6,$7,$8) ON CONFLICT DO NOTHING RETURNING id`, id, u.ID, today, p.Type, branch, int(math.Round(distance)), p.AccuracyM, p.RequestKey).Scan(&id)
+	var occurredAt time.Time
+	err = tx.QueryRowContext(c, `INSERT INTO attendance_events(id,employee_id,work_date,event_type,branch_id,distance_m,accuracy_m,request_key) VALUES($1,$2,$3,$4,$5,$6,$7,$8) ON CONFLICT DO NOTHING RETURNING id,occurred_at`, id, u.ID, res.WorkDate, p.Type, res.BranchID, int(math.Round(res.DistanceM)), p.AccuracyM, p.RequestKey).Scan(&id, &occurredAt)
 	if err == sql.ErrNoRows {
 		fail(c, 409, "Presensi sudah tercatat. Muat ulang halaman.")
 		return
 	}
 	if err != nil {
+		writeError(c, err)
+		return
+	}
+	if p.Type == "OUT" && res.ClockInAt != nil && occurredAt.Before(*res.ClockInAt) {
+		fail(c, 422, "Waktu Clock Out tidak boleh lebih awal dari Clock In.")
+		return
+	}
+	late := p.Type == "IN" && isClockInLate(res.WorkDate, res.ShiftStart, occurredAt)
+	earlyOut := p.Type == "OUT" && isClockOutEarly(res.WorkDate, res.ShiftStart, res.ShiftEnd, occurredAt)
+	auditAction := "attendance.clock_in"
+	resultLabel := "on_time"
+	if late {
+		resultLabel = "late"
+	}
+	if p.Type == "OUT" {
+		auditAction = "attendance.clock_out"
+		resultLabel = "complete"
+		if earlyOut {
+			resultLabel = "early_out"
+		}
+	}
+	after, _ := json.Marshal(gin.H{
+		"type":      p.Type,
+		"workDate":  res.WorkDate,
+		"branchId":  res.BranchID,
+		"distanceM": int(math.Round(res.DistanceM)),
+		"accuracyM": p.AccuracyM,
+		"late":      late,
+		"earlyOut":  earlyOut,
+		"result":    resultLabel,
+	})
+	if _, err = tx.ExecContext(c, `INSERT INTO audit_events(id,actor_id,action,module,target_type,target_id,after_data,summary) VALUES($1,$2,$3,'attendance','attendance_event',$4,$5,$6)`, ksuid.New().String(), u.ID, auditAction, id, after, auditDisplaySummary(u.Name, auditAction, "attendance_event", id, res.WorkDate+" · "+res.BranchName+" · "+resultLabel, nil, nil)); err != nil {
 		writeError(c, err)
 		return
 	}
@@ -538,7 +743,16 @@ func attendanceClock(c *gin.Context, a *auth.Service) {
 	if awarded > 0 {
 		broadcastNotification()
 	}
-	ok(c, gin.H{"id": id, "workDate": today, "type": p.Type})
+	ok(c, gin.H{
+		"id":         id,
+		"workDate":   res.WorkDate,
+		"type":       p.Type,
+		"branchId":   res.BranchID,
+		"branchName": res.BranchName,
+		"occurredAt": occurredAt,
+		"late":       late,
+		"earlyOut":   earlyOut,
+	})
 }
 
 func attendanceCreateCorrection(c *gin.Context, a *auth.Service) {

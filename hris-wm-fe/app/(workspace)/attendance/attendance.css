@@ -219,7 +219,14 @@ button.attendance-shift-cell:hover { border-color: var(--primary); }
   .attendance-assigned-branch > div { display:grid; gap:3px; }
   .attendance-assigned-branch small { color:var(--muted); font-size:12px; }
   .attendance-assigned-branch b { font-size:14px; }
-  .attendance-clock-actions { display:block; }
+  .attendance-clock-actions { display:grid; gap:8px; }
   .attendance-clock-actions .btn { width:100%; min-height:52px; border-radius:12px; }
   .attendance-clock-hint { display:block; text-align:center; font-size:12px; }
 }
+.attendance-scan-box { display:grid; gap:8px; }
+.attendance-preview-card { display:grid; gap:8px; padding:12px; border:1px solid #dbe2ed; border-radius:12px; background:#f8fafc; }
+.attendance-preview-card strong { display:block; font-size:14px; }
+.attendance-preview-card small { color:var(--muted); font-size:12px; }
+.attendance-manual-qr { display:grid; gap:8px; }
+.attendance-manual-qr label { display:grid; gap:4px; font-size:12px; font-weight:600; }
+.attendance-manual-qr input { min-height:42px; padding:8px 11px; border:1px solid var(--line); border-radius:8px; font:inherit; }

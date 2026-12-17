@@ -71,7 +71,7 @@ func attendancePublishPreview(c *gin.Context, a *auth.Service) {
 		writeError(c, err)
 		return
 	}
-	err = a.DB.QueryRowContext(c, `SELECT count(*) FROM attendance_shifts WHERE branch_id=$1 AND work_date>=$2::date AND work_date<($2::date+interval '1 month') AND ((is_off AND (start_time IS NOT NULL OR end_time IS NOT NULL)) OR (NOT is_off AND (start_time IS NULL OR end_time IS NULL OR end_time<=start_time)))`, branch, month).Scan(&invalid)
+	err = a.DB.QueryRowContext(c, `SELECT count(*) FROM attendance_shifts WHERE branch_id=$1 AND work_date>=$2::date AND work_date<($2::date+interval '1 month') AND ((is_off AND (start_time IS NOT NULL OR end_time IS NOT NULL)) OR (NOT is_off AND (start_time IS NULL OR end_time IS NULL OR end_time=start_time)))`, branch, month).Scan(&invalid)
 	if err != nil {
 		writeError(c, err)
 		return
@@ -134,7 +134,7 @@ func attendancePublishPeriod(c *gin.Context, a *auth.Service) {
 		return
 	}
 	var invalid int
-	err = tx.QueryRowContext(c, `SELECT count(*) FROM attendance_shifts WHERE branch_id=$1 AND work_date>=$2::date AND work_date<($2::date+interval '1 month') AND ((is_off AND (start_time IS NOT NULL OR end_time IS NOT NULL)) OR (NOT is_off AND (start_time IS NULL OR end_time IS NULL OR end_time<=start_time)))`, branch, month).Scan(&invalid)
+	err = tx.QueryRowContext(c, `SELECT count(*) FROM attendance_shifts WHERE branch_id=$1 AND work_date>=$2::date AND work_date<($2::date+interval '1 month') AND ((is_off AND (start_time IS NOT NULL OR end_time IS NOT NULL)) OR (NOT is_off AND (start_time IS NULL OR end_time IS NULL OR end_time=start_time)))`, branch, month).Scan(&invalid)
 	if err != nil {
 		writeError(c, err)
 		return

@@ -19,6 +19,8 @@ type attendanceReportRow struct {
 	ClockIn      string `json:"clockIn"`
 	ClockOut     string `json:"clockOut"`
 	Status       string `json:"status"`
+	Late         bool   `json:"late"`
+	EarlyOut     bool   `json:"earlyOut"`
 }
 
 type attendanceMonthlyEmployee struct {
@@ -34,6 +36,43 @@ type attendanceMonthlyEmployee struct {
 	Off          int    `json:"off"`
 	Incomplete   int    `json:"incomplete"`
 	Unscheduled  int    `json:"unscheduled"`
+}
+
+func isClockInLateHHMM(shiftStart, clockIn string) bool {
+	if shiftStart == "" || clockIn == "" {
+		return false
+	}
+	start, e1 := time.Parse("15:04", shiftStart)
+	in, e2 := time.Parse("15:04", clockIn)
+	if e1 != nil || e2 != nil {
+		return false
+	}
+	return in.After(start.Add(attendanceLateGraceMinutes * time.Minute))
+}
+
+func isClockOutEarlyHHMM(workDate, shiftStart, shiftEnd, clockOut, outDate string) bool {
+	if workDate == "" || shiftStart == "" || shiftEnd == "" || clockOut == "" {
+		return false
+	}
+	loc := attendanceZone()
+	endAt, err := time.ParseInLocation("2006-01-02 15:04", workDate+" "+shiftEnd, loc)
+	if err != nil {
+		return false
+	}
+	if shiftEnd < shiftStart {
+		endAt = endAt.AddDate(0, 0, 1)
+	}
+	if outDate == "" {
+		outDate = workDate
+		if shiftEnd < shiftStart && clockOut < shiftStart {
+			outDate = endAt.Format("2006-01-02")
+		}
+	}
+	outAt, err := time.ParseInLocation("2006-01-02 15:04", outDate+" "+clockOut, loc)
+	if err != nil {
+		return false
+	}
+	return outAt.Before(endAt)
 }
 
 func attendanceDayStatus(off bool, workDate, today, in, out string) string {
@@ -83,7 +122,8 @@ func attendanceReport(c *gin.Context, a *auth.Service) {
  COALESCE((SELECT to_char(e.occurred_at AT TIME ZONE 'Asia/Jakarta','HH24:MI') FROM attendance_events e WHERE e.employee_id=s.employee_id AND e.work_date=s.work_date AND e.event_type='IN' LIMIT 1),
           (SELECT to_char(x.requested_time,'HH24:MI') FROM attendance_corrections x WHERE x.employee_id=s.employee_id AND x.work_date=s.work_date AND x.event_type='IN' AND x.status='Approved' LIMIT 1),''),
  COALESCE((SELECT to_char(e.occurred_at AT TIME ZONE 'Asia/Jakarta','HH24:MI') FROM attendance_events e WHERE e.employee_id=s.employee_id AND e.work_date=s.work_date AND e.event_type='OUT' LIMIT 1),
-          (SELECT to_char(x.requested_time,'HH24:MI') FROM attendance_corrections x WHERE x.employee_id=s.employee_id AND x.work_date=s.work_date AND x.event_type='OUT' AND x.status='Approved' LIMIT 1),'')
+          (SELECT to_char(x.requested_time,'HH24:MI') FROM attendance_corrections x WHERE x.employee_id=s.employee_id AND x.work_date=s.work_date AND x.event_type='OUT' AND x.status='Approved' LIMIT 1),''),
+ COALESCE((SELECT to_char(e.occurred_at AT TIME ZONE 'Asia/Jakarta','YYYY-MM-DD') FROM attendance_events e WHERE e.employee_id=s.employee_id AND e.work_date=s.work_date AND e.event_type='OUT' LIMIT 1),'')
  FROM attendance_effective_shifts s JOIN users u ON u.id=s.employee_id JOIN branches b ON b.id=s.branch_id
  WHERE s.work_date >= $1::date AND s.work_date < $2::date AND ($3='' OR s.branch_id=$3)
  ORDER BY s.work_date,u.name LIMIT 10000`, month+"-01", end, branch)
@@ -97,17 +137,26 @@ func attendanceReport(c *gin.Context, a *auth.Service) {
 	summary := map[string]int{"Complete": 0, "Pending": 0, "Absent": 0, "Missing In": 0, "Missing Out": 0, "Off": 0}
 	for rows.Next() {
 		var x attendanceReportRow
-		err = rows.Scan(&x.EmployeeID, &x.EmployeeName, &x.WorkDate, &x.BranchID, &x.BranchName, &x.ShiftStart, &x.ShiftEnd, &x.Off, &x.ClockIn, &x.ClockOut)
+		var outDate string
+		err = rows.Scan(&x.EmployeeID, &x.EmployeeName, &x.WorkDate, &x.BranchID, &x.BranchName, &x.ShiftStart, &x.ShiftEnd, &x.Off, &x.ClockIn, &x.ClockOut, &outDate)
 		if err != nil {
 			writeError(c, err)
 			return
 		}
 		x.Status = attendanceDayStatus(x.Off, x.WorkDate, attendanceToday(), x.ClockIn, x.ClockOut)
+		x.Late = !x.Off && isClockInLateHHMM(x.ShiftStart, x.ClockIn)
+		x.EarlyOut = !x.Off && isClockOutEarlyHHMM(x.WorkDate, x.ShiftStart, x.ShiftEnd, x.ClockOut, outDate)
 		summary[x.Status]++
 		total := employeeTotals[x.EmployeeID]
 		if total == nil {
 			total = &attendanceMonthlyEmployee{EmployeeID: x.EmployeeID, EmployeeName: x.EmployeeName, BranchID: x.BranchID, BranchName: x.BranchName}
 			employeeTotals[x.EmployeeID] = total
+		}
+		if x.Late {
+			total.Late++
+		}
+		if x.EarlyOut {
+			total.EarlyOut++
 		}
 		switch x.Status {
 		case "Off":
@@ -133,7 +182,7 @@ func attendanceReport(c *gin.Context, a *auth.Service) {
 	for _, total := range employeeTotals {
 		totals = append(totals, *total)
 	}
-	ok(c, gin.H{"month": month, "branchId": branch, "items": items, "summary": summary, "monthlyEmployees": totals, "metricsAvailable": gin.H{"late": false, "earlyOut": false, "unscheduled": false}, "truncated": len(items) == 10000})
+	ok(c, gin.H{"month": month, "branchId": branch, "items": items, "summary": summary, "monthlyEmployees": totals, "metricsAvailable": gin.H{"late": true, "earlyOut": true, "unscheduled": false}, "truncated": len(items) == 10000})
 }
 
 type attendanceLogRow struct {

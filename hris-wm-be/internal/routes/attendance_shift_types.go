@@ -32,7 +32,7 @@ func validShiftType(p *shiftTypeInput) bool {
 	}
 	start, e1 := time.Parse("15:04", p.Start)
 	end, e2 := time.Parse("15:04", p.End)
-	return e1 == nil && e2 == nil && end.After(start)
+	return e1 == nil && e2 == nil && !end.Equal(start)
 }
 
 func attendanceShiftTypes(c *gin.Context, a *auth.Service) {

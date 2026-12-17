@@ -40,7 +40,7 @@ func attendanceImportShifts(c *gin.Context, a *auth.Service) {
 			branchID = e.BranchID
 		}
 		key := e.EmployeeID + "|" + e.WorkDate
-		if branchID == "" || (e.BranchID != "" && e.BranchID != branchID) || e.EmployeeID == "" || !attendanceDate(e.WorkDate) || e.WorkDate[:7] != p.Month || e.WorkDate < attendanceToday() || !e.Off && (!attendanceTime(e.Start) || !attendanceTime(e.End) || e.End <= e.Start) || seen[key] {
+		if branchID == "" || (e.BranchID != "" && e.BranchID != branchID) || e.EmployeeID == "" || !attendanceDate(e.WorkDate) || e.WorkDate[:7] != p.Month || e.WorkDate < attendanceToday() || !e.Off && (!attendanceTime(e.Start) || !attendanceTime(e.End) || e.End == e.Start) || seen[key] {
 			fail(c, 400, "Baris import tidak valid, duplikat, atau tanggal sudah lewat.")
 			return
 		}

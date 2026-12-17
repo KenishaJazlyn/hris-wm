@@ -11,7 +11,8 @@ import { ShiftPlanner } from "./shift-planner";
 import "./attendance.css";
 
 export type Shift = { id: string; employeeId?: string; employeeName?: string; workDate: string; branchId: string; branchName?: string; start: string; end: string; off: boolean; version: number; radiusM?: number };
-type ClockEvent = { id: string; workDate: string; type: "IN" | "OUT"; at: string; distanceM: number };
+type ClockEvent = { id: string; workDate: string; type: "IN" | "OUT"; at: string; distanceM: number; late?: boolean; earlyOut?: boolean };
+type ClockPreview = { type: "IN" | "OUT"; qrValue: string; latitude: number; longitude: number; accuracyM: number; branchId: string; branchName: string; workDate: string; shiftStart: string; shiftEnd: string; distanceM: number; radiusM: number; locationValid: boolean; eligible: boolean; clockInAt?: string | null; message: string };
 type Correction = { id: string; employeeId: string; employeeName: string; workDate: string; type: "IN" | "OUT"; requestedTime: string; reason: string; status: string; reviewNote: string; version: number };
 type Location = { branchId: string; branchName: string; latitude: number; longitude: number; radiusM: number };
 type ReportRow = { employeeId: string; employeeName: string; workDate: string; branchId: string; branchName: string; shiftStart: string; shiftEnd: string; off: boolean; clockIn: string; clockOut: string; status: string };
@@ -24,6 +25,8 @@ type Me = { month: string; shifts: Shift[]; events: ClockEvent[]; corrections: C
 const managementTabs = [["requests", "Attendance Request"], ["logs", "Attendance Logs"], ["report", "Attendance Report"], ["qr", "Branch QR"], ["schedule", "Shift Management"]] as const;
 const monthNow = () => new Intl.DateTimeFormat("sv-SE", { timeZone: "Asia/Jakarta", year: "numeric", month: "2-digit" }).format(new Date()).slice(0, 7);
 const dayNow = () => new Intl.DateTimeFormat("sv-SE", { timeZone: "Asia/Jakarta", year: "numeric", month: "2-digit", day: "2-digit" }).format(new Date());
+const dayYesterday = () => new Intl.DateTimeFormat("sv-SE", { timeZone: "Asia/Jakarta", year: "numeric", month: "2-digit", day: "2-digit" }).format(new Date(Date.now() - 86400000));
+const timeNowWIB = () => new Intl.DateTimeFormat("en-GB", { timeZone: "Asia/Jakarta", hour: "2-digit", minute: "2-digit", hourCycle: "h23" }).format(new Date());
 const formatTime = (value: string) => new Intl.DateTimeFormat("id-ID", { timeZone: "Asia/Jakarta", hour: "2-digit", minute: "2-digit" }).format(new Date(value));
 const formatAttendanceDate = (value: string) => new Intl.DateTimeFormat("id-ID", { timeZone: "Asia/Jakarta", weekday: "long", day: "numeric", month: "long", year: "numeric" }).format(new Date(`${value}T12:00:00+07:00`));
 
@@ -113,7 +116,11 @@ export default function AttendancePage() {
   const [qrBranchName, setQrBranchName] = useState("");
   const [qrLoading, setQrLoading] = useState(false);
   const [scanning, setScanning] = useState(false);
+  const [clockPreview, setClockPreview] = useState<ClockPreview | null>(null);
+  const [manualQr, setManualQr] = useState("");
+  const [showManualQr, setShowManualQr] = useState(false);
   const videoRef = useRef<HTMLVideoElement | null>(null);
+  const fileInputRef = useRef<HTMLInputElement | null>(null);
   const streamRef = useRef<MediaStream | null>(null);
   const clockKeys = useRef<Record<string, string>>({});
   const [correction, setCorrection] = useState({ workDate: dayNow(), type: "IN" as "IN" | "OUT" | "BOTH", requestedTime: "09:00", requestedOutTime: "17:00", reason: "" });
@@ -230,20 +237,72 @@ export default function AttendancePage() {
     } catch (cause) { setError((cause as Error).message); }
     finally { URL.revokeObjectURL(sourceUrl); }
   }
-  async function clock(type: "IN" | "OUT", scannedQr = qr) {
-    if (!scannedQr.trim()) { setError("Scan QR cabang terlebih dahulu."); return; }
+  function getBarcodeDetector() {
+    return (window as unknown as { BarcodeDetector?: new (options: { formats: string[] }) => { detect: (source: ImageBitmapSource) => Promise<{ rawValue: string }[]> } }).BarcodeDetector;
+  }
+  async function previewScannedQr(scannedQr: string, actionType: "IN" | "OUT") {
+    const trimmed = scannedQr.trim();
+    if (!trimmed) { setError("Scan QR cabang terlebih dahulu."); return; }
+    if (!trimmed.startsWith("WMATT:")) { setError("QR tidak dikenali. Pastikan memindai QR presensi cabang yang valid."); return; }
     if (!navigator.geolocation) { setError("GPS tidak tersedia di perangkat ini."); return; }
-    setBusy(true); setError(""); setMessage("");
+    setBusy(true); setError(""); setMessage("Mengambil lokasi dan memvalidasi cabang...");
     navigator.geolocation.getCurrentPosition(async position => {
-      try { const key = `${dayNow()}-${type}`; clockKeys.current[key] ??= crypto.randomUUID(); await api("attendance/clock", "POST", { type, qrValue: scannedQr.trim(), latitude: position.coords.latitude, longitude: position.coords.longitude, accuracyM: position.coords.accuracy, requestKey: clockKeys.current[key] }); delete clockKeys.current[key]; setMessage(`Clock ${type === "IN" ? "In" : "Out"} berhasil.`); setQr(""); stopScan(); await load(); }
-      catch (cause) { setError((cause as Error).message); } finally { setBusy(false); }
-    }, cause => { setError(`Gagal mengambil lokasi: ${cause.message}`); setBusy(false); }, { enableHighAccuracy: true, timeout: 15000, maximumAge: 0 });
+      try {
+        const preview = await api<Omit<ClockPreview, "type" | "qrValue" | "latitude" | "longitude" | "accuracyM">>("attendance/clock/preview", "POST", {
+          type: actionType,
+          qrValue: trimmed,
+          latitude: position.coords.latitude,
+          longitude: position.coords.longitude,
+          accuracyM: position.coords.accuracy,
+        });
+        setClockPreview({ ...preview, type: actionType, qrValue: trimmed, latitude: position.coords.latitude, longitude: position.coords.longitude, accuracyM: position.coords.accuracy });
+        setMessage("");
+        setShowManualQr(false);
+      } catch (cause) {
+        setClockPreview(null);
+        setError((cause as Error).message);
+        setMessage("");
+      } finally {
+        setBusy(false);
+      }
+    }, cause => { setError(`Gagal mengambil lokasi: ${cause.message}`); setMessage(""); setBusy(false); }, { enableHighAccuracy: true, timeout: 15000, maximumAge: 0 });
+  }
+  async function confirmClock() {
+    if (!clockPreview) return;
+    setBusy(true); setError(""); setMessage("");
+    try {
+      const key = `${clockPreview.workDate}-${clockPreview.type}`;
+      clockKeys.current[key] ??= crypto.randomUUID();
+      const result = await api<{ late?: boolean; earlyOut?: boolean }>("attendance/clock", "POST", {
+        type: clockPreview.type,
+        qrValue: clockPreview.qrValue,
+        latitude: clockPreview.latitude,
+        longitude: clockPreview.longitude,
+        accuracyM: clockPreview.accuracyM,
+        requestKey: clockKeys.current[key],
+      });
+      delete clockKeys.current[key];
+      const suffix = clockPreview.type === "IN" && result?.late ? " (Terlambat > 5 menit)" : clockPreview.type === "OUT" && result?.earlyOut ? " (Pulang awal)" : "";
+      setMessage(`Clock ${clockPreview.type === "IN" ? "In" : "Out"} berhasil${suffix}.`);
+      setQr("");
+      setManualQr("");
+      setClockPreview(null);
+      await load();
+    } catch (cause) {
+      setError((cause as Error).message);
+    } finally {
+      setBusy(false);
+    }
   }
   function stopScan() { streamRef.current?.getTracks().forEach(track => track.stop()); streamRef.current = null; setScanning(false); }
-  async function startScan() {
-    const Detector = (window as unknown as { BarcodeDetector?: new (options: { formats: string[] }) => { detect: (source: HTMLVideoElement) => Promise<{ rawValue: string }[]> } }).BarcodeDetector;
-    if (!Detector || !navigator.mediaDevices?.getUserMedia) { setError("Pemindai QR belum tersedia di browser ini. Masukkan kode QR secara manual."); return; }
-    setError(""); setScanning(true);
+  async function startScan(actionType: "IN" | "OUT") {
+    const Detector = getBarcodeDetector();
+    if (!Detector || !navigator.mediaDevices?.getUserMedia) {
+      setShowManualQr(true);
+      setError("Pemindai kamera tidak tersedia di browser ini. Pilih gambar QR atau masukkan kode QR secara manual.");
+      return;
+    }
+    setError(""); setMessage(""); setClockPreview(null); setScanning(true);
     try {
       const stream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: "environment" }, audio: false });
       streamRef.current = stream;
@@ -254,10 +313,39 @@ export default function AttendancePage() {
       const detector = new Detector({ formats: ["qr_code"] });
       while (streamRef.current === stream) {
         const found = await detector.detect(video);
-        if (found[0]?.rawValue?.startsWith("WMATT:")) { setQr(found[0].rawValue); stopScan(); setMessage("QR terbaca. Mengambil lokasi dan memvalidasi cabang..."); await clock(hasIn ? "OUT" : "IN", found[0].rawValue); break; }
+        const raw = found[0]?.rawValue;
+        if (raw) {
+          stopScan();
+          await previewScannedQr(raw, actionType);
+          break;
+        }
         await new Promise(resolve => setTimeout(resolve, 350));
       }
     } catch (cause) { stopScan(); setError((cause as Error).message); }
+  }
+  async function scanFromImage(file: File | undefined, actionType: "IN" | "OUT") {
+    if (!file) return;
+    const Detector = getBarcodeDetector();
+    if (!Detector) {
+      setShowManualQr(true);
+      setError("Pemindai QR dari gambar tidak didukung browser ini. Masukkan kode QR secara manual.");
+      return;
+    }
+    setError(""); setMessage(""); setClockPreview(null);
+    try {
+      const bitmap = await createImageBitmap(file);
+      const detector = new Detector({ formats: ["qr_code"] });
+      const found = await detector.detect(bitmap);
+      bitmap.close();
+      const raw = found[0]?.rawValue;
+      if (!raw) {
+        setError("QR tidak terbaca dari gambar tersebut. Pastikan gambar jelas dan coba lagi.");
+        return;
+      }
+      await previewScannedQr(raw, actionType);
+    } catch (cause) {
+      setError((cause as Error).message || "Gagal membaca QR dari gambar.");
+    }
   }
   useEffect(() => () => streamRef.current?.getTracks().forEach(track => track.stop()), []);
   useEffect(() => {
@@ -266,8 +354,18 @@ export default function AttendancePage() {
     window.addEventListener("keydown", closeOnEscape);
     return () => window.removeEventListener("keydown", closeOnEscape);
   }, [requestOpen, busy]);
-  const today = dayNow(); const todayShift = currentAttendance?.shifts.find(item => item.workDate === today); const requestShift = me?.shifts.find(item => item.workDate === correction.workDate); const todayEvents = currentAttendance?.events.filter(item => item.workDate === today) ?? [];
+  const today = dayNow(); const yesterday = dayYesterday();
+  const todayShift = currentAttendance?.shifts.find(item => item.workDate === today);
+  const yesterdayShift = currentAttendance?.shifts.find(item => item.workDate === yesterday);
+  const requestShift = me?.shifts.find(item => item.workDate === correction.workDate);
+  const todayEvents = currentAttendance?.events.filter(item => item.workDate === today) ?? [];
+  const yesterdayEvents = currentAttendance?.events.filter(item => item.workDate === yesterday) ?? [];
   const hasIn = todayEvents.some(item => item.type === "IN"); const hasOut = todayEvents.some(item => item.type === "OUT");
+  const todayInEvent = todayEvents.find(item => item.type === "IN");
+  const todayOutEvent = todayEvents.find(item => item.type === "OUT");
+  const isOvernightOpen = !!yesterdayShift && !yesterdayShift.off && yesterdayShift.end < yesterdayShift.start && yesterdayEvents.some(item => item.type === "IN") && !yesterdayEvents.some(item => item.type === "OUT") && (!todayShift || todayShift.off || timeNowWIB() < todayShift.start);
+  const actionType: "IN" | "OUT" = isOvernightOpen ? "OUT" : hasIn ? "OUT" : "IN";
+  const canClock = !busy && (isOvernightOpen || (!hasOut && !!todayShift && !todayShift.off));
   return <main className="attendance-page">
     <PageHeading eyebrow="PRESENSI" title="Attendance" description="Jadwal, presensi, dan koreksi kehadiran." />
     {user && <nav className="master-tabs attendance-groups" aria-label="Attendance sections">
@@ -281,15 +379,28 @@ export default function AttendancePage() {
     {error && !requestOpen && tab !== "schedule" && <p className="attendance-alert" role="alert">{error}</p>}
     {message && <p className="attendance-success" role="status">{message}</p>}
     {personalAccess && tab === "mine" && <div className="attendance-stack attendance-personal-layout"><section className="panel attendance-clock-card">
-        <div className="attendance-mobile-heading"><div><h2>Today's Attendance</h2><p>{formatAttendanceDate(today)} · WIB</p></div><span className="attendance-shift-badge">{hasOut ? "Presensi Selesai" : hasIn ? "Pending Clock Out" : "Pending Clock In"}</span></div>
+        <div className="attendance-mobile-heading"><div><h2>Today's Attendance</h2><p>{formatAttendanceDate(today)} · WIB</p></div><span className="attendance-shift-badge">{isOvernightOpen ? "Pending Clock Out (Shift Lintas Hari)" : hasOut ? "Presensi Selesai" : hasIn ? "Pending Clock Out" : "Pending Clock In"}</span></div>
         <div className="attendance-clock-times">
-          <div><span>Clock In</span><b>{todayEvents.find(item => item.type === "IN") ? formatTime(todayEvents.find(item => item.type === "IN")!.at) : "--:--"}</b><small>{hasIn ? "Recorded" : "Not recorded"}</small></div>
-          <div><span>Clock Out</span><b>{todayEvents.find(item => item.type === "OUT") ? formatTime(todayEvents.find(item => item.type === "OUT")!.at) : "--:--"}</b><small>{hasOut ? "Recorded" : "Not recorded"}</small></div>
+          <div><span>Clock In</span><b>{todayInEvent ? formatTime(todayInEvent.at) : "--:--"}</b><small>{hasIn ? (todayInEvent?.late ? "Recorded · Late" : "Recorded · On Time") : "Not recorded"}</small></div>
+          <div><span>Clock Out</span><b>{todayOutEvent ? formatTime(todayOutEvent.at) : "--:--"}</b><small>{hasOut ? (todayOutEvent?.earlyOut ? "Recorded · Early Out" : "Recorded · Complete") : "Not recorded"}</small></div>
         </div>
-        <div className="attendance-assigned-branch"><span className="attendance-location-mark" aria-hidden="true">⌖</span><div><small>Assigned Branch</small><b>{todayShift?.branchName ?? "Belum ada jadwal cabang"}</b><small>Attendance radius: {todayShift?.radiusM ? `${todayShift.radiusM} m` : "Belum dikonfigurasi"}</small></div></div>
-        {scanning && <video ref={videoRef} className="attendance-video" playsInline muted aria-label="Kamera pemindai QR"/>}
-        <div className="attendance-clock-actions"><button type="button" className="btn primary" disabled={busy || hasOut || !todayShift || todayShift.off} onClick={() => { setError(""); setMessage(""); void startScan(); }}>{busy ? "Memproses…" : hasOut ? "Presensi selesai" : hasIn ? "Clock Out" : "Clock In"}</button></div>
-        <small className="attendance-clock-hint">Scan QR branch untuk mencatat presensi. Lokasi diverifikasi otomatis.</small>
+        <div className="attendance-assigned-branch"><span className="attendance-location-mark" aria-hidden="true">⌖</span><div><small>Assigned Branch &amp; Shift</small><b>{todayShift?.branchName ?? "Belum ada jadwal cabang"}</b><small>Shift: {todayShift ? (todayShift.off ? "OFF" : `${todayShift.start}–${todayShift.end} WIB`) : "Belum dijadwalkan"} · Radius: {todayShift?.radiusM ? `${todayShift.radiusM} m` : "Belum dikonfigurasi"}</small></div></div>
+        {scanning && <div className="attendance-scan-box"><video ref={videoRef} className="attendance-video" playsInline muted aria-label="Kamera pemindai QR"/><button type="button" className="btn" onClick={stopScan}>Tutup Kamera</button></div>}
+        {clockPreview && <div className="attendance-preview-card" role="region" aria-label="Konfirmasi presensi">
+          <div><strong>Branch QR: {clockPreview.branchName}</strong><small>Shift {clockPreview.workDate}: {clockPreview.shiftStart}–{clockPreview.shiftEnd} WIB</small>{clockPreview.type === "OUT" && clockPreview.clockInAt && <small> · Clock In terkait: {formatTime(clockPreview.clockInAt)} WIB</small>}</div>
+          <p className={clockPreview.locationValid ? "attendance-success" : "attendance-alert"}>{clockPreview.message} (Jarak {clockPreview.distanceM} m / batas {clockPreview.radiusM} m)</p>
+          <div className="attendance-clock-actions">
+            <button type="button" className="btn primary" disabled={busy || !clockPreview.eligible} onClick={() => void confirmClock()}>{busy ? "Menyimpan…" : `Confirm Clock ${clockPreview.type === "IN" ? "In" : "Out"}`}</button>
+            <button type="button" className="btn" disabled={busy} onClick={() => { setClockPreview(null); setError(""); }}>Scan Ulang</button>
+          </div>
+        </div>}
+        {showManualQr && !clockPreview && <form className="attendance-manual-qr" onSubmit={event => { event.preventDefault(); void previewScannedQr(manualQr, actionType); }}><label>Kode QR Cabang<input placeholder="WMATT:..." value={manualQr} onChange={event => setManualQr(event.target.value)} required /></label><button type="submit" className="btn" disabled={busy}>Validasi QR</button></form>}
+        <input ref={fileInputRef} type="file" accept="image/*" hidden onChange={event => { const file = event.target.files?.[0]; event.target.value = ""; void scanFromImage(file, actionType); }} />
+        <div className="attendance-clock-actions">
+          <button type="button" className="btn primary" disabled={!canClock} onClick={() => { setError(""); setMessage(""); void startScan(actionType); }}>{busy ? "Memproses…" : !isOvernightOpen && hasOut ? "Presensi selesai" : actionType === "OUT" ? "Scan QR (Clock Out)" : "Scan QR (Clock In)"}</button>
+          <button type="button" className="btn" disabled={!canClock} onClick={() => { setError(""); setMessage(""); fileInputRef.current?.click(); }}>Scan dari Gambar</button>
+        </div>
+        <small className="attendance-clock-hint">Scan QR branch atau pilih gambar QR untuk validasi lokasi sebelum konfirmasi clock.</small>
       </section><section className="attendance-request-banner"><div className="attendance-request-copy"><span className="attendance-request-icon"><AdminIcon name="calendar" /></span><div><h2>Attendance Request</h2><p>Ajukan permintaan kehadiran seperti cuti, izin, atau penyesuaian.</p></div></div>{can("attendance.correct") && <button type="button" className="btn" onClick={() => { setError(""); setRequestOpen(true); }}>+ <span>Request Attendance</span></button>}</section><AttendanceHistoryCalendar month={month} setMonth={setMonth} shifts={me?.shifts ?? []} events={me?.events ?? []} corrections={me?.corrections ?? []} /></div>}
     {personalAccess && tab === "myshift" && <section className="panel attendance-history-calendar"><div className="attendance-history-heading"><div><h2>My Shift</h2><p>Lihat jadwal shift Anda di kalender.</p></div><div className="attendance-history-controls"><label aria-label="Bulan"><input type="month" value={shiftMonth} onChange={event => event.target.value && setShiftMonth(event.target.value)} /></label><span className="attendance-timezone">WIB</span></div></div><ShiftCalendar month={shiftMonth} shifts={ownShifts} /></section>}
     {personalAccess && tab === "myRequests" && can("attendance.correct") && <section className="attendance-request-banner"><div className="attendance-request-copy"><span className="attendance-request-icon"><AdminIcon name="calendar" /></span><div><h2>Attendance Request</h2><p>Ajukan permintaan kehadiran seperti cuti, izin, atau penyesuaian.</p></div></div><button type="button" className="btn" onClick={() => { setError(""); setRequestOpen(true); }}>＋ <span>Request Attendance</span></button></section>}
