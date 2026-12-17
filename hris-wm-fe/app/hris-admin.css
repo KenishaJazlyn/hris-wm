@@ -969,6 +969,12 @@
 .hris-admin .directory-employee-copy { min-width:0; }
 .hris-admin .directory-employee-copy strong,.hris-admin .directory-employee-copy small { display:block; }
 .hris-admin .user-actions-popover.user-actions-popover-up { top:auto; bottom:calc(100% + 6px); }
+.hris-admin .user-management-table-scroll { overflow:visible; }
+.hris-admin .user-management-table-scroll > table { overflow:visible; }
+.hris-admin .user-management-table-scroll td:last-child { position:relative; overflow:visible; }
+.hris-admin .user-management-table-scroll .user-actions-menu { z-index:30; }
+.hris-admin .user-management-table-scroll .user-actions-popover { z-index:32; }
+.hris-admin .user-management-table-scroll .user-menu-dismiss { z-index:31; }
 
 
 .hris-admin .employee-change-history { gap:6px; }
