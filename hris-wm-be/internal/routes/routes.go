@@ -2493,17 +2493,27 @@ func wegrowSubmissions(c *gin.Context, a *auth.Service) {
 		return
 	}
 	where := "s.owner_id=$1"
-	orderBy := "s.submitted_at DESC"
+	orderBy := "s.submitted_at DESC, s.id DESC"
 	args := []any{u.ID}
 	if review {
 		where = "s.owner_id<>$1"
-		if st := strings.TrimSpace(c.Query("status")); st != "" && st != "all" {
-			where += " AND s.status=$2"
-			args = append(args, st)
-		}
-		orderBy = "s.submitted_at DESC, s.id DESC"
 	}
-	rows, err := a.DB.QueryContext(c, `SELECT s.id,s.activity_id,u.name,a.name,a.unit,s.quantity,s.rate_snapshot,s.potential_seeds,s.period_key,s.status,s.evidence,s.activity_details,s.note,s.submitted_at,s.updated_at FROM wegrow_submissions s JOIN wegrow_activities a ON a.id=s.activity_id JOIN users u ON u.id=s.owner_id WHERE `+where+` ORDER BY `+orderBy, args...)
+	if st := strings.TrimSpace(c.Query("status")); st != "" && st != "all" {
+		args = append(args, st)
+		where += fmt.Sprintf(" AND s.status=$%d", len(args))
+	}
+	if p := strings.TrimSpace(c.Query("period")); p != "" && p != "all" {
+		win, winErr := resolveWegrowPeriodWindow(c, a.DB, wegrowNow(a), p)
+		if winErr != nil {
+			writeError(c, winErr)
+			return
+		}
+		if !win.Start.IsZero() && !win.EndExclusive.IsZero() {
+			args = append(args, win.Start, win.EndExclusive)
+			where += fmt.Sprintf(" AND s.submitted_at >= $%d AND s.submitted_at < $%d", len(args)-1, len(args))
+		}
+	}
+	rows, err := a.DB.QueryContext(c, `SELECT s.id,s.activity_id,u.name,a.name,a.unit,s.quantity,s.rate_snapshot,s.potential_seeds,COALESCE(c.approved_seeds,0),s.period_key,s.status,s.evidence,s.activity_details,s.note,s.submitted_at,s.updated_at FROM wegrow_submissions s JOIN wegrow_activities a ON a.id=s.activity_id JOIN users u ON u.id=s.owner_id LEFT JOIN wegrow_seed_credits c ON c.submission_id=s.id WHERE `+where+` ORDER BY `+orderBy, args...)
 	if err != nil {
 		writeError(c, err)
 		return
@@ -2512,14 +2522,14 @@ func wegrowSubmissions(c *gin.Context, a *auth.Service) {
 	items := []gin.H{}
 	for rows.Next() {
 		var id, activityID, ownerName, name, unit, period, status string
-		var q, rate, potential float64
+		var q, rate, potential, awarded float64
 		var evidence []byte
 		var details, note string
 		var submitted, updated time.Time
-		if rows.Scan(&id, &activityID, &ownerName, &name, &unit, &q, &rate, &potential, &period, &status, &evidence, &details, &note, &submitted, &updated) == nil {
+		if rows.Scan(&id, &activityID, &ownerName, &name, &unit, &q, &rate, &potential, &awarded, &period, &status, &evidence, &details, &note, &submitted, &updated) == nil {
 			var evidenceValue any
 			_ = json.Unmarshal(evidence, &evidenceValue)
-			items = append(items, gin.H{"id": id, "activityId": activityID, "ownerName": ownerName, "activity": name, "unit": unit, "quantity": q, "rateSnapshot": rate, "potentialSeeds": potential, "period": period, "status": status, "evidence": evidenceValue, "activityDetails": details, "note": note, "submittedAt": submitted, "updatedAt": updated})
+			items = append(items, gin.H{"id": id, "activityId": activityID, "ownerName": ownerName, "activity": name, "unit": unit, "quantity": q, "rateSnapshot": rate, "potentialSeeds": potential, "awardedSeeds": awarded, "period": period, "status": status, "evidence": evidenceValue, "activityDetails": details, "note": note, "submittedAt": submitted, "updatedAt": updated})
 		}
 	}
 	resp := gin.H{"items": items, "reviewer": review}

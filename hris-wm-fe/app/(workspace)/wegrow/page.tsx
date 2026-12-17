@@ -33,6 +33,7 @@ type Submission = {
   quantity: number;
   rateSnapshot?: number;
   potentialSeeds: number;
+  awardedSeeds?: number;
   status: string;
   submittedAt: string;
   activityDetails?: string;
@@ -192,6 +193,8 @@ export default function WeGrowPage() {
   const [details, setDetails] = useState("");
   const [files, setFiles] = useState<File[]>([]);
   const [message, setMessage] = useState("");
+  const [activityPeriod, setActivityPeriod] = useState("all");
+  const [activityStatus, setActivityStatus] = useState("all");
   const [page, setPage] = useState(1);
 
   const totalPages = Math.max(1, Math.ceil(submissions.length / 10));
@@ -301,24 +304,35 @@ export default function WeGrowPage() {
     }
   };
 
+  const loadSubmissions = useCallback(async () => {
+    const qs = new URLSearchParams({
+      scope: "own",
+      period: activityPeriod,
+      status: activityStatus,
+    });
+    const s = await api<{ items: Submission[] }>(`wegrow/submissions?${qs.toString()}`);
+    setSubmissions(s.items);
+    setPage(1);
+    return s.items;
+  }, [activityPeriod, activityStatus]);
+
   const loadBase = useCallback(async () => {
     setLoading(true);
     setLoadError("");
     try {
-      const [me, sum, a, s] = await Promise.all([
+      const [me, sum, a, ownItems] = await Promise.all([
         api<User>("auth/session"),
         api<WeGrowSummary>("wegrow/summary"),
         api<Activity[]>("wegrow/activities?activeOnly=true"),
-        api<{ items: Submission[] }>("wegrow/submissions?scope=own"),
+        loadSubmissions(),
       ]);
       setUser(me);
       setSummary(sum);
       setActivities(a.filter((item) => item.active !== false));
-      setSubmissions(s.items);
       if (typeof window !== "undefined") {
         const subId = new URLSearchParams(window.location.search).get("submission");
         if (subId) {
-          const found = s.items.find((item) => item.id === subId);
+          const found = ownItems.find((item) => item.id === subId);
           if (found) setDetail(found);
         }
       }
@@ -327,7 +341,7 @@ export default function WeGrowPage() {
     } finally {
       setLoading(false);
     }
-  }, []);
+  }, [loadSubmissions]);
 
   const load = useCallback(async () => {
     await Promise.all([loadBase(), loadLeaderboard()]);
@@ -930,19 +944,55 @@ export default function WeGrowPage() {
                 </button>
               </div>
             </div>
+            <div
+              className="desktop-filters"
+              style={{ marginBottom: "14px", width: "100%", minWidth: 0, gap: "10px" }}
+            >
+              <select
+                value={activityPeriod}
+                onChange={(e) => setActivityPeriod(e.target.value)}
+                aria-label="Filter periode My Activities"
+                style={{ minWidth: "170px", maxWidth: "100%" }}
+              >
+                <option value="all">All Periods</option>
+                <option value="active">Active Period</option>
+                <option value="monthly">Monthly</option>
+                <option value="quarterly">Quarterly</option>
+                <option value="half-yearly">Half-yearly</option>
+                <option value="annually">Annually</option>
+              </select>
+              <select
+                value={activityStatus}
+                onChange={(e) => setActivityStatus(e.target.value)}
+                aria-label="Filter status My Activities"
+                style={{ minWidth: "210px", maxWidth: "100%" }}
+              >
+                <option value="all">All Statuses</option>
+                <option value="Pending verification">Pending verification</option>
+                <option value="Approved · Points credited">Approved · Points credited</option>
+                <option value="Need Revision">Need Revision</option>
+                <option value="Rejected">Rejected</option>
+              </select>
+            </div>
             <div className="table-scroll">
               <table className="wg-responsive-table">
                 <thead>
                   <tr>
-                    <th>Tanggal</th>
-                    <th>Aktivitas</th>
-                    <th>Potensi Seeds</th>
+                    <th>Submission Date</th>
+                    <th>Activity</th>
+                    <th>Quantity</th>
+                    <th>Estimated / Awarded Seeds</th>
                     <th>Status</th>
                     <th>Action</th>
                   </tr>
                 </thead>
                 <tbody>
-                  {submissions.slice((page - 1) * 10, page * 10).map((s) => (
+                  {submissions.slice((page - 1) * 10, page * 10).map((s) => {
+                    const isApproved = s.status === "Approved · Points credited";
+                    const shownSeeds = isApproved
+                      ? (s.awardedSeeds ?? s.potentialSeeds)
+                      : s.potentialSeeds;
+                    return (
                     <tr
                       key={s.id}
                       className="clickable-row"
@@ -955,11 +1005,16 @@ export default function WeGrowPage() {
                         }
                       }}
                     >
-                      <td data-label="Tanggal">
+                      <td data-label="Submission Date">
                         {new Date(s.submittedAt).toLocaleDateString("id-ID")}
                       </td>
-                      <td data-label="Aktivitas">{s.activity}</td>
-                      <td data-label="Potensi Seeds">{fmtSeeds(s.potentialSeeds)}</td>
+                      <td data-label="Activity">{s.activity}</td>
+                      <td data-label="Quantity">
+                        {fmtSeeds(s.quantity)} {s.unit || ""}
+                      </td>
+                      <td data-label="Estimated / Awarded Seeds">
+                        <strong>{fmtSeeds(shownSeeds)}</strong>
+                      </td>
                       <td data-label="Status">
                         <WeGrowStatusBadge status={s.status} />
                       </td>
@@ -972,7 +1027,7 @@ export default function WeGrowPage() {
                               setDetail(s);
                             }}
                           >
-                            Detail
+                            View
                           </button>
                           {s.status === "Need Revision" && (
                             <button
@@ -989,7 +1044,8 @@ export default function WeGrowPage() {
                         </div>
                       </td>
                     </tr>
-                  ))}
+                    );
+                  })}
                 </tbody>
               </table>
               {!submissions.length && <p className="muted">Belum ada submission.</p>}
@@ -1261,13 +1317,20 @@ export default function WeGrowPage() {
                     ))}
                   </div>
                 )}
-                <input
-                  className="field"
-                  type="file"
-                  accept="image/*,.pdf"
-                  multiple
-                  onChange={(e) => setFiles(Array.from(e.target.files || []))}
-                />
+                <label className="wg-file-picker">
+                  <input
+                    type="file"
+                    accept="image/*,.pdf"
+                    multiple
+                    onChange={(e) => setFiles(Array.from(e.target.files || []))}
+                  />
+                  <span className="wg-file-picker-btn">Choose Files</span>
+                  <span className="wg-file-picker-text">
+                    {files.length > 0
+                      ? files.map((f) => f.name).join(", ")
+                      : "No file chosen"}
+                  </span>
+                </label>
                 <small className="muted">
                   Format gambar atau PDF · Maksimal 5 file, 10 MB per file, total 25 MB.
                 </small>
@@ -1314,15 +1377,24 @@ export default function WeGrowPage() {
             </div>
             <div className="modal-body">
               <dl className="wegrow-detail">
-                <dt>Aktivitas</dt>
+                <dt>Activity</dt>
                 <dd>{selected.name}</dd>
-                <dt>Kategori</dt>
+                <dt>Submission date</dt>
+                <dd>
+                  {new Date().toLocaleDateString("id-ID", {
+                    day: "numeric",
+                    month: "long",
+                    year: "numeric",
+                  })}{" "}
+                  (otomatis oleh server)
+                </dd>
+                <dt>Category</dt>
                 <dd>{selected.category}</dd>
-                <dt>Jumlah</dt>
+                <dt>Quantity</dt>
                 <dd>
                   {quantity} {selected.unit}
                 </dd>
-                <dt>Potensi Seeds</dt>
+                <dt>Estimated Seeds</dt>
                 <dd>
                   {fmtSeeds(
                     Number(quantity || 0) *
@@ -1330,7 +1402,7 @@ export default function WeGrowPage() {
                   )}{" "}
                   Seeds
                 </dd>
-                <dt>Status awal</dt>
+                <dt>Initial status</dt>
                 <dd>Pending verification</dd>
               </dl>
               <p className="muted">Seeds akan masuk saldo &amp; leaderboard setelah HR menyetujui bukti.</p>
