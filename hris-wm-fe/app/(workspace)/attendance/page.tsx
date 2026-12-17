@@ -2,6 +2,7 @@
 
 import type { ReactNode } from "react";
 import { useCallback, useEffect, useRef, useState } from "react";
+import jsQR from "jsqr";
 import { api, type User } from "@/lib/api";
 import { QRGraphic } from "@/components/attendance-qr";
 import { AdminIcon, EmptyState } from "@/components/admin-ui";
@@ -294,12 +295,37 @@ export default function AttendancePage() {
       setBusy(false);
     }
   }
+  async function decodeQrSource(
+    source: HTMLVideoElement | ImageBitmap,
+    width: number,
+    height: number,
+    canvas: HTMLCanvasElement,
+    detector?: { detect: (target: ImageBitmapSource) => Promise<{ rawValue: string }[]> },
+    inversionAttempts: "dontInvert" | "attemptBoth" = "dontInvert",
+  ): Promise<string> {
+    if (detector) {
+      try {
+        const found = await detector.detect(source);
+        if (found[0]?.rawValue) return found[0].rawValue;
+      } catch {
+        // Fall back to jsQR when native BarcodeDetector rejects or is unsupported.
+      }
+    }
+    if (!width || !height) return "";
+    const scale = Math.min(1, 1280 / Math.max(width, height));
+    canvas.width = Math.max(1, Math.round(width * scale));
+    canvas.height = Math.max(1, Math.round(height * scale));
+    const context = canvas.getContext("2d", { willReadFrequently: true });
+    if (!context) return "";
+    context.drawImage(source, 0, 0, canvas.width, canvas.height);
+    const frame = context.getImageData(0, 0, canvas.width, canvas.height);
+    return jsQR(frame.data, frame.width, frame.height, { inversionAttempts })?.data ?? "";
+  }
   function stopScan() { streamRef.current?.getTracks().forEach(track => track.stop()); streamRef.current = null; setScanning(false); }
   async function startScan(actionType: "IN" | "OUT") {
-    const Detector = getBarcodeDetector();
-    if (!Detector || !navigator.mediaDevices?.getUserMedia) {
+    if (!navigator.mediaDevices?.getUserMedia) {
       setShowManualQr(true);
-      setError("Pemindai kamera tidak tersedia di browser ini. Pilih gambar QR atau masukkan kode QR secara manual.");
+      setError("Kamera tidak tersedia di browser ini. Pilih gambar QR atau masukkan kode QR secara manual.");
       return;
     }
     setError(""); setMessage(""); setClockPreview(null); setScanning(true);
@@ -310,10 +336,11 @@ export default function AttendancePage() {
       const video = videoRef.current;
       if (!video) { stopScan(); return; }
       video.srcObject = stream; await video.play();
-      const detector = new Detector({ formats: ["qr_code"] });
+      const Detector = getBarcodeDetector();
+      const detector = Detector ? new Detector({ formats: ["qr_code"] }) : undefined;
+      const canvas = document.createElement("canvas");
       while (streamRef.current === stream) {
-        const found = await detector.detect(video);
-        const raw = found[0]?.rawValue;
+        const raw = await decodeQrSource(video, video.videoWidth, video.videoHeight, canvas, detector, "dontInvert");
         if (raw) {
           stopScan();
           await previewScannedQr(raw, actionType);
@@ -325,19 +352,13 @@ export default function AttendancePage() {
   }
   async function scanFromImage(file: File | undefined, actionType: "IN" | "OUT") {
     if (!file) return;
-    const Detector = getBarcodeDetector();
-    if (!Detector) {
-      setShowManualQr(true);
-      setError("Pemindai QR dari gambar tidak didukung browser ini. Masukkan kode QR secara manual.");
-      return;
-    }
     setError(""); setMessage(""); setClockPreview(null);
     try {
       const bitmap = await createImageBitmap(file);
-      const detector = new Detector({ formats: ["qr_code"] });
-      const found = await detector.detect(bitmap);
+      const Detector = getBarcodeDetector();
+      const detector = Detector ? new Detector({ formats: ["qr_code"] }) : undefined;
+      const raw = await decodeQrSource(bitmap, bitmap.width, bitmap.height, document.createElement("canvas"), detector, "attemptBoth");
       bitmap.close();
-      const raw = found[0]?.rawValue;
       if (!raw) {
         setError("QR tidak terbaca dari gambar tersebut. Pastikan gambar jelas dan coba lagi.");
         return;
