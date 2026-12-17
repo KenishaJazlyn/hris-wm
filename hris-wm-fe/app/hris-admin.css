@@ -969,12 +969,7 @@
 .hris-admin .directory-employee-copy { min-width:0; }
 .hris-admin .directory-employee-copy strong,.hris-admin .directory-employee-copy small { display:block; }
 .hris-admin .user-actions-popover.user-actions-popover-up { top:auto; bottom:calc(100% + 6px); }
-.hris-admin .user-management-table-scroll { overflow:visible; }
-.hris-admin .user-management-table-scroll > table { overflow:visible; }
-.hris-admin .user-management-table-scroll td:last-child { position:relative; overflow:visible; }
-.hris-admin .user-management-table-scroll .user-actions-menu { z-index:30; }
-.hris-admin .user-management-table-scroll .user-actions-popover { z-index:32; }
-.hris-admin .user-management-table-scroll .user-menu-dismiss { z-index:31; }
+.hris-admin .user-management-table-scroll { overflow-x:auto; overflow-y:hidden; }
 .user-actions-popover-portal { position:fixed !important; right:auto !important; bottom:auto !important; z-index:1001 !important; }
 body > .user-menu-dismiss { position:fixed !important; inset:0 !important; z-index:1000 !important; border:0; background:transparent; }
 body > .user-actions-popover-portal { display:grid; width:200px; padding:6px; border:1px solid #e1e7f0; border-radius:12px; background:#fff; box-shadow:0 14px 34px #152c4a24; }
