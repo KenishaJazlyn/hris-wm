@@ -2182,6 +2182,13 @@ func wegrowActivities(c *gin.Context, a *auth.Service) {
 	}
 	ok(c, items)
 }
+func isValidWegrowRate(rate float64) bool {
+	if math.IsNaN(rate) || math.IsInf(rate, 0) || rate < 0 || rate > 100000 {
+		return false
+	}
+	return math.Abs(rate*2-math.Round(rate*2)) < 1e-9
+}
+
 func wegrowCreateActivity(c *gin.Context, a *auth.Service) {
 	u, _ := current(c)
 	if !a.Can(u, "wegrow.configure") {
@@ -2202,8 +2209,14 @@ func wegrowCreateActivity(c *gin.Context, a *auth.Service) {
 	p.Description = strings.TrimSpace(p.Description)
 	p.EvidenceRequirements = strings.TrimSpace(p.EvidenceRequirements)
 	p.Mode = strings.TrimSpace(p.Mode)
-	if p.Name == "" || p.Unit == "" || p.Description == "" || p.EvidenceRequirements == "" || p.SeedsRate < 0 || !map[string]bool{"Do More": true, "Be More": true, "Get More": true}[p.Category] || !map[string]bool{"Manual": true, "Automatic": true}[p.Mode] {
-		fail(c, 400, "Activity, kategori, satuan, deskripsi, mode, dan Seeds rate wajib valid.")
+	if p.Name == "" || len([]rune(p.Name)) > 90 ||
+		p.Unit == "" || len([]rune(p.Unit)) > 55 ||
+		p.Description == "" || len([]rune(p.Description)) > 400 ||
+		p.EvidenceRequirements == "" || len([]rune(p.EvidenceRequirements)) > 400 ||
+		!isValidWegrowRate(p.SeedsRate) ||
+		!map[string]bool{"Do More": true, "Be More": true, "Get More": true}[p.Category] ||
+		!map[string]bool{"Manual": true, "Automatic": true}[p.Mode] {
+		fail(c, 400, "Activity (maks 90 karakter), kategori, satuan, deskripsi/syarat bukti (maks 400 karakter), mode, dan Seeds rate (0–100.000 kelipatan 0,5) wajib valid.")
 		return
 	}
 	if p.Mode != "Automatic" {
@@ -2215,12 +2228,36 @@ func wegrowCreateActivity(c *gin.Context, a *auth.Service) {
 		return
 	}
 	defer tx.Rollback()
+	var dup bool
+	if err = tx.QueryRowContext(c, `SELECT EXISTS(SELECT 1 FROM wegrow_activities WHERE lower(trim(name)) = lower(trim($1)))`, p.Name).Scan(&dup); err != nil {
+		writeError(c, err)
+		return
+	}
+	if dup {
+		fail(c, 409, "Nama activity sudah digunakan.")
+		return
+	}
 	id := ksuid.New().String()
 	if _, err = tx.ExecContext(c, `INSERT INTO wegrow_activities(id,name,category,unit,description,evidence_requirements,mode,manual_fallback,created_by) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9)`, id, p.Name, p.Category, p.Unit, p.Description, p.EvidenceRequirements, p.Mode, p.ManualFallback, u.ID); err != nil {
 		fail(c, 409, "Nama activity sudah digunakan.")
 		return
 	}
 	if _, err = tx.ExecContext(c, `INSERT INTO wegrow_rule_versions(id,activity_id,version,seeds_rate,created_by) VALUES($1,$2,1,$3,$4)`, ksuid.New().String(), id, p.SeedsRate, u.ID); err != nil {
+		writeError(c, err)
+		return
+	}
+	afterJSON, _ := json.Marshal(map[string]any{
+		"name":                 p.Name,
+		"category":             p.Category,
+		"unit":                 p.Unit,
+		"mode":                 p.Mode,
+		"manualFallback":       p.ManualFallback,
+		"seedsRate":            p.SeedsRate,
+		"description":          p.Description,
+		"evidenceRequirements": p.EvidenceRequirements,
+	})
+	if _, err = tx.ExecContext(c, `INSERT INTO audit_events(id,actor_id,action,module,target_type,target_id,after_data,summary) VALUES($1,$2,'wegrow.activity_created','wegrow','wegrow_activity',$3,$4,$5)`,
+		ksuid.New().String(), u.ID, id, afterJSON, fmt.Sprintf("%s menambahkan aktivitas WeGrow %q (%.2f Seeds / %s).", u.Name, p.Name, p.SeedsRate, p.Unit)); err != nil {
 		writeError(c, err)
 		return
 	}
@@ -2260,8 +2297,8 @@ func wegrowUpdateActivity(c *gin.Context, a *auth.Service, id string) {
 	}
 	if p.Unit != nil {
 		v := strings.TrimSpace(*p.Unit)
-		if v == "" {
-			fail(c, 400, "Unit wajib diisi.")
+		if v == "" || len([]rune(v)) > 55 {
+			fail(c, 400, "Unit wajib diisi (maks 55 karakter).")
 			return
 		}
 		p.Unit = &v
@@ -2280,19 +2317,23 @@ func wegrowUpdateActivity(c *gin.Context, a *auth.Service, id string) {
 	}
 	if p.Description != nil {
 		v := strings.TrimSpace(*p.Description)
-		if v == "" {
-			fail(c, 400, "Description wajib diisi.")
+		if v == "" || len([]rune(v)) > 400 {
+			fail(c, 400, "Description wajib diisi (maks 400 karakter).")
 			return
 		}
 		p.Description = &v
 	}
 	if p.EvidenceRequirements != nil {
 		v := strings.TrimSpace(*p.EvidenceRequirements)
-		if v == "" {
-			fail(c, 400, "Evidence requirements wajib diisi.")
+		if v == "" || len([]rune(v)) > 400 {
+			fail(c, 400, "Evidence requirements wajib diisi (maks 400 karakter).")
 			return
 		}
 		p.EvidenceRequirements = &v
+	}
+	if p.SeedsRate != nil && !isValidWegrowRate(*p.SeedsRate) {
+		fail(c, 400, "Seeds rate harus antara 0 sampai 100.000 dengan kelipatan 0,5.")
+		return
 	}
 	tx, err := a.DB.BeginTx(c, nil)
 	if err != nil {
@@ -2300,24 +2341,69 @@ func wegrowUpdateActivity(c *gin.Context, a *auth.Service, id string) {
 		return
 	}
 	defer tx.Rollback()
+	var prev wegrowActivity
+	err = tx.QueryRowContext(c, `SELECT a.id,a.name,a.category,a.unit,a.description,a.evidence_requirements,a.mode,a.manual_fallback,a.active,COALESCE((SELECT rv.seeds_rate FROM wegrow_rule_versions rv WHERE rv.activity_id=a.id ORDER BY rv.version DESC LIMIT 1),0) FROM wegrow_activities a WHERE a.id=$1 FOR UPDATE`, id).
+		Scan(&prev.ID, &prev.Name, &prev.Category, &prev.Unit, &prev.Description, &prev.EvidenceRequirements, &prev.Mode, &prev.ManualFallback, &prev.Active, &prev.Rate)
+	if err == sql.ErrNoRows {
+		fail(c, 404, "Activity tidak ditemukan.")
+		return
+	}
+	if err != nil {
+		writeError(c, err)
+		return
+	}
 	if _, err = tx.ExecContext(c, `UPDATE wegrow_activities SET category=COALESCE($2,category),unit=COALESCE($3,unit),mode=COALESCE($4,mode),manual_fallback=COALESCE($5,manual_fallback),description=COALESCE($6,description),evidence_requirements=COALESCE($7,evidence_requirements),active=COALESCE($8,active),updated_at=now() WHERE id=$1`, id, p.Category, p.Unit, p.Mode, p.ManualFallback, p.Description, p.EvidenceRequirements, p.Active); err != nil {
 		writeError(c, err)
 		return
 	}
+	newRate := prev.Rate
 	if p.SeedsRate != nil {
 		var v int
 		if err = tx.QueryRowContext(c, `SELECT COALESCE(MAX(version),0)+1 FROM wegrow_rule_versions WHERE activity_id=$1`, id).Scan(&v); err != nil {
 			writeError(c, err)
 			return
 		}
-		if *p.SeedsRate < 0 {
-			fail(c, 400, "Seeds rate tidak boleh negatif.")
-			return
-		}
 		if _, err = tx.ExecContext(c, `INSERT INTO wegrow_rule_versions(id,activity_id,version,seeds_rate,created_by) VALUES($1,$2,$3,$4,$5)`, ksuid.New().String(), id, v, *p.SeedsRate, u.ID); err != nil {
 			writeError(c, err)
 			return
 		}
+		newRate = *p.SeedsRate
+	}
+	after := prev
+	if p.Category != nil {
+		after.Category = *p.Category
+	}
+	if p.Unit != nil {
+		after.Unit = *p.Unit
+	}
+	if p.Mode != nil {
+		after.Mode = *p.Mode
+	}
+	if p.ManualFallback != nil {
+		after.ManualFallback = *p.ManualFallback
+	}
+	if p.Description != nil {
+		after.Description = *p.Description
+	}
+	if p.EvidenceRequirements != nil {
+		after.EvidenceRequirements = *p.EvidenceRequirements
+	}
+	if p.Active != nil {
+		after.Active = *p.Active
+	}
+	after.Rate = newRate
+	beforeJSON, _ := json.Marshal(prev)
+	afterJSON, _ := json.Marshal(after)
+	action := "wegrow.activity_updated"
+	summary := fmt.Sprintf("%s memperbarui aktivitas WeGrow %q.", u.Name, prev.Name)
+	if p.SeedsRate != nil && *p.SeedsRate != prev.Rate {
+		action = "wegrow.rate_updated"
+		summary = fmt.Sprintf("%s mengubah rate WeGrow %q dari %.2f menjadi %.2f Seeds/%s.", u.Name, prev.Name, prev.Rate, newRate, after.Unit)
+	}
+	if _, err = tx.ExecContext(c, `INSERT INTO audit_events(id,actor_id,action,module,target_type,target_id,before_data,after_data,summary) VALUES($1,$2,$3,'wegrow','wegrow_activity',$4,$5,$6,$7)`,
+		ksuid.New().String(), u.ID, action, id, beforeJSON, afterJSON, summary); err != nil {
+		writeError(c, err)
+		return
 	}
 	if err = tx.Commit(); err != nil {
 		writeError(c, err)

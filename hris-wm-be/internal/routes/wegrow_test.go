@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"database/sql"
 	"encoding/json"
+	"math"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -16,6 +17,21 @@ import (
 	"github.com/segmentio/ksuid"
 	"hris-wm-be/internal/auth"
 )
+
+func TestIsValidWegrowRate(t *testing.T) {
+	valid := []float64{0, 0.5, 1, 1.5, 10, 99999.5, 100000}
+	for _, r := range valid {
+		if !isValidWegrowRate(r) {
+			t.Fatalf("expected rate %v to be valid", r)
+		}
+	}
+	invalid := []float64{-0.5, -1, 1.3, 1.25, 100000.5, 100001, math.NaN(), math.Inf(1), math.Inf(-1)}
+	for _, r := range invalid {
+		if isValidWegrowRate(r) {
+			t.Fatalf("expected rate %v to be invalid", r)
+		}
+	}
+}
 
 func TestResolveWegrowPeriod(t *testing.T) {
 	baseSchedule := []wegrowPeriodScheduleEntry{

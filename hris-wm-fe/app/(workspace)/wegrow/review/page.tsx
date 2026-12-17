@@ -998,6 +998,14 @@ function RulesTab() {
     return () => clearTimeout(timer);
   }, [toastMsg]);
 
+  const isValidRateValue = (raw: string) => {
+    const trimmed = raw.trim();
+    if (!trimmed) return false;
+    const parsed = Number(trimmed);
+    if (!Number.isFinite(parsed) || parsed < 0 || parsed > 100000) return false;
+    return Math.abs(parsed * 2 - Math.round(parsed * 2)) < 1e-9;
+  };
+
   const changedRates = items.flatMap((a) => {
     const raw = rateDrafts[a.id];
     if (raw === undefined) return [];
@@ -1009,13 +1017,12 @@ function RulesTab() {
   const hasInvalidInlineRate = items.some((a) => {
     const raw = rateDrafts[a.id];
     if (raw === undefined) return false;
-    const parsed = Number(raw);
-    return !raw.trim() || !Number.isFinite(parsed) || parsed < 0;
+    return !isValidRateValue(raw);
   });
 
   const openInlineConfirm = () => {
     if (hasInvalidInlineRate) {
-      setToastMsg("Nilai Seeds rate tidak valid (harus 0 atau lebih).");
+      setToastMsg("Nilai Seeds rate harus antara 0–100.000 dengan kelipatan 0,5.");
       return;
     }
     if (!changedRates.length) {
@@ -1081,23 +1088,46 @@ function RulesTab() {
 
   const save = async () => {
     setError("");
-    if (!name.trim()) return setError("Activity Name wajib diisi.");
-    if (!unit.trim()) return setError("Unit wajib diisi.");
-    if (!rate.trim() || Number.isNaN(Number(rate)) || Number(rate) < 0) {
-      return setError("Seeds per Unit harus berupa angka 0 atau lebih.");
+    const trimmedName = name.trim();
+    const trimmedUnit = unit.trim();
+    const trimmedDesc = description.trim();
+    const reqText = evidenceRequirements.trim() || trimmedDesc;
+
+    if (!trimmedName || trimmedName.length > 90) {
+      return setError("Activity Name wajib diisi (maksimal 90 karakter).");
     }
-    if (!description.trim()) return setError("Description wajib diisi.");
-    const reqText = evidenceRequirements.trim() || description.trim();
+    if (!trimmedUnit || trimmedUnit.length > 55) {
+      return setError("Unit wajib diisi (maksimal 55 karakter).");
+    }
+    if (!isValidRateValue(rate)) {
+      return setError("Seeds per Unit harus angka 0–100.000 dengan kelipatan 0,5.");
+    }
+    if (!trimmedDesc || trimmedDesc.length > 400) {
+      return setError("Description wajib diisi (maksimal 400 karakter).");
+    }
+    if (reqText.length > 400) {
+      return setError("Syarat bukti maksimal 400 karakter.");
+    }
+    if (!["Do More", "Be More", "Get More"].includes(category)) {
+      return setError("Kategori harus Do More, Be More, atau Get More.");
+    }
+    if (!["Manual", "Automatic"].includes(mode)) {
+      return setError("Mode verifikasi tidak valid.");
+    }
+    if (!editing && items.some((a) => a.name.trim().toLowerCase() === trimmedName.toLowerCase())) {
+      return setError("Nama aktivitas sudah digunakan (tidak membedakan huruf besar/kecil).");
+    }
+
     const numericRate = Number(rate);
 
     if (editing) {
       const patchPayload: Record<string, unknown> = {
         category,
-        unit: unit.trim(),
+        unit: trimmedUnit,
         mode,
         manualFallback: mode === "Automatic" ? manualFallback : false,
         active,
-        description: description.trim(),
+        description: trimmedDesc,
         evidenceRequirements: reqText,
       };
       if (numericRate !== Number(editing.seedsRate)) {
@@ -1108,29 +1138,43 @@ function RulesTab() {
         return;
       }
       await api(`wegrow/activities/${editing.id}`, "PATCH", patchPayload);
-    } else {
-      await api("wegrow/activities", "POST", {
-        name: name.trim(),
-        category,
-        unit: unit.trim(),
-        seedsRate: numericRate,
-        mode,
-        manualFallback: mode === "Automatic" ? manualFallback : false,
-        description: description.trim(),
-        evidenceRequirements: reqText,
-      });
+      setToastMsg("Aktivitas berhasil diperbarui.");
+      reset();
+      load();
+      return;
     }
-    setToastMsg(editing ? "Aktivitas berhasil diperbarui." : "Aktivitas baru berhasil ditambahkan.");
-    reset();
-    load();
+
+    setPendingPayload({
+      name: trimmedName,
+      category,
+      unit: trimmedUnit,
+      seedsRate: numericRate,
+      mode,
+      manualFallback: mode === "Automatic" ? manualFallback : false,
+      description: trimmedDesc,
+      evidenceRequirements: reqText,
+    });
+    setOpen(false);
+    setConfirmOpen(true);
   };
 
   const confirmSave = async () => {
-    if (!editing || !pendingPayload) return;
-    await api(`wegrow/activities/${editing.id}`, "PATCH", pendingPayload);
-    setToastMsg("Perubahan aktivitas dan Seeds rate berhasil disimpan.");
-    reset();
-    load();
+    if (!pendingPayload) return;
+    try {
+      if (editing) {
+        await api(`wegrow/activities/${editing.id}`, "PATCH", pendingPayload);
+        setToastMsg("Perubahan aktivitas dan Seeds rate berhasil disimpan.");
+      } else {
+        await api("wegrow/activities", "POST", pendingPayload);
+        setToastMsg("Aktivitas baru berhasil ditambahkan.");
+      }
+      reset();
+      load();
+    } catch (e) {
+      setConfirmOpen(false);
+      setOpen(true);
+      setError(e instanceof Error ? e.message : "Gagal menyimpan activity.");
+    }
   };
 
   return (
@@ -1173,6 +1217,12 @@ function RulesTab() {
             + Add Activity
           </button>
         </div>
+        <p className="notice wg-booklet-note">
+          <strong>Catatan konfirmasi HR:</strong> Weight Management memiliki perbedaan pada booklet
+          (<strong>15 Seeds</strong> vs <strong>10 Seeds</strong>) — pastikan rate produksi telah
+          dikonfirmasi HR. Aktivitas <strong>Daily Drill</strong> tetap menggunakan manual evidence
+          fallback selama integrasi sumber data belum aktif.
+        </p>
         <div className="table-scroll">
           <table>
             <thead>
@@ -1204,6 +1254,7 @@ function RulesTab() {
                         className={`field wg-inline-rate${isDirty ? " is-dirty" : ""}`}
                         type="number"
                         min="0"
+                        max="100000"
                         step="0.5"
                         aria-label={`Seeds per unit untuk ${a.name}`}
                         value={draftVal}
@@ -1337,16 +1388,22 @@ function RulesTab() {
               )}
               <div className="form-grid">
                 <div className="form-field">
-                  <label>Activity Name</label>
+                  <label>
+                    Activity Name <span className="required">*</span>
+                  </label>
                   <input
                     className="field"
+                    maxLength={90}
                     value={name}
                     onChange={(e) => setName(e.target.value)}
                     disabled={!!editing}
                   />
+                  <small className="muted">Maks. 90 karakter · unik (case-insensitive)</small>
                 </div>
                 <div className="form-field">
-                  <label>Category</label>
+                  <label>
+                    Category <span className="required">*</span>
+                  </label>
                   <select
                     className="field"
                     value={category}
@@ -1358,26 +1415,35 @@ function RulesTab() {
                   </select>
                 </div>
                 <div className="form-field">
-                  <label>Unit</label>
+                  <label>
+                    Unit <span className="required">*</span>
+                  </label>
                   <input
                     className="field"
+                    maxLength={55}
                     value={unit}
                     onChange={(e) => setUnit(e.target.value)}
                   />
                 </div>
                 <div className="form-field">
-                  <label>Seeds per Unit</label>
+                  <label>
+                    Seeds per Unit <span className="required">*</span>
+                  </label>
                   <input
                     className="field"
                     type="number"
                     min="0"
+                    max="100000"
                     step="0.5"
                     value={rate}
                     onChange={(e) => setRate(e.target.value)}
                   />
+                  <small className="muted">0–100.000 · kelipatan 0,5</small>
                 </div>
                 <div className="form-field">
-                  <label>Verification Mode</label>
+                  <label>
+                    Verification Mode <span className="required">*</span>
+                  </label>
                   <select
                     className="field"
                     value={mode}
@@ -1419,23 +1485,29 @@ function RulesTab() {
                   </div>
                 )}
                 <div className="form-field full">
-                  <label>Description</label>
+                  <label>
+                    Description <span className="required">*</span>
+                  </label>
                   <textarea
                     className="field"
                     rows={3}
+                    maxLength={400}
                     value={description}
                     onChange={(e) => setDescription(e.target.value)}
                   />
+                  <small className="muted">{description.length}/400 karakter</small>
                 </div>
                 <div className="form-field full">
                   <label>Syarat Bukti (Evidence Requirements)</label>
                   <textarea
                     className="field"
                     rows={3}
+                    maxLength={400}
                     value={evidenceRequirements}
                     onChange={(e) => setEvidenceRequirements(e.target.value)}
                     placeholder="Contoh: Lampirkan tangkapan layar Strava minimal 1 km."
                   />
+                  <small className="muted">{evidenceRequirements.length}/400 karakter</small>
                 </div>
               </div>
             </div>
@@ -1464,8 +1536,12 @@ function RulesTab() {
             <div className="modal-head">
               <div>
                 <p className="eyebrow">CONFIRMATION</p>
-                <h2>Ubah Seeds per Unit?</h2>
-                <p>Rate baru hanya berlaku untuk submission berikutnya.</p>
+                <h2>{editing ? "Ubah Seeds per Unit?" : "Tambahkan Aktivitas WeGrow?"}</h2>
+                <p>
+                  {editing
+                    ? "Rate baru hanya berlaku untuk submission berikutnya."
+                    : "Aktivitas baru akan langsung tersedia pada katalog WeGrow."}
+                </p>
               </div>
               <button
                 className="close"
@@ -1479,10 +1555,28 @@ function RulesTab() {
               </button>
             </div>
             <div className="modal-body">
-              <p>
-                Submission lama tetap menggunakan Seeds snapshot sebelumnya. Lanjutkan perubahan
-                rate activity ini?
-              </p>
+              {editing ? (
+                <p>
+                  Submission lama tetap menggunakan Seeds snapshot sebelumnya. Lanjutkan perubahan
+                  rate untuk <strong>{editing.name}</strong>?
+                </p>
+              ) : (
+                <dl className="wegrow-detail">
+                  <dt>Activity Name</dt>
+                  <dd>{name.trim()}</dd>
+                  <dt>Category</dt>
+                  <dd>{category}</dd>
+                  <dt>Rate</dt>
+                  <dd>
+                    {fmtSeeds(Number(rate))} Seeds / {unit.trim()}
+                  </dd>
+                  <dt>Mode</dt>
+                  <dd>
+                    {mode}
+                    {mode === "Automatic" && manualFallback ? " · Manual fallback" : ""}
+                  </dd>
+                </dl>
+              )}
             </div>
             <div className="modal-foot">
               <button

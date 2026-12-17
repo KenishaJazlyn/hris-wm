@@ -457,7 +457,10 @@
 .hris-admin .modal-head h2 { margin:0; font-size:18px; }
 .hris-admin .modal-head p { margin:5px 0 0; color:var(--muted); font-size:12px; }
 .hris-admin .modal-body { display:grid; gap:16px; padding:22px; }
-.hris-admin .modal-body .form-field { display:grid; gap:6px; }
+.hris-admin .modal-body .form-field { display:grid; gap:6px; align-content:start; }
+.hris-admin .modal-body .form-field .field { width:100%; box-sizing:border-box; }
+.hris-admin .modal-body .form-field input.field,.hris-admin .modal-body .form-field select.field { height:40px; }
+.hris-admin .modal-body .form-field small { font-size:11px; line-height:1.35; }
 .hris-admin .modal-body label { font-size:12px; font-weight:750; }
 .hris-admin .modal .eyebrow { display:none !important; }
 .hris-admin .modal-body .form-field label { display:block; }
@@ -684,7 +687,7 @@
 .hris-admin .wegrow-detail dd { margin:0; font-size:13px; }
 .hris-admin .rules-panel .wg-rules-head { margin:0 0 24px; padding-bottom:18px; border-bottom:1px solid var(--line); }
 .hris-admin .rules-message { margin:0 0 16px; }
-.hris-admin .form-grid { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:14px; }
+.hris-admin .form-grid { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:14px; align-items:start; }
 .hris-admin .form-field.full { grid-column:1/-1; }
 @media (max-width:680px) { .hris-admin .form-grid { grid-template-columns:1fr; } .hris-admin .form-field.full { grid-column:auto; } }
 .hris-admin .btn.sm { min-height:30px; padding:5px 9px; font-size:11px; }
@@ -1350,3 +1353,4 @@ body > .user-actions-popover-portal { position:fixed !important; z-index:1001 !i
 .hris-admin .wg-confirm-text { margin:0; font-size:13px; line-height:1.55; }
 .hris-admin .wg-confirm-summary { padding:12px 14px; border-radius:10px; background:#f5f9ff; border:1px solid #d6e4f7; }
 .hris-admin .wg-confirm-summary p { margin:0; font-size:13px; line-height:1.5; color:#1c355c; }
+.hris-admin .wg-booklet-note { margin:0 0 16px; padding:11px 14px; border:1px solid #f4cf84; border-radius:10px; background:#fff9eb; color:#7c520d; font-size:12px; line-height:1.5; }
