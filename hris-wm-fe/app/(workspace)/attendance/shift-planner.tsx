@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { AdminIcon, EmptyState } from "@/components/admin-ui";
+import { AdminIcon, ConfirmationModal, EmptyState } from "@/components/admin-ui";
 import { api } from "@/lib/api";
 import type { Shift, ShiftPeriod } from "./page";
 
@@ -52,6 +52,7 @@ export function ShiftPlanner({ month, setMonth, branches, employees, shifts, per
   const [preview, setPreview] = useState<Entry[]>([]);
   const [error, setError] = useState("");
   const [reading, setReading] = useState(false);
+  const [confirmPublish, setConfirmPublish] = useState(false);
   useEffect(() => {
     if (canEdit) api<{ items: ShiftType[] }>("attendance/shift-types")
       .then(result => setTypes([...defaults, ...(result.items ?? []).filter(type => !defaults.some(item => item.code === type.code))]))
@@ -142,18 +143,12 @@ export function ShiftPlanner({ month, setMonth, branches, employees, shifts, per
       <label className="ga-search"><AdminIcon name="search" /><input placeholder="Cari karyawan..." aria-label="Cari karyawan" value={query} onChange={event => { setQuery(event.target.value); setPage(1); }} /></label>
     </div>
     {canEdit && <div className="attendance-actions">
-      <button className="btn" disabled={!branch || !scoped.length || busy} onClick={download}>Download Template</button>
-      <button className="btn" disabled={!branch || !scoped.length || published.has(branch) || busy} onClick={() => { setPreview([]); setError(""); setUpload(true); }}>Upload CSV</button>
-      <button className="btn primary" disabled={busy || !draftPeriods.length} onClick={() => {
-        setError("");
-        if (window.confirm("Publikasikan jadwal " + draftPeriods.map(item => item.branchName).join(", ") + "? Jadwal akan dikunci."))
-          void act(async () => {
-            for (const period of draftPeriods) await api("attendance/periods/" + period.id + "/publish", "POST", { version: period.version });
-          }, "Jadwal dipublikasikan.");
-      }}>Publish Schedule</button>
+      <button className="btn" disabled={!scoped.length || busy} onClick={download}>Download Template</button>
+      <button className="btn" disabled={!scoped.some(employee => employee.branchId && !published.has(employee.branchId)) || busy} onClick={() => { setPreview([]); setError(""); setUpload(true); }}>Upload CSV</button>
+      <button className="btn primary" disabled={busy || !draftPeriods.length} onClick={() => { setError(""); setConfirmPublish(true); }}>Publish Schedule</button>
     </div>}
-    {canEdit && (!branch || !scoped.length || published.has(branch)) && <p className="muted" role="status">{!monthly.length ? "Belum ada cabang aktif dengan Monthly Schedule." : !branch ? "Pilih Branch terlebih dahulu untuk mengunduh atau mengunggah CSV." : !scoped.length ? "Cabang ini belum memiliki employee aktif pada periode tersebut." : "Jadwal cabang ini sudah dipublikasi; upload CSV tidak tersedia."}</p>}
-    <p className="muted">Pilih cabang Monthly Schedule untuk mengunduh atau mengunggah CSV. Isi kode shift pada tanggal yang ingin disimpan; kosongkan tanggal lainnya. Klik tanggal untuk mengubah draft.</p>
+    {canEdit && (!scoped.length || (branch && published.has(branch))) && <p className="muted" role="status">{!monthly.length ? "Belum ada cabang aktif dengan Monthly Schedule." : !scoped.length ? "Belum ada employee aktif pada periode tersebut." : "Jadwal cabang ini sudah dipublikasi; upload CSV tidak tersedia."}</p>}
+    <p className="muted">Pilih All branches untuk mengunduh atau mengunggah CSV seluruh cabang Monthly Schedule. Isi kode shift pada tanggal yang ingin disimpan; kosongkan tanggal lainnya. Klik tanggal untuk mengubah draft.</p>
     <div className="attendance-legend">{types.map(type => <span key={type.code}><b>{type.code}</b> {type.name}{type.off ? "" : " " + type.start + "–" + type.end}</span>)}</div>
     {(error || actionError) && !upload && !edit && <p className="form-error" role="alert">{error || actionError}</p>}
     {visible.length ? <>
@@ -181,7 +176,25 @@ export function ShiftPlanner({ month, setMonth, branches, employees, shifts, per
       <label>CSV file<input type="file" accept=".csv,text/csv" disabled={busy || reading} onChange={event => void read(event.target.files?.[0])} /></label>
       {(error || actionError) && <p className="form-error" role="alert">{error || actionError}</p>}
       {!!preview.length && <p role="status">{preview.length} shift siap disimpan sebagai draft, termasuk {preview.filter(entry => entry.version > 0).length} perubahan shift yang sudah terisi.</p>}
-      <div className="admin-modal-actions"><button className="btn" disabled={busy || reading} onClick={() => { setUpload(false); setError(""); }}>Cancel</button><button className="btn primary" disabled={busy || reading || !preview.length} onClick={() => void act(() => api("attendance/shifts/import", "POST", { branchId: branch, month, entries: preview }), "Shift diimpor sebagai draft.").then(ok => { if (ok) setUpload(false); })}>Save Draft</button></div>
+      <div className="admin-modal-actions"><button className="btn" disabled={busy || reading} onClick={() => { setUpload(false); setError(""); }}>Cancel</button><button className="btn primary" disabled={busy || reading || !preview.length} onClick={() => void act(async () => {
+        const grouped = new Map<string, Entry[]>();
+        for (const entry of preview) {
+          const branchId = scoped.find(employee => employee.id === entry.employeeId)?.branchId;
+          if (!branchId) throw Error("Cabang karyawan tidak ditemukan. Muat ulang halaman dan coba lagi.");
+          grouped.set(branchId, [...(grouped.get(branchId) ?? []), entry]);
+        }
+        let completed = 0;
+        for (const [branchId, entries] of grouped) {
+          try { await api("attendance/shifts/import", "POST", { branchId, month, entries }); completed++; }
+          catch (cause) { throw Error(`${completed} dari ${grouped.size} cabang berhasil diimpor. Cabang ${monthly.find(item => item.id === branchId)?.name ?? branchId} gagal: ${(cause as Error).message}`); }
+        }
+      }, "Shift diimpor sebagai draft.").then(ok => { if (ok) setUpload(false); })}>Save Draft</button></div>
     </section></div>}
+    {confirmPublish && <ConfirmationModal title="Publikasikan jadwal?" description={`Jadwal untuk ${draftPeriods.map(item => item.branchName).join(", ")} akan dikunci setelah dipublikasikan.`} confirmLabel="Publikasikan" busy={busy} onCancel={() => setConfirmPublish(false)} onConfirm={() => {
+      setConfirmPublish(false);
+      void act(async () => {
+        for (const period of draftPeriods) await api("attendance/periods/" + period.id + "/publish", "POST", { version: period.version });
+      }, "Jadwal dipublikasikan.");
+    }} />}
   </section>;
 }
