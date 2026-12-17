@@ -1743,6 +1743,12 @@ func updateBranch(c *gin.Context, a *auth.Service, id string) {
 			fail(c, 409, message)
 			return
 		}
+		// Release the branch row lock before the update transaction below.
+		// Keeping this transaction open would make that update wait on its own lock.
+		if err = tx.Commit(); err != nil {
+			writeError(c, err)
+			return
+		}
 	}
 	var before []byte
 	if err := a.DB.QueryRowContext(c, `SELECT json_build_object('code',code,'name',name,'status',status,'scheduleType',schedule_type,'description',description,'fixedStart',fixed_start,'fixedEnd',fixed_end,'fixedDays',fixed_days) FROM branches WHERE id=$1`, id).Scan(&before); err != nil {
