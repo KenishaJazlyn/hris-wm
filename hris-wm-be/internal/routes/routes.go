@@ -1602,7 +1602,7 @@ func listBranches(c *gin.Context, a *auth.Service) {
 		args = append(args, status)
 		where += " AND b.status=$2"
 	}
-	rows, err := a.DB.QueryContext(c, `SELECT b.id,b.code,b.name,b.status,(SELECT count(*) FROM users u WHERE u.branch_id=b.id),b.description,b.schedule_type,COALESCE(to_char(b.fixed_start,'HH24:MI'),''),COALESCE(to_char(b.fixed_end,'HH24:MI'),''),b.fixed_days,l.latitude,l.longitude,l.radius_m FROM branches b LEFT JOIN attendance_locations l ON l.branch_id=b.id `+where+` ORDER BY b.name`, args...)
+	rows, err := a.DB.QueryContext(c, `SELECT b.id,b.code,b.name,b.status,(SELECT count(*) FROM employee_directory d WHERE d.branch_id=b.id AND d.employment_status='Active' AND d.deleted_at IS NULL),b.description,b.schedule_type,COALESCE(to_char(b.fixed_start,'HH24:MI'),''),COALESCE(to_char(b.fixed_end,'HH24:MI'),''),b.fixed_days,l.latitude,l.longitude,l.radius_m FROM branches b LEFT JOIN attendance_locations l ON l.branch_id=b.id `+where+` ORDER BY b.name`, args...)
 	if err != nil {
 		writeError(c, err)
 		return
@@ -1710,6 +1710,39 @@ func updateBranch(c *gin.Context, a *auth.Service, id string) {
 	if message := validateBranchSettings(p.branchSettings, false); message != "" {
 		fail(c, 400, message)
 		return
+	}
+	// Serialize branch deactivation with employee transfers/status changes and
+	// reject it while any current, non-deleted employee remains assigned here.
+	if p.Status != nil && *p.Status == "Inactive" {
+		tx, err := a.DB.BeginTx(c, nil)
+		if err != nil {
+			writeError(c, err)
+			return
+		}
+		defer tx.Rollback()
+		var branchStatus string
+		if err = tx.QueryRowContext(c, `SELECT status FROM branches WHERE id=$1 FOR UPDATE`, id).Scan(&branchStatus); err != nil {
+			fail(c, 404, "Branch tidak ditemukan.")
+			return
+		}
+		var employeeCount int
+		var employeeNames []string
+		if err = tx.QueryRowContext(c, `SELECT count(*),COALESCE(array_agg(full_name ORDER BY full_name) FILTER (WHERE n<=5),'{}') FROM (SELECT full_name,row_number() OVER (ORDER BY full_name) n FROM employee_directory WHERE branch_id=$1 AND employment_status='Active' AND deleted_at IS NULL) active_employees`, id).Scan(&employeeCount, pq.Array(&employeeNames)); err != nil {
+			writeError(c, err)
+			return
+		}
+		if employeeCount > 0 {
+			message := fmt.Sprintf("Branch tidak dapat dinonaktifkan karena masih memiliki %d employee aktif", employeeCount)
+			if len(employeeNames) > 0 {
+				message += ": " + strings.Join(employeeNames, ", ")
+				if employeeCount > len(employeeNames) {
+					message += fmt.Sprintf(" dan %d lainnya", employeeCount-len(employeeNames))
+				}
+			}
+			message += ". Transfer atau nonaktifkan employee tersebut terlebih dahulu."
+			fail(c, 409, message)
+			return
+		}
 	}
 	var before []byte
 	if err := a.DB.QueryRowContext(c, `SELECT json_build_object('code',code,'name',name,'status',status,'scheduleType',schedule_type,'description',description,'fixedStart',fixed_start,'fixedEnd',fixed_end,'fixedDays',fixed_days) FROM branches WHERE id=$1`, id).Scan(&before); err != nil {
