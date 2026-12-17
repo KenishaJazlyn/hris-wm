@@ -24,7 +24,7 @@ type I = {
 };
 type R = {
   items: I[];
-  filterOptions: { years: number[]; months: number[]; stages: string[] };
+  filterOptions: { years: number[]; months: number[] };
   counts: { total: number; open: number; hold: number; closed: number };
   pagination: {
     page: number;
@@ -60,7 +60,6 @@ export default function ManpowerPage() {
       year: "",
       month: "",
       urgency: "",
-      stage: "",
       status: "",
     }),
     [draft, setDraft] = useState(filters),
@@ -97,7 +96,6 @@ export default function ManpowerPage() {
     filters.year,
     filters.month,
     filters.urgency,
-    filters.stage,
     filters.status,
     q,
     reviewView,
@@ -105,7 +103,7 @@ export default function ManpowerPage() {
     sessionReady,
   ]);
   const reset = () => {
-      const z = { year: "", month: "", urgency: "", stage: "", status: "" };
+      const z = { year: "", month: "", urgency: "", status: "" };
       setFilters(z);
       setDraft(z);
       setQ("");
@@ -151,18 +149,6 @@ export default function ManpowerPage() {
         >
           <option value="">Semua</option>
           {["P0", "P1", "P2"].map((x) => (
-            <option key={x}>{x}</option>
-          ))}
-        </select>,
-      )}
-      {field(
-        "Tahap Rekrutmen",
-        <select
-          value={filters.stage}
-          onChange={(x) => setFilters((current) => ({ ...current, stage: x.target.value }))}
-        >
-          <option value="">Semua</option>
-          {(r?.filterOptions.stages ?? []).map((x) => (
             <option key={x}>{x}</option>
           ))}
         </select>,
