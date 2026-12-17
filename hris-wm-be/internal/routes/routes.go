@@ -2412,7 +2412,7 @@ func wegrowSubmissions(c *gin.Context, a *auth.Service) {
 			where += " AND s.status=$2"
 			args = append(args, st)
 		}
-		orderBy = "CASE WHEN s.status='Pending verification' THEN 0 WHEN s.status='Need Revision' THEN 1 ELSE 2 END, s.submitted_at DESC"
+		orderBy = "s.submitted_at DESC, s.id DESC"
 	}
 	rows, err := a.DB.QueryContext(c, `SELECT s.id,u.name,a.name,a.unit,s.quantity,s.rate_snapshot,s.potential_seeds,s.period_key,s.status,s.evidence,s.activity_details,s.note,s.submitted_at,s.updated_at FROM wegrow_submissions s JOIN wegrow_activities a ON a.id=s.activity_id JOIN users u ON u.id=s.owner_id WHERE `+where+` ORDER BY `+orderBy, args...)
 	if err != nil {
