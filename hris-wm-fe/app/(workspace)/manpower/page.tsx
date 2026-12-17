@@ -174,8 +174,8 @@ export default function ManpowerPage() {
           onChange={(x) => setFilters((current) => ({ ...current, status: x.target.value }))}
         >
           <option value="">Semua</option>
-          {["Not Yet Reviewed", "Under Review", "Open", "Hold", "Rejected", "Closed", "Success"].map((x) => (
-            <option key={x} value={x}>{{"Not Yet Reviewed":"Not Reviewed Yet","Under Review":"Under Review",Open:"On Progress Hiring",Hold:"On Hold",Rejected:"Rejected",Closed:"Closed",Success:"Success"}[x]}</option>
+          {["Not Yet Reviewed", "Open", "Hold", "Rejected", "Closed", "Success"].map((x) => (
+            <option key={x} value={x}>{{"Not Yet Reviewed":"Not Reviewed Yet",Open:"On Progress Hiring",Hold:"On Hold",Rejected:"Rejected",Closed:"Closed",Success:"Success"}[x]}</option>
           ))}
         </select>,
       )}

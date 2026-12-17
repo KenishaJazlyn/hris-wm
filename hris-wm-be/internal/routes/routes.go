@@ -921,8 +921,8 @@ func manpowerApproval(c *gin.Context, a *auth.Service, id string) {
 		fail(c, 403, "Pemohon tidak dapat memverifikasi pengajuan sendiri.")
 		return
 	}
-	if p.Action == "reject" && strings.TrimSpace(p.Note) == "" {
-		fail(c, 400, "Catatan wajib diisi.")
+	if p.Action == "reject" && len([]rune(strings.TrimSpace(p.Note))) < 5 {
+		fail(c, 400, "Alasan minimal 5 karakter.")
 		return
 	}
 	to := ""
@@ -1006,6 +1006,10 @@ func manpowerRecruitment(c *gin.Context, a *auth.Service, id string) {
 	}
 	toStatus, toStage := m.RecruitmentStatus, m.RecruitmentStage
 	event := p.Action
+	if (p.Action == "success" || p.Action == "reject" || p.Action == "hold" || p.Action == "close") && len([]rune(strings.TrimSpace(p.Reason))) < 5 {
+		fail(c, 400, "Alasan minimal 5 karakter.")
+		return
+	}
 	if m.ApprovalStatus != "Approved" {
 		fail(c, 409, "Recruitment hanya dapat diproses setelah approval.")
 		return
