@@ -1,0 +1,2 @@
+-- Intentionally retained: the up migration is an idempotent schema repair and
+-- does not know whether the column existed before this migration was applied.
