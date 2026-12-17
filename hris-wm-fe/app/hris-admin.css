@@ -842,6 +842,12 @@
 .hris-admin .directory-import-modal > .admin-modal-actions { padding:15px 26px 20px; margin:0; border-top:1px solid var(--line); background:var(--paper); }
 .hris-admin .directory-import-confirm-table table { width:100%; min-width:620px; }
 .hris-admin .directory-import-confirm-table th { position:sticky; top:0; background:var(--paper); }
+.hris-admin .directory-import-modal > .directory-import-tools { padding-top:14px; }
+.hris-admin .directory-import-modal > .directory-import-branches { margin-top:6px; margin-bottom:4px; }
+.hris-admin .directory-import-summary { margin-top:12px; }
+.hris-admin .directory-import-table { max-height:52vh; }
+.hris-admin .directory-import-issues { max-height:110px; }
+.hris-admin .directory-import-tools .btn { min-height:38px; }
 .hris-admin .directory-import-modal .admin-modal-head p { margin:5px 0 0; color:var(--muted); font-size:12px; }
 @media(max-width:640px) {
   .hris-admin .directory-import-modal { width:calc(100% - 16px); max-height:calc(100dvh - 16px); }
