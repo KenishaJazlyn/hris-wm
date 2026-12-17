@@ -12,7 +12,9 @@ import (
 	"net/http"
 	"net/mail"
 	"net/url"
+	"reflect"
 	"regexp"
+	"sort"
 	"strconv"
 	"strings"
 	"time"
@@ -21,6 +23,104 @@ import (
 	"github.com/segmentio/ksuid"
 	"hris-wm-be/internal/auth"
 )
+
+// employeeAuditChanges records changed values for public employment fields and masks private fields.
+func directoryAuditDate(value sql.NullTime) string {
+	if !value.Valid {
+		return ""
+	}
+	return value.Time.Format("2006-01-02")
+}
+func directoryAuditString(value *string) string {
+	if value == nil {
+		return ""
+	}
+	return *value
+}
+
+func employeeAuditChanges(before, after map[string]any, privateBefore, privateAfter map[string]json.RawMessage) (map[string]any, map[string]any, []string) {
+	oldValues, newValues := map[string]any{}, map[string]any{}
+	fields := []string{}
+	keys := map[string]bool{}
+	for k := range before {
+		keys[k] = true
+	}
+	for k := range after {
+		keys[k] = true
+	}
+	for k := range keys {
+		if reflect.DeepEqual(before[k], after[k]) {
+			continue
+		}
+		oldValues[k], newValues[k] = before[k], after[k]
+		fields = append(fields, k)
+	}
+	for section, oldRaw := range privateBefore {
+		var oldFields, newFields map[string]any
+		_ = json.Unmarshal(oldRaw, &oldFields)
+		_ = json.Unmarshal(privateAfter[section], &newFields)
+		privateKeys := map[string]bool{}
+		for k := range oldFields {
+			privateKeys[k] = true
+		}
+		for k := range newFields {
+			privateKeys[k] = true
+		}
+		for k := range privateKeys {
+			if reflect.DeepEqual(oldFields[k], newFields[k]) {
+				continue
+			}
+			key := section + "." + k
+			oldValues[key], newValues[key] = "[Disamarkan]", "[Disamarkan]"
+			fields = append(fields, key)
+		}
+	}
+	sort.Strings(fields)
+	return oldValues, newValues, fields
+}
+
+func employeeUpdateAudit(ctx context.Context, tx *sql.Tx, actorID, actorName, employeeID, employeeName string, before, after map[string]any, fields []string) error {
+	beforeData, err := json.Marshal(before)
+	if err != nil {
+		return err
+	}
+	afterData, err := json.Marshal(after)
+	if err != nil {
+		return err
+	}
+	labels := map[string]string{
+		"fullName": "Nama lengkap", "email": "Email perusahaan", "department": "Divisi", "position": "Jabatan",
+		"employmentType": "Tipe pekerjaan", "managerId": "Atasan langsung", "joinDate": "Tanggal bergabung",
+		"contractEnd": "Tanggal akhir kontrak", "profileRecords": "Data riwayat profil",
+	}
+	displayFields := make([]string, 0, len(fields))
+	for _, field := range fields {
+		if section, name, ok := strings.Cut(field, "."); ok {
+			sections := map[string]string{"personal": "Personal", "identity": "Identitas & alamat", "payroll": "Payroll"}
+			sectionLabel := sections[section]
+			if sectionLabel == "" {
+				sectionLabel = section
+			}
+			fieldLabel := labels[name]
+			if fieldLabel == "" {
+				fieldLabel = name
+			}
+			labels[field] = sectionLabel + " · " + fieldLabel
+		}
+		label := labels[field]
+		if label == "" {
+			label = field
+		}
+		displayFields = append(displayFields, label)
+	}
+	description := strings.Join(displayFields, ", ")
+	if description == "" {
+		description = "tidak ada perubahan nilai"
+	}
+	summary := fmt.Sprintf("%s memperbarui employee %s (%s). Field: %s.", actorName, employeeName, employeeID, description)
+	_, err = tx.ExecContext(ctx, `INSERT INTO audit_events(id,actor_id,action,module,target_type,target_id,before_data,after_data,summary) VALUES($1,$2,'employee.updated','employee_directory','employee',$3,$4::jsonb,$5::jsonb,$6)`, ksuid.New().String(), actorID, employeeID, string(beforeData), string(afterData), summary)
+	return err
+}
 
 //go:embed indonesia-regions.json
 var directoryRegionsData []byte
@@ -98,9 +198,11 @@ type directoryEmployee struct {
 	Identity         json.RawMessage         `json:"identity,omitempty"`
 	Payroll          json.RawMessage         `json:"payroll,omitempty"`
 	Version          int                     `json:"version"`
-	TotalSeeds       float64                 `json:"totalSeeds"`
-	ActiveSeeds      float64                 `json:"activeSeeds"`
-	AccountAccess    *directoryAccountAccess `json:"accountAccess,omitempty"`
+	TotalSeeds        float64                 `json:"totalSeeds"`
+	ActiveSeeds       float64                 `json:"activeSeeds"`
+	WegrowPeriodStart string                  `json:"wegrowPeriodStart,omitempty"`
+	WegrowPeriodEnd   string                  `json:"wegrowPeriodEnd,omitempty"`
+	AccountAccess     *directoryAccountAccess `json:"accountAccess,omitempty"`
 }
 
 type directoryAccountAccess struct {
@@ -177,7 +279,12 @@ func directoryList(c *gin.Context, a *auth.Service) {
 		writeError(c, err)
 		return
 	}
-	rows, err := a.DB.QueryContext(c, "SELECT "+directoryColumns+",COALESCE(seed_summary.total_seeds,0),COALESCE(seed_summary.active_seeds,0) FROM employee_directory d LEFT JOIN branches b ON b.id=d.branch_id LEFT JOIN (SELECT owner_id,SUM(seeds) AS total_seeds,SUM(approved_seeds) AS active_seeds FROM wegrow_seed_credits GROUP BY owner_id) seed_summary ON seed_summary.owner_id=d.linked_user_id"+where+fmt.Sprintf(" ORDER BY d.full_name LIMIT %d OFFSET %d", limit, (page-1)*limit), q, status, branch, department, kind)
+	wgPeriod, err := loadWegrowPeriod(c, a.DB, wegrowNow(a))
+	if err != nil {
+		writeError(c, err)
+		return
+	}
+	rows, err := a.DB.QueryContext(c, "SELECT "+directoryColumns+",COALESCE(seed_summary.total_seeds,0),COALESCE(seed_summary.active_seeds,0) FROM employee_directory d LEFT JOIN branches b ON b.id=d.branch_id LEFT JOIN (SELECT c.owner_id,SUM(c.approved_seeds) AS total_seeds,SUM(CASE WHEN s.submitted_at >= $6 AND s.submitted_at < $7 THEN c.approved_seeds ELSE 0 END) AS active_seeds FROM wegrow_seed_credits c JOIN wegrow_submissions s ON s.id=c.submission_id LEFT JOIN employee_directory ed2 ON ed2.linked_user_id=c.owner_id AND ed2.deleted_at IS NULL WHERE s.status='Approved · Points credited' AND (ed2.join_date IS NULL OR (s.submitted_at AT TIME ZONE 'Asia/Jakarta')::date >= ed2.join_date) GROUP BY c.owner_id) seed_summary ON seed_summary.owner_id=d.linked_user_id"+where+fmt.Sprintf(" ORDER BY d.full_name LIMIT %d OFFSET %d", limit, (page-1)*limit), q, status, branch, department, kind, wgPeriod.StartAt, wgPeriod.EndExclusive)
 	if err != nil {
 		writeError(c, err)
 		return
@@ -367,7 +474,14 @@ func directoryDetail(c *gin.Context, a *auth.Service) {
 		_ = a.DB.QueryRowContext(c, `SELECT full_name FROM employee_directory WHERE id=$1 AND deleted_at IS NULL`, *e.ManagerID).Scan(&e.ManagerName)
 	}
 	if directoryCan(a, u, "edit") {
-		if err = a.DB.QueryRowContext(c, `SELECT COALESCE(SUM(seeds),0),COALESCE(SUM(approved_seeds),0) FROM wegrow_seed_credits WHERE owner_id=(SELECT linked_user_id FROM employee_directory WHERE id=$1)`, e.ID).Scan(&e.TotalSeeds, &e.ActiveSeeds); err != nil {
+		wgPeriod, err := loadWegrowPeriod(c, a.DB, wegrowNow(a))
+		if err != nil {
+			writeError(c, err)
+			return
+		}
+		e.WegrowPeriodStart = wgPeriod.StartDate
+		e.WegrowPeriodEnd = wgPeriod.EndDate
+		if err = a.DB.QueryRowContext(c, `SELECT COALESCE(SUM(c.approved_seeds),0),COALESCE(SUM(CASE WHEN s.submitted_at >= $2 AND s.submitted_at < $3 THEN c.approved_seeds ELSE 0 END),0) FROM wegrow_seed_credits c JOIN wegrow_submissions s ON s.id=c.submission_id JOIN employee_directory ed ON ed.linked_user_id=c.owner_id WHERE ed.id=$1 AND s.status='Approved · Points credited' AND (ed.join_date IS NULL OR (s.submitted_at AT TIME ZONE 'Asia/Jakarta')::date >= ed.join_date)`, e.ID, wgPeriod.StartAt, wgPeriod.EndExclusive).Scan(&e.TotalSeeds, &e.ActiveSeeds); err != nil {
 			writeError(c, err)
 			return
 		}
@@ -707,6 +821,14 @@ func directorySave(c *gin.Context, a *auth.Service, create bool) {
 			writeError(c, err)
 			return
 		}
+		var oldProfileRecords map[string][]map[string]string
+		if hasProfileRecords {
+			oldProfileRecords, err = loadDirectoryProfileRecordsTx(c, tx, e.ID)
+			if err != nil {
+				writeError(c, err)
+				return
+			}
+		}
 		if currentBranch != *e.BranchID {
 			fail(c, 400, "Perubahan cabang harus dilakukan melalui Transfer Branch.")
 			return
@@ -741,54 +863,27 @@ func directorySave(c *gin.Context, a *auth.Service, create bool) {
 			writeError(c, err)
 			return
 		}
-		changedFields := []string{}
-		if currentName != e.FullName {
-			changedFields = append(changedFields, "Nama")
+		oldValues, newValues, auditFields := employeeAuditChanges(
+			map[string]any{"fullName": currentName, "email": currentEmail, "department": currentDepartment, "position": currentPosition, "employmentType": currentType, "managerId": currentManager.String, "joinDate": directoryAuditDate(currentJoinDate), "contractEnd": directoryAuditDate(currentContractEnd)},
+			map[string]any{"fullName": e.FullName, "email": e.Email, "department": e.Department, "position": e.Position, "employmentType": e.EmploymentType, "managerId": directoryAuditString(e.ManagerID), "joinDate": dateString(e.JoinDate), "contractEnd": dateString(e.ContractEnd)},
+			map[string]json.RawMessage{"personal": beforePersonal, "identity": beforeIdentity, "payroll": beforePayroll},
+			map[string]json.RawMessage{"personal": e.Personal, "identity": e.Identity, "payroll": e.Payroll},
+		)
+		if hasProfileRecords && !reflect.DeepEqual(oldProfileRecords, profileRecords) {
+			for section, oldRows := range oldProfileRecords {
+				newRows := profileRecords[section]
+				if !reflect.DeepEqual(oldRows, newRows) {
+					oldValues["profileRecords."+section] = oldRows
+					newValues["profileRecords."+section] = newRows
+					auditFields = append(auditFields, "profileRecords."+section)
+				}
+			}
 		}
-		if currentEmail != e.Email {
-			changedFields = append(changedFields, "Email Perusahaan")
-		}
-		if currentDepartment != e.Department {
-			changedFields = append(changedFields, "Divisi")
-		}
-		if currentPosition != e.Position {
-			changedFields = append(changedFields, "Jabatan")
-		}
-		if currentType != e.EmploymentType {
-			changedFields = append(changedFields, "Tipe Pekerjaan")
-		}
-		if currentJoinDate.Valid != (e.JoinDate != nil && *e.JoinDate != "") || currentJoinDate.Valid && dateString(e.JoinDate) != currentJoinDate.Time.Format("2006-01-02") {
-			changedFields = append(changedFields, "Tanggal Bergabung")
-		}
-		if currentContractEnd.Valid != (e.ContractEnd != nil && *e.ContractEnd != "") || currentContractEnd.Valid && dateString(e.ContractEnd) != currentContractEnd.Time.Format("2006-01-02") {
-			changedFields = append(changedFields, "Tanggal Akhir Kontrak")
-		}
-		if currentManager.Valid && (e.ManagerID == nil || currentManager.String != *e.ManagerID) || !currentManager.Valid && e.ManagerID != nil {
-			changedFields = append(changedFields, "Reporting Line")
-		}
-		if jsonChanged(beforePersonal, e.Personal) {
-			changedFields = append(changedFields, "Personal Data")
-		}
-		if jsonChanged(beforeIdentity, e.Identity) {
-			changedFields = append(changedFields, "Identity & Address")
-		}
-		if jsonChanged(beforePayroll, e.Payroll) {
-			changedFields = append(changedFields, "Payroll Information")
-		}
-		if hasProfileRecords {
-			changedFields = append(changedFields, "Profile Records")
-		}
-		if len(changedFields) == 0 {
-			changedFields = append(changedFields, "Data Employee")
-		}
-		if err = directoryEvent(c, tx, e.ID, u.ID, "employee.updated", gin.H{"changedFields": changedFields,
-			"before": gin.H{"fullName": currentName, "email": currentEmail, "department": currentDepartment, "position": currentPosition, "employmentType": currentType, "managerId": currentManager.String},
-			"after":  gin.H{"fullName": e.FullName, "email": e.Email, "department": e.Department, "position": e.Position, "employmentType": e.EmploymentType, "managerId": e.ManagerID},
-		}); err != nil {
+		if err = directoryEvent(c, tx, e.ID, u.ID, "employee.updated", gin.H{"changedFields": auditFields, "before": oldValues, "after": newValues}); err != nil {
 			writeError(c, err)
 			return
 		}
-		if err = directoryAudit(c, tx, u.ID, "employee.updated", e.ID, "Employee master updated"); err != nil {
+		if err = employeeUpdateAudit(c, tx, u.ID, u.Name, e.ID, e.FullName, oldValues, newValues, auditFields); err != nil {
 			writeError(c, err)
 			return
 		}

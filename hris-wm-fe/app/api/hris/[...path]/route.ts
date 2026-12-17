@@ -1,9 +1,10 @@
 import { cookies } from "next/headers";
+import { isAllowedHrisPath } from "@/lib/hris-proxy-path";
 import { NextRequest, NextResponse } from "next/server";
 
 type Envelope<T> = { status: number; message: string; data: T; error: { message: string } | null };
 type Tokens = { accessToken: string; refreshToken: string; accessExpiresIn: number; refreshExpiresIn: number; user: unknown };
-const allowed = /^(auth\/(login|refresh|logout|session|change-password)|me|home|my-requests|notifications(?:\/stream|\/read-all|\/[^/]+\/read)?|branches|divisions|directory\/(users|employees(?:\/export|\/import(?:\/preview)?|\/[^/]+(?:\/(transfer|resign))?)?)|attendance\/(shift-types(?:\/[^/]+)?|employees|me|shifts(?:\/import)?|locations(?:\/[^/]+(?:\/qr)?)?|clock|corrections(?:\/[^/]+(?:\/(decision|events))?)?|report|periods(?:\/[^/]+\/publish)?)|admin\/(users(?:\/summary|\/eligible-employees(?:\/[^/]+)?|\/[^/]+(?:\/(activate|deactivate|roles|resend-activation))?)?|roles(?:\/[^/]+(?:\/(permissions|assign))?)?|permissions|audit-events(?:\/[^/]+)?|divisions(?:\/[^/]+)?|branches(?:\/[^/]+)?|ga\/damage-types(?:\/[^/]+)?)|manpower\/(drafts|requests(?:\/[^/]+(?:\/(submit|approval-actions|recruitment-actions))?)?)|ga\/(damage-types|requests(?:\/[^/]+(?:\/(start-review|approve|reject|request-revision|resubmit|attachments\/[^/]+))?)?)|idp\/requests(?:\/[^/]+(?:\/(start-review|approve|reject|request-revision|resubmit))?)?|wegrow\/(activities(?:\/[^/]+)?|evidence|submissions(?:\/[^/]+(?:\/(approve|reject|request-revision))?)?|leaderboard|cutoff))$/;
+
 const fail = (status: number, message: string) => NextResponse.json({ status, message, data: null, error: { message } }, { status, headers: { "Cache-Control": "no-store" } });
 
 function remainingSessionSeconds(token?: string) {
@@ -34,7 +35,7 @@ async function handle(req: NextRequest, context: { params: Promise<{ path: strin
   const path = (await context.params).path.join("/");
   const search = new URL(req.url).search;
   const method = req.method;
-  if (!allowed.test(path) && path !== "idp/drafts" && !/^idp\/requests\/[^/]+\/submit$/.test(path) && !/^(loan|legal|referral)\/requests(?:\/[^/]+(?:\/actions\/[^/]+|\/files(?:\/[^/]+)?|\/incentive)?)?$/.test(path)) return fail(404, "Endpoint tidak tersedia.");
+  if (!isAllowedHrisPath(path)) return fail(404, "Endpoint tidak tersedia.");
   if (method !== "GET") {
     const expectedOrigin = new URL(process.env.SITE_URL || req.url).origin;
     if (req.headers.get("origin") !== expectedOrigin) return fail(403, "Origin tidak diizinkan.");

@@ -18,15 +18,37 @@ type Board = {
   approvedSeeds: number;
   userId: string;
 };
+type WeGrowPeriod = {
+  key: string;
+  startDate: string;
+  endDate: string;
+  cutoffDay: number;
+  cutoffTime: string;
+  status: string;
+  canSubmit: boolean;
+  message: string;
+};
 type HomeData = {
   services: Service[] | null;
   weGrow: {
     available: boolean;
+    activeSeeds?: number;
+    totalSeeds?: number;
     approvedSeeds?: number;
+    pendingSubmissions?: number;
+    revisionSubmissions?: number;
     pendingSeeds?: number;
+    period?: WeGrowPeriod;
     message: string;
   } | null;
 };
+const HOME_MONTHS_ID = ["Jan", "Feb", "Mar", "Apr", "Mei", "Jun", "Jul", "Agu", "Sep", "Okt", "Nov", "Des"];
+function formatPeriodDate(iso?: string) {
+  if (!iso) return "—";
+  const [y, m, d] = iso.split("-").map(Number);
+  if (!y || !m || !d) return iso;
+  return `${d} ${HOME_MONTHS_ID[m - 1] ?? m} ${y}`;
+}
 const details: Record<
   string,
   { icon: "pages" | "catalog" | "settings" | "articles"; description: string }
@@ -87,7 +109,7 @@ export default function HomePage() {
     setError("");
     Promise.all([
       api<HomeData>("home"),
-      api<{ items: Board[]; myRank: number }>("wegrow/leaderboard?period=all"),
+      api<{ items: Board[]; myRank: number }>("wegrow/leaderboard?period=active"),
       api<User>("auth/session"),
     ])
       .then(([h, b, u]) => {
@@ -180,14 +202,28 @@ export default function HomePage() {
             <div className="home-section-heading">
               <div>
                 <h2>WeGrow Summary</h2>
+                {data?.weGrow?.period && (
+                  <p className="muted">
+                    Periode {formatPeriodDate(data.weGrow.period.startDate)} – {formatPeriodDate(data.weGrow.period.endDate)} ({data.weGrow.period.cutoffTime} WIB)
+                  </p>
+                )}
               </div>
+              <Link className="home-view-all" href="/wegrow">
+                Explore <AdminIcon name="arrow" />
+              </Link>
             </div>
             <div className="wegrow-summary-grid">
-              <div className="approved-seeds-card"><div><small>Approved Seeds</small>
-                <strong>{data?.weGrow?.approvedSeeds ?? "—"}</strong></div>
+              <div className="approved-seeds-card"><div><small>Active Seeds (Current Period)</small>
+                <strong>{data?.weGrow?.activeSeeds ?? "—"}</strong>
+                <span>{data?.weGrow?.period?.canSubmit === false ? "Periode berakhir" : "Periode berjalan"}</span></div>
               </div>
-              <div className="approved-seeds-card"><div><small>Pending Seeds</small>
-                <strong>{data?.weGrow?.pendingSeeds ?? "—"}</strong></div>
+              <div className="approved-seeds-card"><div><small>Total Seeds (All-Time)</small>
+                <strong>{data?.weGrow?.totalSeeds ?? data?.weGrow?.approvedSeeds ?? "—"}</strong>
+                <span>Tidak di-reset saat ganti periode</span></div>
+              </div>
+              <div className="approved-seeds-card"><div><small>Pending Submissions</small>
+                <strong>{data?.weGrow?.pendingSubmissions ?? "—"}</strong>
+                <span>{data?.weGrow ? `${data.weGrow.pendingSeeds ?? 0} potensi Seeds` : "Menunggu verifikasi"}</span></div>
               </div>
               <div className="approved-seeds-card"><div><small>Your Rank</small>
                 <strong>{rank || "—"}</strong><span>on the leaderboard</span></div>

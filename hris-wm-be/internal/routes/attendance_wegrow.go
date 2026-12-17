@@ -119,11 +119,11 @@ func awardAttendanceStreaks(ctx context.Context, tx *sql.Tx, ownerID string) (in
 		evidence, _ := json.Marshal([]map[string]any{{"name": "Clock In attendance", "source": "attendance", "workDates": work}})
 		note := fmt.Sprintf("Otomatis: enam hari kerja terjadwal dengan Clock In valid (%s sampai %s).", first, last)
 		_, err = tx.ExecContext(ctx, `INSERT INTO wegrow_submissions(id,activity_id,rule_version_id,owner_id,quantity,rate_snapshot,potential_seeds,period_key,status,evidence,activity_details,note,idempotency_key)
- VALUES($1,'wg-clock-in-streak',$2,$3,1,$4,$4,$5,'Approved',$6::jsonb,$7,$7,$8)`, submissionID, ruleID, ownerID, rate, last[:7], string(evidence), note, "attendance-streak:"+last)
+ VALUES($1,'wg-clock-in-streak',$2,$3,1,$4,$4,$5,'Approved · Points credited',$6::jsonb,$7,$7,$8)`, submissionID, ruleID, ownerID, rate, last[:7], string(evidence), note, "attendance-streak:"+last)
 		if err != nil {
 			return awarded, err
 		}
-		_, err = tx.ExecContext(ctx, `INSERT INTO wegrow_events(id,submission_id,actor_id,action,from_status,to_status,note) VALUES($1,$2,$3,'automatic_attendance_credit',NULL,'Approved',$4)`, ksuid.New().String(), submissionID, systemID, note)
+		_, err = tx.ExecContext(ctx, `INSERT INTO wegrow_events(id,submission_id,actor_id,action,from_status,to_status,note) VALUES($1,$2,$3,'automatic_attendance_credit',NULL,'Approved · Points credited',$4)`, ksuid.New().String(), submissionID, systemID, note)
 		if err != nil {
 			return awarded, err
 		}

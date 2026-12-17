@@ -133,11 +133,11 @@ func seedWeGrow(ctx context.Context, db *sql.DB) error {
 	seeds := []float64{120, 95, 70, 45, 25}
 	for i, id := range ids {
 		sid := fmt.Sprintf("wegrow-sample-%d", i+1)
-		_, err = db.ExecContext(ctx, `INSERT INTO wegrow_submissions(id,activity_id,rule_version_id,owner_id,quantity,rate_snapshot,potential_seeds,period_key,status,evidence,idempotency_key) SELECT $1,'wg-weight-management','wg-weight-management-v1',$2,$3,10,$4,to_char(now(),'YYYY-MM'),'Approved','[{"name":"sample-evidence.pdf","size":1024,"type":"application/pdf"}]',$1 ON CONFLICT(id) DO NOTHING`, sid, id, seeds[i]/10, seeds[i])
+		_, err = db.ExecContext(ctx, `INSERT INTO wegrow_submissions(id,activity_id,rule_version_id,owner_id,quantity,rate_snapshot,potential_seeds,period_key,status,evidence,idempotency_key) SELECT $1,'wg-weight-management','wg-weight-management-v1',$2,$3,10,$4,to_char(now(),'YYYY-MM'),'Approved · Points credited','[{"name":"sample-evidence.pdf","size":1024,"type":"application/pdf"}]',$1 ON CONFLICT(id) DO NOTHING`, sid, id, seeds[i]/10, seeds[i])
 		if err != nil {
 			return err
 		}
-		_, err = db.ExecContext(ctx, `INSERT INTO wegrow_seed_credits(submission_id,owner_id,seeds,credited_by) VALUES($1,$2,$3,'hr-staff-dev') ON CONFLICT DO NOTHING`, sid, id, seeds[i])
+		_, err = db.ExecContext(ctx, `INSERT INTO wegrow_seed_credits(submission_id,owner_id,seeds,approved_seeds,credited_by) VALUES($1,$2,$3,$3,'hr-staff-dev') ON CONFLICT (submission_id) DO UPDATE SET approved_seeds = EXCLUDED.approved_seeds WHERE wegrow_seed_credits.approved_seeds = 0`, sid, id, seeds[i])
 		if err != nil {
 			return err
 		}

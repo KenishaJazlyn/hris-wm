@@ -160,8 +160,8 @@ export default function ManpowerPage() {
           onChange={(x) => setFilters((current) => ({ ...current, status: x.target.value }))}
         >
           <option value="">Semua</option>
-          {["Not Yet Reviewed", "Open", "Hold", "Rejected", "Closed", "Success"].map((x) => (
-            <option key={x} value={x}>{{"Not Yet Reviewed":"Not Reviewed Yet",Open:"On Progress Hiring",Hold:"On Hold",Rejected:"Rejected",Closed:"Closed",Success:"Success"}[x]}</option>
+          {["Not Reviewed Yet", "On Progress Hiring", "On Hold", "Rejected", "Closed", "Success"].map((x) => (
+            <option key={x} value={x}>{x}</option>
           ))}
         </select>,
       )}
@@ -267,14 +267,14 @@ export default function ManpowerPage() {
                       <td>{x.urgency || "-"}</td>
                       <td>{x.recruitmentStage || "-"}</td>
                       <td>
-                        <span className="manpower-table-status" data-status={x.approvalStatus === "Approved" ? x.recruitmentStatus : x.approvalStatus}><RequestStatusBadge status={x.approvalStatus === "Approved" ? x.recruitmentStatus : x.approvalStatus}/></span>
+                        <span className="manpower-table-status" data-status={x.approvalStatus === "On Progress Hiring" ? x.recruitmentStatus : x.approvalStatus}><RequestStatusBadge status={x.approvalStatus === "On Progress Hiring" ? x.recruitmentStatus : x.approvalStatus}/></span>
                       </td>
                       <td>
                         {x.submittedAt
                           ? new Date(x.submittedAt).toLocaleDateString("id-ID")
                           : "-"}
                       </td>
-                      <td><a className="btn sm" href={`/manpower/${x.id}${reviewView ? "?view=review" : ""}`} onClick={(event) => event.stopPropagation()}>{reviewView && ["Not Yet Reviewed", "Under Review"].includes(x.approvalStatus) ? "Review" : "Detail"}</a></td>
+                      <td><a className="btn sm" href={`/manpower/${x.id}${reviewView ? "?view=review" : ""}`} onClick={(event) => event.stopPropagation()}>{reviewView && x.approvalStatus === "Not Reviewed Yet" ? "Review" : "Detail"}</a></td>
                     </tr>
                   ))}
                 </tbody>
