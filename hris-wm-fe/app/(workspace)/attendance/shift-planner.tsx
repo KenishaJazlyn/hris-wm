@@ -14,11 +14,6 @@ type Props = {
   shifts: Shift[]; periods: ShiftPeriod[]; busy: boolean; actionError: string; canEdit: boolean; today: string;
   act: (operation: () => Promise<unknown>, success: string) => Promise<boolean>;
 };
-const defaults: ShiftType[] = [
-  { code: "M", name: "Morning Shift", start: "08:00", end: "17:00" },
-  { code: "A", name: "Afternoon Shift", start: "13:00", end: "21:00" },
-  { code: "O", name: "Off", start: "", end: "", off: true },
-];
 const csvCell = (value: string) => '"' + value.replaceAll('"', '""') + '"';
 
 function parseCSV(raw: string) {
@@ -46,7 +41,7 @@ export function ShiftPlanner({ month, setMonth, branches, employees, shifts, per
   const [employeeId, setEmployeeId] = useState("");
   const [query, setQuery] = useState("");
   const [page, setPage] = useState(1);
-  const [types, setTypes] = useState(defaults);
+  const [types, setTypes] = useState<ShiftType[]>([]);
   const [edit, setEdit] = useState<{ employee: Employee; date: string; code: string } | null>(null);
   const [upload, setUpload] = useState(false);
   const [preview, setPreview] = useState<Entry[]>([]);
@@ -55,7 +50,7 @@ export function ShiftPlanner({ month, setMonth, branches, employees, shifts, per
   const [confirmPublish, setConfirmPublish] = useState(false);
   useEffect(() => {
     if (canEdit) api<{ items: ShiftType[] }>("attendance/shift-types")
-      .then(result => setTypes([...defaults, ...(result.items ?? []).filter(type => !defaults.some(item => item.code === type.code))]))
+      .then(result => setTypes(result.items ?? []))
       .catch(cause => setError(cause.message));
   }, [canEdit]);
 
@@ -143,8 +138,8 @@ export function ShiftPlanner({ month, setMonth, branches, employees, shifts, per
       <label className="ga-search"><AdminIcon name="search" /><input placeholder="Cari karyawan..." aria-label="Cari karyawan" value={query} onChange={event => { setQuery(event.target.value); setPage(1); }} /></label>
     </div>
     {canEdit && <div className="attendance-actions">
-      <button className="btn" disabled={!scoped.length || busy} onClick={download}>Download Template</button>
-      <button className="btn" disabled={!scoped.some(employee => employee.branchId && !published.has(employee.branchId)) || busy} onClick={() => { setPreview([]); setError(""); setUpload(true); }}>Upload CSV</button>
+      <button className="btn" disabled={!scoped.length || !types.length || busy} onClick={download}>Download Template</button>
+      <button className="btn" disabled={!types.length || !scoped.some(employee => employee.branchId && !published.has(employee.branchId)) || busy} onClick={() => { setPreview([]); setError(""); setUpload(true); }}>Upload CSV</button>
       <button className="btn primary" disabled={busy || !draftPeriods.length} onClick={() => { setError(""); setConfirmPublish(true); }}>Publish Schedule</button>
     </div>}
     {canEdit && (!scoped.length || (branch && published.has(branch))) && <p className="muted" role="status">{!monthly.length ? "Belum ada cabang aktif dengan Monthly Schedule." : !scoped.length ? "Belum ada employee aktif pada periode tersebut." : "Jadwal cabang ini sudah dipublikasi; upload CSV tidak tersedia."}</p>}

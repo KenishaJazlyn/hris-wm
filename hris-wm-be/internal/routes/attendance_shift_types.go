@@ -2,6 +2,7 @@ package routes
 
 import (
 	"database/sql"
+	"encoding/json"
 	"net/http"
 	"regexp"
 	"strings"
@@ -17,13 +18,17 @@ type shiftTypeInput struct {
 	Name  string `json:"name"`
 	Start string `json:"start"`
 	End   string `json:"end"`
+	Off   bool   `json:"off"`
 }
 
 func validShiftType(p *shiftTypeInput) bool {
 	p.Code = strings.ToUpper(strings.TrimSpace(p.Code))
 	p.Name = strings.TrimSpace(p.Name)
-	if !regexp.MustCompile(`^[A-Z]$`).MatchString(p.Code) || p.Code == "M" || p.Code == "A" || p.Code == "O" || len(p.Name) == 0 || len(p.Name) > 45 {
+	if !regexp.MustCompile(`^[A-Z]$`).MatchString(p.Code) || len(p.Name) == 0 || len(p.Name) > 45 {
 		return false
+	}
+	if p.Off {
+		return p.Start == "" && p.End == ""
 	}
 	start, e1 := time.Parse("15:04", p.Start)
 	end, e2 := time.Parse("15:04", p.End)
@@ -31,7 +36,7 @@ func validShiftType(p *shiftTypeInput) bool {
 }
 
 func attendanceShiftTypes(c *gin.Context, a *auth.Service) {
-	rows, err := a.DB.QueryContext(c, `SELECT t.id,t.code,t.name,to_char(t.start_time,'HH24:MI'),to_char(t.end_time,'HH24:MI'),EXISTS(SELECT 1 FROM attendance_shifts s WHERE s.start_time=t.start_time AND s.end_time=t.end_time) FROM attendance_shift_types t ORDER BY t.code`)
+	rows, err := a.DB.QueryContext(c, `SELECT t.id,t.code,t.name,COALESCE(to_char(t.start_time,'HH24:MI'),''),COALESCE(to_char(t.end_time,'HH24:MI'),''),t.is_off,t.version,EXISTS(SELECT 1 FROM attendance_shifts s WHERE (t.is_off AND s.is_off) OR (NOT t.is_off AND s.start_time=t.start_time AND s.end_time=t.end_time)) FROM attendance_shift_types t ORDER BY t.code`)
 	if err != nil {
 		writeError(c, err)
 		return
@@ -40,12 +45,13 @@ func attendanceShiftTypes(c *gin.Context, a *auth.Service) {
 	items := []gin.H{}
 	for rows.Next() {
 		var id, code, name, start, end string
-		var locked bool
-		if rows.Scan(&id, &code, &name, &start, &end, &locked) != nil {
+		var locked, off bool
+		var version int
+		if rows.Scan(&id, &code, &name, &start, &end, &off, &version, &locked) != nil {
 			fail(c, 500, "Gagal membaca katalog shift.")
 			return
 		}
-		items = append(items, gin.H{"id": id, "code": code, "name": name, "start": start, "end": end, "locked": locked})
+		items = append(items, gin.H{"id": id, "code": code, "name": name, "start": start, "end": end, "off": off, "version": version, "locked": locked})
 	}
 	if rows.Err() != nil {
 		writeError(c, rows.Err())
@@ -61,11 +67,17 @@ func attendanceCreateShiftType(c *gin.Context, a *auth.Service) {
 		return
 	}
 	if !validShiftType(&p) {
-		fail(c, 400, "Kode satu huruf selain M/A/O, nama, dan rentang jam yang valid wajib diisi.")
+		fail(c, 400, "Kode satu huruf, nama, dan jam kerja yang valid wajib diisi. Shift off tidak boleh memiliki jam.")
 		return
 	}
 	id := ksuid.New().String()
-	_, err := a.DB.ExecContext(c, `INSERT INTO attendance_shift_types(id,code,name,start_time,end_time,created_by,updated_by) VALUES($1,$2,$3,$4,$5,$6,$6)`, id, p.Code, p.Name, p.Start, p.End, u.ID)
+	tx, err := a.DB.BeginTx(c, nil)
+	if err != nil {
+		writeError(c, err)
+		return
+	}
+	defer tx.Rollback()
+	_, err = tx.ExecContext(c, `INSERT INTO attendance_shift_types(id,code,name,start_time,end_time,is_off,created_by,updated_by) VALUES($1,$2,$3,NULLIF($4,'')::time,NULLIF($5,'')::time,$6,$7,$7)`, id, p.Code, p.Name, p.Start, p.End, p.Off, u.ID)
 	if err != nil {
 		if strings.Contains(strings.ToLower(err.Error()), "unique") || strings.Contains(strings.ToLower(err.Error()), "duplicate") {
 			fail(c, 409, "Kode atau nama shift sudah digunakan.")
@@ -74,7 +86,16 @@ func attendanceCreateShiftType(c *gin.Context, a *auth.Service) {
 		writeError(c, err)
 		return
 	}
-	ok(c, gin.H{"id": id, "code": p.Code, "name": p.Name, "start": p.Start, "end": p.End, "locked": false})
+	after, _ := json.Marshal(p)
+	if _, err = tx.ExecContext(c, `INSERT INTO audit_events(id,actor_id,action,module,target_type,target_id,after_data,summary) VALUES($1,$2,'attendance.shift_type_created','attendance','attendance_shift_type',$3,$4,$5)`, ksuid.New().String(), u.ID, id, after, "Shift type "+p.Code+" dibuat"); err != nil {
+		writeError(c, err)
+		return
+	}
+	if err = tx.Commit(); err != nil {
+		writeError(c, err)
+		return
+	}
+	ok(c, gin.H{"id": id, "code": p.Code, "name": p.Name, "start": p.Start, "end": p.End, "off": p.Off, "version": 1})
 }
 
 func attendanceUpdateShiftType(c *gin.Context, a *auth.Service) {
@@ -84,7 +105,7 @@ func attendanceUpdateShiftType(c *gin.Context, a *auth.Service) {
 		return
 	}
 	if !validShiftType(&p) {
-		fail(c, 400, "Kode satu huruf selain M/A/O, nama, dan rentang jam yang valid wajib diisi.")
+		fail(c, 400, "Kode satu huruf, nama, dan jam kerja yang valid wajib diisi. Shift off tidak boleh memiliki jam.")
 		return
 	}
 	tx, err := a.DB.BeginTx(c, nil)
@@ -93,8 +114,10 @@ func attendanceUpdateShiftType(c *gin.Context, a *auth.Service) {
 		return
 	}
 	defer tx.Rollback()
-	var oldStart, oldEnd string
-	err = tx.QueryRowContext(c, `SELECT to_char(start_time,'HH24:MI'),to_char(end_time,'HH24:MI') FROM attendance_shift_types WHERE id=$1 FOR UPDATE`, c.Param("id")).Scan(&oldStart, &oldEnd)
+	var oldStart, oldEnd, oldCode, oldName string
+	var oldOff bool
+	var oldVersion int
+	err = tx.QueryRowContext(c, `SELECT code,name,COALESCE(to_char(start_time,'HH24:MI'),''),COALESCE(to_char(end_time,'HH24:MI'),''),is_off,version FROM attendance_shift_types WHERE id=$1 FOR UPDATE`, c.Param("id")).Scan(&oldCode, &oldName, &oldStart, &oldEnd, &oldOff, &oldVersion)
 	if err == sql.ErrNoRows {
 		fail(c, 404, "Shift tidak ditemukan.")
 		return
@@ -103,17 +126,12 @@ func attendanceUpdateShiftType(c *gin.Context, a *auth.Service) {
 		writeError(c, err)
 		return
 	}
-	var locked bool
-	err = tx.QueryRowContext(c, `SELECT EXISTS(SELECT 1 FROM attendance_shifts WHERE start_time=$1::time AND end_time=$2::time)`, oldStart, oldEnd).Scan(&locked)
-	if err != nil {
-		writeError(c, err)
+	if oldCode != p.Code {
+		fail(c, http.StatusConflict, "Kode shift tidak dapat diubah setelah dibuat karena template CSV dapat merujuk kode lama.")
 		return
 	}
-	if locked {
-		fail(c, http.StatusConflict, "Shift sudah dipakai pada jadwal dan tidak dapat diubah.")
-		return
-	}
-	result, err := tx.ExecContext(c, `UPDATE attendance_shift_types SET code=$2,name=$3,start_time=$4,end_time=$5,updated_by=$6,updated_at=now() WHERE id=$1`, c.Param("id"), p.Code, p.Name, p.Start, p.End, u.ID)
+	before, _ := json.Marshal(gin.H{"code": oldCode, "name": oldName, "start": oldStart, "end": oldEnd, "off": oldOff, "version": oldVersion})
+	result, err := tx.ExecContext(c, `UPDATE attendance_shift_types SET name=$2,start_time=NULLIF($3,'')::time,end_time=NULLIF($4,'')::time,is_off=$5,updated_by=$6,updated_at=now(),version=version+1 WHERE id=$1`, c.Param("id"), p.Name, p.Start, p.End, p.Off, u.ID)
 	if err != nil {
 		if strings.Contains(strings.ToLower(err.Error()), "unique") || strings.Contains(strings.ToLower(err.Error()), "duplicate") {
 			fail(c, 409, "Kode atau nama shift sudah digunakan.")
@@ -127,9 +145,14 @@ func attendanceUpdateShiftType(c *gin.Context, a *auth.Service) {
 		fail(c, 404, "Shift tidak ditemukan.")
 		return
 	}
+	after, _ := json.Marshal(gin.H{"code": p.Code, "name": p.Name, "start": p.Start, "end": p.End, "off": p.Off, "version": oldVersion + 1})
+	if _, err = tx.ExecContext(c, `INSERT INTO audit_events(id,actor_id,action,module,target_type,target_id,before_data,after_data,summary) VALUES($1,$2,'attendance.shift_type_updated','attendance','attendance_shift_type',$3,$4,$5,$6)`, ksuid.New().String(), u.ID, c.Param("id"), before, after, "Shift type "+p.Code+" diperbarui; berlaku untuk penugasan berikutnya"); err != nil {
+		writeError(c, err)
+		return
+	}
 	if err = tx.Commit(); err != nil {
 		writeError(c, err)
 		return
 	}
-	ok(c, gin.H{"id": c.Param("id"), "code": p.Code, "name": p.Name, "start": p.Start, "end": p.End, "locked": false})
+	ok(c, gin.H{"id": c.Param("id"), "code": p.Code, "name": p.Name, "start": p.Start, "end": p.End, "off": p.Off, "version": oldVersion + 1})
 }

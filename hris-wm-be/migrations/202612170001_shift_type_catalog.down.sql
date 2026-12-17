@@ -1,0 +1,10 @@
+DELETE FROM attendance_shift_types WHERE id IN ('shift-default-m','shift-default-a','shift-default-o');
+ALTER TABLE attendance_shift_types DROP CONSTRAINT attendance_shift_types_hours_check;
+ALTER TABLE attendance_shift_types DROP COLUMN version;
+ALTER TABLE attendance_shift_types DROP COLUMN is_off;
+ALTER TABLE attendance_shift_types ALTER COLUMN start_time SET NOT NULL;
+ALTER TABLE attendance_shift_types ALTER COLUMN end_time SET NOT NULL;
+ALTER TABLE attendance_shift_types ALTER COLUMN created_by SET NOT NULL;
+ALTER TABLE attendance_shift_types ALTER COLUMN updated_by SET NOT NULL;
+ALTER TABLE attendance_shift_types ADD CONSTRAINT attendance_shift_types_code_check CHECK (code ~ '^[A-Z]$' AND code NOT IN ('M','A','O'));
+ALTER TABLE attendance_shift_types ADD CONSTRAINT attendance_shift_types_end_time_check CHECK (end_time > start_time);
