@@ -60,7 +60,7 @@ export default function UserDetailPage() {
     finally { setStatusBusy(false); }
   }
   return <div className="user-detail-page">
-    <PageBanner eyebrow="USER MANAGEMENT" title={user.employeeName || user.name} description="Detail akun CMS dan akses pengguna." action={<div className="user-detail-actions"><button className="btn" type="button" disabled={user.systemManaged} onClick={() => setConfirmStatus(true)}>{user.status === "Active" ? "Deactivate User" : "Activate User"}</button><button className="btn" type="button" disabled={user.systemManaged} onClick={() => setConfirmReset(true)}>Reset Password</button><Link className="btn" href="/admin/users">Kembali ke User List</Link></div>} />
+    <PageBanner eyebrow="USER MANAGEMENT" title={user.employeeName || user.name} description="Detail akun CMS dan akses pengguna." action={<div className="user-detail-actions"><button className="btn" type="button" disabled={user.systemManaged || (user.status !== "Active" && !!user.employeeId && user.employmentStatus !== "Active")} onClick={() => setConfirmStatus(true)}>{user.status === "Active" ? "Deactivate User" : "Activate User"}</button><button className="btn" type="button" disabled={user.systemManaged} onClick={() => setConfirmReset(true)}>Reset Password</button><Link className="btn" href="/admin/users">Kembali ke User List</Link></div>} />
     <section className="panel user-detail-panel">
       <div className="user-detail-heading"><div><p className="eyebrow">ACCOUNT DETAILS</p><h2>{user.employeeName || user.name}</h2><p>{user.employeeCode || "Employee belum tertaut"}</p></div><span className="idp-status-badge" data-tone={user.status === "Active" ? "success" : "danger"}>{user.status === "Active" ? "Active" : "Inactive"}</span></div>
       <div className="user-detail-grid">
@@ -68,10 +68,11 @@ export default function UserDetailPage() {
         <article><small>Linked Employee</small>{user.employeeId ? <Link href={`/directory/${user.employeeId}`}>{user.employeeName || user.name}{user.employeeCode ? ` · ${user.employeeCode}` : ""}</Link> : <strong>Belum tertaut</strong>}</article>
         <article><small>Account Status</small><strong>{user.status}</strong></article>
         <article><small>Account Type</small><strong>{user.systemManaged ? "System managed" : "Employee account"}</strong></article>
+        {user.employeeId && <article><small>Employment Status</small><strong>{user.employmentStatus || "Unknown"}</strong></article>}
       </div>
       <div className="user-detail-roles"><h3>Assigned Roles</h3>{assignedRoles.length ? <div className="user-detail-role-list">{assignedRoles.map((role, index) => <span className="idp-status-badge" data-tone="info" key={`${user.roles[index]}-${role}`}>{role}</span>)}</div> : <p className="muted">Belum ada role yang ditetapkan.</p>}</div>
     </section>
     {confirmReset && <ConfirmationModal title="Reset password akun?" description={`Password sementara baru akan dibuat untuk ${user.employeeName || user.name} dan dikirim ke ${user.email}. Jika pengiriman gagal, reset tetap berlaku dan Anda dapat mengulangi reset untuk mengirim credential baru.`} confirmLabel="Reset Password" busy={resetBusy} onCancel={() => setConfirmReset(false)} onConfirm={() => void resetPassword()} />}
-    {confirmStatus && <ConfirmationModal title={`${user.status === "Active" ? "Nonaktifkan" : "Aktifkan"} akun?`} description={user.status === "Active" ? `Akun ${user.employeeName || user.name} akan dinonaktifkan dan semua sesi aktifnya dicabut.` : `Akun ${user.employeeName || user.name} akan diaktifkan sehingga pengguna dapat login kembali.`} confirmLabel={user.status === "Active" ? "Deactivate User" : "Activate User"} busy={statusBusy} onCancel={() => setConfirmStatus(false)} onConfirm={() => void changeStatus()} />}
+    {confirmStatus && <ConfirmationModal title={`${user.status === "Active" ? "Nonaktifkan" : "Aktifkan"} akun?`} description={user.status === "Active" ? `Akun ${user.employeeName || user.name} akan dinonaktifkan dan semua sesi aktifnya dicabut.` : `Akun ${user.employeeName || user.name} akan diaktifkan sehingga pengguna dapat login kembali. Pastikan status employee Active.`} confirmLabel={user.status === "Active" ? "Deactivate User" : "Activate User"} busy={statusBusy} onCancel={() => setConfirmStatus(false)} onConfirm={() => void changeStatus()} />}
   </div>;
 }
