@@ -975,6 +975,13 @@
 .hris-admin .user-management-table-scroll .user-actions-menu { z-index:30; }
 .hris-admin .user-management-table-scroll .user-actions-popover { z-index:32; }
 .hris-admin .user-management-table-scroll .user-menu-dismiss { z-index:31; }
+.user-actions-popover-portal { position:fixed !important; right:auto !important; bottom:auto !important; z-index:1001 !important; }
+body > .user-menu-dismiss { position:fixed !important; inset:0 !important; z-index:1000 !important; border:0; background:transparent; }
+body > .user-actions-popover-portal { display:grid; width:200px; padding:6px; border:1px solid #e1e7f0; border-radius:12px; background:#fff; box-shadow:0 14px 34px #152c4a24; }
+body > .user-actions-popover-portal button,body > .user-actions-popover-portal a { display:block; padding:10px 11px; border:0; border-radius:6px; background:transparent; color:#24354b; text-align:left; text-decoration:none; font:inherit; font-size:13px; cursor:pointer; }
+body > .user-actions-popover-portal button:hover:not(:disabled),body > .user-actions-popover-portal a:hover { background:#f3f6fa; }
+body > .user-actions-popover-portal button:disabled { opacity:.5; cursor:not-allowed; }
+body > .user-actions-popover-portal { position:fixed !important; z-index:1001 !important; isolation:isolate; }
 
 
 .hris-admin .employee-change-history { gap:6px; }
