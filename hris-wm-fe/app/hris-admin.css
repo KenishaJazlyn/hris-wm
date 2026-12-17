@@ -413,6 +413,13 @@
 .idp-status-badge[data-tone="warning"] { background:#fff3d9; color:#946007; }
 .idp-status-badge[data-tone="success"] { background:#e2f5e9; color:#227548; }
 .idp-status-badge[data-tone="danger"] { background:#fde8e7; color:#ad3e3e; }
+.manpower-table-status[data-status="Not Yet Reviewed"] .idp-status-badge { background:#e8f1ff; color:#245d9c; }
+.manpower-table-status[data-status="Under Review"] .idp-status-badge { background:#eee8ff; color:#6143a0; }
+.manpower-table-status[data-status="Open"] .idp-status-badge { background:#e1f5f1; color:#176f64; }
+.manpower-table-status[data-status="Hold"] .idp-status-badge { background:#fff0d7; color:#925700; }
+.manpower-table-status[data-status="Rejected"] .idp-status-badge { background:#fde8e7; color:#ad3e3e; }
+.manpower-table-status[data-status="Closed"] .idp-status-badge { background:#eceef1; color:#4b5563; }
+.manpower-table-status[data-status="Success"] .idp-status-badge { background:#e2f5e9; color:#227548; }
 .hris-admin .admin-page:has(.stats) { font-family:"DM Sans Variable", "Segoe UI", Arial, sans-serif; }
 .hris-admin .admin-page:has(.stats) button,.hris-admin .admin-page:has(.stats) input,.hris-admin .admin-page:has(.stats) select { font-family:inherit; }
 .hris-admin .stats { display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); gap:14px; margin:0 0 18px; }

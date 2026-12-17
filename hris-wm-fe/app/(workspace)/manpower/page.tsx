@@ -281,7 +281,7 @@ export default function ManpowerPage() {
                       <td>{x.urgency || "-"}</td>
                       <td>{x.recruitmentStage || "-"}</td>
                       <td>
-                        <RequestStatusBadge status={x.approvalStatus === "Approved" ? x.recruitmentStatus : x.approvalStatus}/>
+                        <span className="manpower-table-status" data-status={x.approvalStatus === "Approved" ? x.recruitmentStatus : x.approvalStatus}><RequestStatusBadge status={x.approvalStatus === "Approved" ? x.recruitmentStatus : x.approvalStatus}/></span>
                       </td>
                       <td>
                         {x.submittedAt

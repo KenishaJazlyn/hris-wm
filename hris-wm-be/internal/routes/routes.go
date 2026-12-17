@@ -921,36 +921,24 @@ func manpowerApproval(c *gin.Context, a *auth.Service, id string) {
 		fail(c, 403, "Pemohon tidak dapat memverifikasi pengajuan sendiri.")
 		return
 	}
-	if (p.Action == "reject" || p.Action == "request_revision") && strings.TrimSpace(p.Note) == "" {
+	if p.Action == "reject" && strings.TrimSpace(p.Note) == "" {
 		fail(c, 400, "Catatan wajib diisi.")
 		return
 	}
 	to := ""
 	switch p.Action {
-	case "start_review":
-		if m.ApprovalStatus != "Not Yet Reviewed" {
-			fail(c, 409, "Transisi tidak valid.")
-			return
-		}
-		to = "Under Review"
 	case "approve":
-		if m.ApprovalStatus != "Under Review" {
+		if m.ApprovalStatus != "Not Yet Reviewed" && m.ApprovalStatus != "Under Review" {
 			fail(c, 409, "Transisi tidak valid.")
 			return
 		}
 		to = "Approved"
 	case "reject":
-		if m.ApprovalStatus != "Under Review" {
+		if m.ApprovalStatus != "Not Yet Reviewed" && m.ApprovalStatus != "Under Review" {
 			fail(c, 409, "Transisi tidak valid.")
 			return
 		}
 		to = "Rejected"
-	case "request_revision":
-		if m.ApprovalStatus != "Under Review" {
-			fail(c, 409, "Transisi tidak valid.")
-			return
-		}
-		to = "Need Revision"
 	default:
 		fail(c, 400, "Action tidak valid.")
 		return
@@ -978,7 +966,7 @@ func manpowerApproval(c *gin.Context, a *auth.Service, id string) {
 	after := m
 	after.Version++
 	after.ApprovalStatus = to
-	auditAction := map[string]string{"start_review": "manpower.review_started", "approve": "manpower.approved", "reject": "manpower.rejected", "request_revision": "manpower.revision_requested"}[p.Action]
+	auditAction := map[string]string{"approve": "manpower.approved", "reject": "manpower.rejected"}[p.Action]
 	if err = writeManpowerAudit(c, tx, u.ID, u.Name, auditAction, m, after, p.Note); err != nil {
 		writeError(c, err)
 		return
