@@ -3,6 +3,7 @@ package routes
 import (
 	"encoding/json"
 	"fmt"
+	"net/http"
 	"regexp"
 	"strings"
 	"time"
@@ -49,6 +50,14 @@ func resolveImportBranch(branches map[string][]string, name string) (string, str
 }
 
 func directoryImport(c *gin.Context, a *auth.Service, commit bool) {
+	if c.Request.ContentLength > 2_000_000 {
+		fail(c, http.StatusRequestEntityTooLarge, "Payload impor maksimal 2 MB.")
+		return
+	}
+	if !strings.Contains(strings.ToLower(c.GetHeader("Content-Type")), "application/json") {
+		fail(c, http.StatusUnsupportedMediaType, "Payload impor harus JSON dari file CSV yang valid.")
+		return
+	}
 	u, _ := current(c)
 	if !directoryCan(a, u, "import") || !directoryCan(a, u, "create") || !directoryCan(a, u, "view_personal") || !directoryCan(a, u, "view_identity") || !directoryCan(a, u, "view_payroll") {
 		fail(c, 403, "Akses impor dan data karyawan tidak diizinkan.")
@@ -196,39 +205,68 @@ func directoryImport(c *gin.Context, a *auth.Service, commit bool) {
 			invalid++
 		}
 	}
-	if invalid > 0 || !commit {
-		ok(c, gin.H{"issues": issues, "count": len(payload.Rows), "valid": invalid == 0, "created": 0})
+	rowErrors := map[int]bool{}
+	for _, issue := range issues {
+		if issue["severity"] == "error" {
+			if row, ok := issue["row"].(int); ok {
+				rowErrors[row-1] = true
+			}
+		}
+	}
+	validRows := len(payload.Rows) - len(rowErrors)
+	if !commit {
+		ok(c, gin.H{"issues": issues, "count": len(payload.Rows), "valid": invalid == 0, "validRows": validRows, "invalidRows": len(rowErrors), "created": 0})
 		return
 	}
-	created := make([]gin.H, 0, len(payload.Rows))
+	created := make([]gin.H, 0, validRows)
+	failed := make([]gin.H, 0)
 	for i, r := range payload.Rows {
+		if rowErrors[i] {
+			failed = append(failed, gin.H{"row": i + 1, "status": "invalid"})
+			continue
+		}
+		rowTx, txErr := a.DB.BeginTx(c, nil)
+		if txErr != nil {
+			failed = append(failed, gin.H{"row": i + 1, "status": "failed", "message": "Tidak dapat memulai penyimpanan baris."})
+			continue
+		}
 		id := "emp-" + ksuid.New().String()
 		branchID := resolvedBranchIDs[i]
-		code, codeErr := nextDirectoryCode(c, tx, branchID, r.Position)
+		code, codeErr := nextDirectoryCode(c, rowTx, branchID, r.Position)
 		if codeErr != nil {
-			writeError(c, codeErr)
-			return
+			_ = rowTx.Rollback()
+			failed = append(failed, gin.H{"row": i + 1, "status": "failed", "message": "Gagal membuat employee ID."})
+			continue
 		}
 		personal, _ := json.Marshal(gin.H{"firstName": r.FirstName, "lastName": r.LastName, "phone": r.Phone, "personalEmail": r.PersonalEmail, "birthPlace": r.BirthPlace, "birthday": r.Birthday, "gender": r.Gender})
 		identity, _ := json.Marshal(gin.H{"nik": r.NIK, "ktpProvince": r.KTPProvince, "ktpRegency": r.KTPRegency, "ktpDistrict": r.KTPDistrict, "ktpVillage": r.KTPVillage, "ktpStreet": r.KTPStreet, "ktpPostal": r.KTPPostal, "domicileSame": true})
-		_, err = tx.ExecContext(c, `INSERT INTO employee_directory(id,employee_code,full_name,email,department,branch_id,position,employment_type,employment_status,join_date,contract_end,personal,identity,payroll) VALUES($1,$2,$3,$4,$5,$6,$7,$8,'Active',$9::date,NULLIF($10,'')::date,$11::jsonb,$12::jsonb,'{}'::jsonb)`, id, code, r.FirstName+" "+r.LastName, r.Email, r.Department, branchID, r.Position, r.EmploymentType, r.JoinDate, r.ContractEnd, string(personal), string(identity))
+		_, err = rowTx.ExecContext(c, `INSERT INTO employee_directory(id,employee_code,full_name,email,department,branch_id,position,employment_type,employment_status,join_date,contract_end,personal,identity,payroll) VALUES($1,$2,$3,$4,$5,$6,$7,$8,'Active',$9::date,NULLIF($10,'')::date,$11::jsonb,$12::jsonb,'{}'::jsonb)`, id, code, r.FirstName+" "+r.LastName, r.Email, r.Department, branchID, r.Position, r.EmploymentType, r.JoinDate, r.ContractEnd, string(personal), string(identity))
 		if err != nil {
-			writeError(c, err)
-			return
+			_ = rowTx.Rollback()
+			failed = append(failed, gin.H{"row": i + 1, "status": "failed", "message": "Gagal menyimpan employee; periksa kemungkinan data duplikat."})
+			continue
 		}
-		if err = directoryEvent(c, tx, id, u.ID, "employee.created", gin.H{"employeeCode": code, "source": "csv_import"}); err != nil {
-			writeError(c, err)
-			return
+		if err = directoryEvent(c, rowTx, id, u.ID, "employee.created", gin.H{"employeeCode": code, "source": "csv_import"}); err != nil {
+			_ = rowTx.Rollback()
+			failed = append(failed, gin.H{"row": i + 1, "status": "failed", "message": "Gagal menyimpan audit employee."})
+			continue
 		}
-		if err = directoryAudit(c, tx, u.ID, "employee.created", id, "Employee bulk import"); err != nil {
-			writeError(c, err)
-			return
+		if err = directoryAudit(c, rowTx, u.ID, "employee.created", id, "Employee bulk import"); err != nil {
+			_ = rowTx.Rollback()
+			failed = append(failed, gin.H{"row": i + 1, "status": "failed", "message": "Gagal menyimpan audit employee."})
+			continue
+		}
+		if err = rowTx.Commit(); err != nil {
+			failed = append(failed, gin.H{"row": i + 1, "status": "failed", "message": "Commit gagal; muat ulang direktori sebelum retry."})
+			continue
 		}
 		created = append(created, gin.H{"id": id, "employeeCode": code})
 	}
-	if err = tx.Commit(); err != nil {
-		writeError(c, err)
-		return
+	_ = tx.Rollback()
+	for _, item := range failed {
+		if row, ok := item["row"].(int); ok {
+			issues = append(issues, gin.H{"row": row, "field": "commit", "message": item["message"], "severity": "error"})
+		}
 	}
-	ok(c, gin.H{"issues": issues, "count": len(payload.Rows), "valid": true, "created": len(created), "items": created})
+	ok(c, gin.H{"issues": issues, "count": len(payload.Rows), "valid": len(failed) == 0 && len(rowErrors) == 0, "validRows": validRows, "invalidRows": len(rowErrors), "created": len(created), "items": created, "failed": failed})
 }
