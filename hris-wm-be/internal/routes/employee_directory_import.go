@@ -207,7 +207,7 @@ func directoryImport(c *gin.Context, a *auth.Service, commit bool) {
 	}
 	rowErrors := map[int]bool{}
 	for _, issue := range issues {
-		if issue["severity"] == "error" {
+		if issue["severity"] == "error" || issue["severity"] == "warning" {
 			if row, ok := issue["row"].(int); ok {
 				rowErrors[row-1] = true
 			}
@@ -215,7 +215,7 @@ func directoryImport(c *gin.Context, a *auth.Service, commit bool) {
 	}
 	validRows := len(payload.Rows) - len(rowErrors)
 	if !commit {
-		ok(c, gin.H{"issues": issues, "count": len(payload.Rows), "valid": invalid == 0, "validRows": validRows, "invalidRows": len(rowErrors), "created": 0})
+		ok(c, gin.H{"issues": issues, "count": len(payload.Rows), "valid": invalid == 0 && len(rowErrors) == 0, "validRows": validRows, "invalidRows": len(rowErrors), "created": 0})
 		return
 	}
 	created := make([]gin.H, 0, validRows)

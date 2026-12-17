@@ -827,6 +827,29 @@
 .hris-admin .confirmation-with-content { width:min(900px,100%); }
 .hris-admin .directory-import-confirm-table { max-height:45vh; overflow:auto; }
 .hris-admin .directory-import-confirm-table table { min-width:690px; }
+.hris-admin .directory-import-modal { width:min(1180px,calc(100% - 32px)); padding:0; overflow:hidden; display:flex; flex-direction:column; }
+.hris-admin .directory-import-modal > .admin-modal-head { padding:22px 26px 16px; border-bottom:1px solid var(--line); }
+.hris-admin .directory-import-modal > .directory-import-tools,.hris-admin .directory-import-modal > .directory-import-help,.hris-admin .directory-import-modal > .directory-import-branches,.hris-admin .directory-import-modal > .directory-import-summary,.hris-admin .directory-import-modal > .directory-import-issues,.hris-admin .directory-import-modal > .directory-import-ok { margin-left:26px; margin-right:26px; }
+.hris-admin .directory-import-tools { padding-top:18px; }
+.hris-admin .directory-import-tools span { max-width:100%; overflow-wrap:anywhere; }
+.hris-admin .directory-import-help { margin-top:12px; margin-bottom:8px; }
+.hris-admin .directory-import-summary { align-items:center; padding:13px 16px; border:1px solid var(--line); border-radius:12px; background:color-mix(in srgb,var(--paper) 92%,#16845b 8%); }
+.hris-admin .directory-import-summary strong { font-size:14px; }
+.hris-admin .directory-import-summary span { color:var(--muted); font-size:12px; }
+.hris-admin .directory-import-issues { margin-top:0; margin-bottom:10px; }
+.hris-admin .directory-import-table { margin:0 26px; border:1px solid var(--line); border-radius:10px; }
+.hris-admin .directory-import-table table { min-width:2200px; }
+.hris-admin .directory-import-modal > .admin-modal-actions { padding:15px 26px 20px; margin:0; border-top:1px solid var(--line); background:var(--paper); }
+.hris-admin .directory-import-confirm-table table { width:100%; min-width:620px; }
+.hris-admin .directory-import-confirm-table th { position:sticky; top:0; background:var(--paper); }
+.hris-admin .directory-import-modal .admin-modal-head p { margin:5px 0 0; color:var(--muted); font-size:12px; }
+@media(max-width:640px) {
+  .hris-admin .directory-import-modal { width:calc(100% - 16px); max-height:calc(100dvh - 16px); }
+  .hris-admin .directory-import-modal > .admin-modal-head { padding:16px; }
+  .hris-admin .directory-import-modal > .directory-import-tools,.hris-admin .directory-import-modal > .directory-import-help,.hris-admin .directory-import-modal > .directory-import-branches,.hris-admin .directory-import-modal > .directory-import-summary,.hris-admin .directory-import-modal > .directory-import-issues { margin-left:16px; margin-right:16px; }
+  .hris-admin .directory-import-table { margin-left:16px; margin-right:16px; }
+  .hris-admin .directory-import-modal > .admin-modal-actions { padding:12px 16px 16px; }
+}
 .hris-admin .branch-settings-modal { width:min(680px,100%); }
 .hris-admin .branch-fixed-days { grid-column:1/-1; display:flex; flex-wrap:wrap; gap:10px; border:1px solid var(--line); border-radius:10px; padding:12px; }
 .hris-admin .branch-fixed-days legend { font-size:12px; font-weight:700; }
