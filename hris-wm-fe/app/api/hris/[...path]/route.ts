@@ -121,14 +121,15 @@ async function handle(req: NextRequest, context: { params: Promise<{ path: strin
       if (rotated) setTokens(response, rotated);
       return attachSessionExpiry(response, rotated?.refreshToken ?? jar.get("hris_refresh")?.value);
     }
-    if (path === "directory/employees/export") {
+    if (path === "directory/employees/export" || path === "wegrow/export") {
       if (!upstream.ok) {
         const body = await upstream.json() as Envelope<unknown>;
       const response = NextResponse.json(body, { status: upstream.status, headers: { "Cache-Control": "no-store", ...(path === "directory/employees/export" && upstream.headers.get("x-export-rows") ? { "X-Export-Rows": upstream.headers.get("x-export-rows")! } : {}) } });
         if (rotated) setTokens(response, rotated);
         return attachSessionExpiry(response, rotated?.refreshToken ?? jar.get("hris_refresh")?.value);
       }
-      const response = new NextResponse(upstream.body, { status: upstream.status, headers: { "Content-Type": upstream.headers.get("content-type") || "text/csv; charset=utf-8", "Content-Disposition": upstream.headers.get("content-disposition") || "attachment; filename=employee_directory.csv", "Cache-Control": "private, no-store", "X-Export-Rows": upstream.headers.get("x-export-rows") || "0" } });
+      const defaultFilename = path === "wegrow/export" ? "wegrow_seeds.csv" : "employee_directory.csv";
+      const response = new NextResponse(upstream.body, { status: upstream.status, headers: { "Content-Type": upstream.headers.get("content-type") || "text/csv; charset=utf-8", "Content-Disposition": upstream.headers.get("content-disposition") || `attachment; filename=${defaultFilename}`, "Cache-Control": "private, no-store", "X-Export-Rows": upstream.headers.get("x-export-rows") || "0" } });
       if (rotated) setTokens(response, rotated);
       return attachSessionExpiry(response, rotated?.refreshToken ?? jar.get("hris_refresh")?.value);
     }

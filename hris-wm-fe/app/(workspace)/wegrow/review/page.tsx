@@ -1,4 +1,4 @@
-"use client";
+﻿"use client";
 import Link from "next/link";
 import { useCallback, useEffect, useState } from "react";
 import { api, type User } from "@/lib/api";
@@ -1598,3 +1598,5 @@ function RulesTab() {
     </>
   );
 }
+
+

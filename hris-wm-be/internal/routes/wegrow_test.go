@@ -2,7 +2,9 @@ package routes
 
 import (
 	"bytes"
+	"context"
 	"database/sql"
+	"encoding/csv"
 	"encoding/json"
 	"math"
 	"net/http"
@@ -16,6 +18,7 @@ import (
 	_ "github.com/lib/pq"
 	"github.com/segmentio/ksuid"
 	"hris-wm-be/internal/auth"
+	"hris-wm-be/internal/dbconfig"
 )
 
 func TestIsValidWegrowRate(t *testing.T) {
@@ -113,7 +116,7 @@ func TestWeGrowAcceptanceFlow(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer db.Close()
+	t.Cleanup(func() { _ = db.Close() })
 	if err = db.Ping(); err != nil {
 		t.Fatal(err)
 	}
@@ -310,5 +313,276 @@ func TestWeGrowAcceptanceFlow(t *testing.T) {
 	}, func(c *gin.Context) { wegrowCreateSubmission(c, a) })
 	if wBefore.Code != http.StatusUnprocessableEntity {
 		t.Fatalf("before program start submit: got %d, want 422", wBefore.Code)
+	}
+}
+
+
+func TestResolveWegrowPeriodWindow(t *testing.T) {
+	now := time.Date(2026, 11, 18, 14, 30, 0, 0, wegrowWIB)
+	cases := []struct {
+		period    string
+		wantStart string
+		wantEnd   string
+	}{
+		{"monthly", "2026-11-01", "2026-11-30"},
+		{"quarterly", "2026-10-01", "2026-12-31"},
+		{"half-yearly", "2026-07-01", "2026-12-31"},
+		{"annually", "2026-01-01", "2026-12-31"},
+		{"all", "", ""},
+	}
+	for _, tc := range cases {
+		win, err := resolveWegrowPeriodWindow(context.Background(), nil, now, tc.period)
+		if err != nil {
+			t.Fatalf("period %s returned error: %v", tc.period, err)
+		}
+		if win.StartDate != tc.wantStart || win.EndDate != tc.wantEnd {
+			t.Fatalf("period %s: got %s..%s, want %s..%s", tc.period, win.StartDate, win.EndDate, tc.wantStart, tc.wantEnd)
+		}
+	}
+}
+
+func TestWeGrowReportAndExportFlow(t *testing.T) {
+	if os.Getenv("HRIS_INTEGRATION_TEST") != "1" {
+		t.Skip("development DB integration test is opt-in")
+	}
+	dsn, dsnErr := dbconfig.DSN()
+	if dsnErr != nil {
+		dsn = os.Getenv("DATABASE_URL")
+	}
+	if !strings.Contains(dsn, "hris_wm_dev") && !strings.Contains(dsn, "hris_wm_test") && !strings.Contains(dsn, "wmcenter_hris_dev") {
+		t.Fatal("refusing non-development database")
+	}
+	db, err := sql.Open("postgres", dsn)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = db.Close() })
+	if err = db.Ping(); err != nil {
+		t.Fatal(err)
+	}
+
+	gin.SetMode(gin.TestMode)
+	currentTime := time.Date(2026, 12, 15, 10, 0, 0, 0, wegrowWIB)
+	a := auth.New(db, "integration-secret-is-long-enough-32")
+	a.Now = func() time.Time { return currentTime }
+
+	empActiveID := ksuid.New().String()
+	empInactiveID := ksuid.New().String()
+	hrID := ksuid.New().String()
+	activityID := "wg-rep-" + ksuid.New().String()
+	rv1ID := ksuid.New().String()
+	rv2ID := ksuid.New().String()
+	edActiveID := "ed-act-" + ksuid.New().String()
+	edInactiveID := "ed-inact-" + ksuid.New().String()
+
+	origSched := []wegrowPeriodScheduleEntry{}
+	if rows, qErr := db.Query(`SELECT id, start_month, duration_months FROM wegrow_period_schedules ORDER BY start_month ASC`); qErr == nil {
+		for rows.Next() {
+			var e wegrowPeriodScheduleEntry
+			if rows.Scan(&e.ID, &e.StartMonth, &e.DurationMonths) == nil {
+				origSched = append(origSched, e)
+			}
+		}
+		rows.Close()
+	}
+
+	t.Cleanup(func() {
+		stmts := []struct {
+			q    string
+			args []any
+		}{
+			{`DELETE FROM audit_events WHERE actor_id IN (SELECT id FROM users WHERE email LIKE '%@integration.test') OR actor_id IN ($1,$2,$3)`, []any{empActiveID, empInactiveID, hrID}},
+			{`DELETE FROM wegrow_seed_credits WHERE owner_id IN (SELECT id FROM users WHERE email LIKE '%@integration.test') OR credited_by IN (SELECT id FROM users WHERE email LIKE '%@integration.test') OR owner_id IN ($1,$2,$3)`, []any{empActiveID, empInactiveID, hrID}},
+			{`DELETE FROM wegrow_events WHERE actor_id IN (SELECT id FROM users WHERE email LIKE '%@integration.test') OR submission_id IN (SELECT id FROM wegrow_submissions WHERE owner_id IN (SELECT id FROM users WHERE email LIKE '%@integration.test') OR owner_id IN ($1,$2,$3))`, []any{empActiveID, empInactiveID, hrID}},
+			{`DELETE FROM wegrow_submissions WHERE owner_id IN (SELECT id FROM users WHERE email LIKE '%@integration.test') OR owner_id IN ($1,$2,$3)`, []any{empActiveID, empInactiveID, hrID}},
+			{`DELETE FROM wegrow_rule_versions WHERE created_by IN (SELECT id FROM users WHERE email LIKE '%@integration.test') OR activity_id=$1`, []any{activityID}},
+			{`DELETE FROM wegrow_activities WHERE created_by IN (SELECT id FROM users WHERE email LIKE '%@integration.test') OR id=$1`, []any{activityID}},
+			{`DELETE FROM wegrow_period_schedules`, nil},
+			{`DELETE FROM employee_directory WHERE email LIKE '%@integration.test' OR linked_user_id IN (SELECT id FROM users WHERE email LIKE '%@integration.test') OR id IN ($1,$2)`, []any{edActiveID, edInactiveID}},
+			{`DELETE FROM users WHERE email LIKE '%@integration.test' OR id IN ($1,$2,$3)`, []any{empActiveID, empInactiveID, hrID}},
+		}
+		for _, s := range stmts {
+			if _, delErr := db.Exec(s.q, s.args...); delErr != nil {
+				t.Logf("cleanup error (%s): %v", s.q, delErr)
+			}
+		}
+		for _, e := range origSched {
+			db.Exec(`INSERT INTO wegrow_period_schedules(id,start_month,duration_months,created_by) VALUES($1,$2,$3,$4)`, e.ID, e.StartMonth, e.DurationMonths, "usr_admin")
+		}
+	})
+
+	if _, err = db.Exec(`INSERT INTO users(id,name,email,status) VALUES($1,$2,$3,'Active')`, empActiveID, `=CMD("calc")`, empActiveID+"@integration.test"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err = db.Exec(`INSERT INTO users(id,name,email,status) VALUES($1,$2,$3,'Inactive')`, empInactiveID, "Inactive Historical Grower", empInactiveID+"@integration.test"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err = db.Exec(`INSERT INTO users(id,name,email,status) VALUES($1,$2,$3,'Active')`, hrID, "HR Export Officer", hrID+"@integration.test"); err != nil {
+		t.Fatal(err)
+	}
+
+	// Link employee_directory records (including branch transfer / inactive status).
+	var branchID string
+	_ = db.QueryRow(`SELECT id FROM branches LIMIT 1`).Scan(&branchID)
+	if _, err = db.Exec(`INSERT INTO employee_directory(id,employee_code,full_name,email,department,branch_id,position,employment_type,employment_status,join_date,linked_user_id) VALUES($1,$2,$3,$4,'Operations',NULLIF($5,''),'Staff','Permanent','Active','2026-01-01',$6)`,
+		edActiveID, "EMP-ACT-"+empActiveID[:6], `=CMD("calc")`, empActiveID+"@integration.test", branchID, empActiveID); err != nil {
+		t.Fatal(err)
+	}
+	if _, err = db.Exec(`INSERT INTO employee_directory(id,employee_code,full_name,email,department,branch_id,position,employment_type,employment_status,join_date,linked_user_id) VALUES($1,$2,$3,$4,'People',NULLIF($5,''),'Staff','Permanent','Inactive','2026-01-01',$6)`,
+		edInactiveID, "EMP-INACT-"+empInactiveID[:6], "Inactive Historical Grower", empInactiveID+"@integration.test", branchID, empInactiveID); err != nil {
+		t.Fatal(err)
+	}
+
+	if _, err = db.Exec(`INSERT INTO wegrow_activities(id,name,category,unit,description,evidence_requirements,mode,manual_fallback,created_by) VALUES($1,$2,'Do More','km','Report test','Upload proof','Manual',false,$3)`, activityID, "Report Activity "+activityID, hrID); err != nil {
+		t.Fatal(err)
+	}
+	if _, err = db.Exec(`INSERT INTO wegrow_rule_versions(id,activity_id,version,seeds_rate,created_by) VALUES($1,$2,1,1.5,$3)`, rv1ID, activityID, hrID); err != nil {
+		t.Fatal(err)
+	}
+	if _, err = db.Exec(`INSERT INTO wegrow_rule_versions(id,activity_id,version,seeds_rate,created_by) VALUES($1,$2,2,3.0,$3)`, rv2ID, activityID, hrID); err != nil {
+		t.Fatal(err)
+	}
+
+	_, _ = db.Exec(`DELETE FROM wegrow_period_schedules`)
+	_, _ = db.Exec(`INSERT INTO wegrow_period_schedules(id,start_month,duration_months,created_by) VALUES('wg-rep-sched','2026-10',3,$1)`, hrID)
+
+	// Seed submissions:
+	// 1. empActiveID in active period (2026-11-10) at rate 1.5, qty 10 => 15.0 Approved
+	// 2. empActiveID in active period (2026-12-10) after rate change to 3.0, qty 5 => 15.0 Approved
+	// 3. empActiveID Pending & Rejected submissions (must NOT count in Approved Seeds)
+	// 4. empInactiveID in past period (2026-08-15) at rate 1.5, qty 4 => 6.0 Approved
+	subAct1 := ksuid.New().String()
+	subAct2 := ksuid.New().String()
+	subPend := ksuid.New().String()
+	subRej := ksuid.New().String()
+	subHist := ksuid.New().String()
+
+	insertSub := func(id, rvID, owner string, qty, rate, pot float64, periodKey, status, details string, submittedAt time.Time) {
+		if _, err := db.Exec(`INSERT INTO wegrow_submissions(id,activity_id,rule_version_id,owner_id,quantity,rate_snapshot,potential_seeds,period_key,status,activity_details,evidence,note,idempotency_key,submitted_at,updated_at) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,'[{"name":"secret_proof.png","size":1024}]','private reviewer note',$11,$12,$12)`,
+			id, activityID, rvID, owner, qty, rate, pot, periodKey, status, details, "key-"+id, submittedAt); err != nil {
+			t.Fatal(err)
+		}
+	}
+	insertSub(subAct1, rv1ID, empActiveID, 10, 1.5, 15, "2026-11", wegrowStatusApproved, "private active detail 1", time.Date(2026, 11, 10, 9, 0, 0, 0, wegrowWIB))
+	insertSub(subAct2, rv2ID, empActiveID, 5, 3.0, 15, "2026-12", wegrowStatusApproved, "private active detail 2", time.Date(2026, 12, 10, 9, 0, 0, 0, wegrowWIB))
+	insertSub(subPend, rv2ID, empActiveID, 20, 3.0, 60, "2026-12", wegrowStatusPending, "private pending detail", time.Date(2026, 12, 11, 9, 0, 0, 0, wegrowWIB))
+	insertSub(subRej, rv2ID, empActiveID, 10, 3.0, 30, "2026-12", wegrowStatusRejected, "private rejected detail", time.Date(2026, 12, 12, 9, 0, 0, 0, wegrowWIB))
+	insertSub(subHist, rv1ID, empInactiveID, 4, 1.5, 6, "2026-08", wegrowStatusApproved, "private historical detail", time.Date(2026, 8, 15, 9, 0, 0, 0, wegrowWIB))
+
+	for _, cr := range []struct {
+		subID, owner string
+		seeds        float64
+	}{
+		{subAct1, empActiveID, 15},
+		{subAct2, empActiveID, 15},
+		{subHist, empInactiveID, 6},
+	} {
+		if _, err := db.Exec(`INSERT INTO wegrow_seed_credits(submission_id,owner_id,seeds,approved_seeds,credited_by) VALUES($1,$2,$3,$3,$4)`,
+			cr.subID, cr.owner, cr.seeds, hrID); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	r := gin.New()
+	r.Use(func(c *gin.Context) {
+		uid := c.GetHeader("X-Test-User")
+		var perms []string
+		switch uid {
+		case hrID:
+			perms = []string{"wegrow.read_verification_queue", "wegrow.verify", "wegrow.export"}
+		case empActiveID:
+			perms = []string{"programs.wegrow.read"}
+		}
+		c.Set("currentUser", auth.User{ID: uid, Name: "Test Actor", Permissions: perms})
+		c.Next()
+	})
+	r.GET("/v1/wegrow/report", func(c *gin.Context) { wegrowReport(c, a) })
+	r.GET("/v1/wegrow/export", func(c *gin.Context) { wegrowExport(c, a) })
+
+	// 1. Unauthorized employee must receive 403 on report and export.
+	for _, ep := range []string{"/v1/wegrow/report", "/v1/wegrow/export"} {
+		req, _ := http.NewRequest(http.MethodGet, ep, nil)
+		req.Header.Set("X-Test-User", empActiveID)
+		w := httptest.NewRecorder()
+		r.ServeHTTP(w, req)
+		if w.Code != http.StatusForbidden {
+			t.Fatalf("employee %s: got %d, want 403", ep, w.Code)
+		}
+	}
+
+	// 2. HR report on active period distinguishes period vs all-time totals and preserves historical inactive employee.
+	reqRep, _ := http.NewRequest(http.MethodGet, "/v1/wegrow/report?period=active&q=EMP-ACT-"+empActiveID[:6], nil)
+	reqRep.Header.Set("X-Test-User", hrID)
+	wRep := httptest.NewRecorder()
+	r.ServeHTTP(wRep, reqRep)
+	if wRep.Code != http.StatusOK {
+		t.Fatalf("report active status=%d body=%s", wRep.Code, wRep.Body.String())
+	}
+	var repEnv struct {
+		OK   bool `json:"ok"`
+		Data struct {
+			PeriodTotals struct {
+				ApprovedSeeds float64 `json:"approvedSeeds"`
+			} `json:"periodTotals"`
+			AllTimeTotals struct {
+				ApprovedSeeds float64 `json:"approvedSeeds"`
+			} `json:"allTimeTotals"`
+			Items []wegrowReportRow `json:"items"`
+		} `json:"data"`
+	}
+	if err := json.Unmarshal(wRep.Body.Bytes(), &repEnv); err != nil {
+		t.Fatal(err)
+	}
+	if len(repEnv.Data.Items) != 1 || repEnv.Data.Items[0].PeriodApprovedSeeds != 30 || repEnv.Data.Items[0].ApprovedSubmissions != 2 {
+		t.Fatalf("unexpected active employee row: %+v", repEnv.Data.Items)
+	}
+	if repEnv.Data.AllTimeTotals.ApprovedSeeds < 36 || repEnv.Data.AllTimeTotals.ApprovedSeeds <= repEnv.Data.PeriodTotals.ApprovedSeeds {
+		t.Fatalf("expected allTimeTotals (%v) > periodTotals (%v) due to historical inactive grower", repEnv.Data.AllTimeTotals.ApprovedSeeds, repEnv.Data.PeriodTotals.ApprovedSeeds)
+	}
+
+	// 3. CSV export escapes formulas, strips BOM, omits private evidence/payroll, and writes audit log.
+	reqExp, _ := http.NewRequest(http.MethodGet, "/v1/wegrow/export?period=active&q=EMP-ACT-"+empActiveID[:6], nil)
+	reqExp.Header.Set("X-Test-User", hrID)
+	wExp := httptest.NewRecorder()
+	r.ServeHTTP(wExp, reqExp)
+	if wExp.Code != http.StatusOK {
+		t.Fatalf("export status=%d body=%s", wExp.Code, wExp.Body.String())
+	}
+	if wExp.Header().Get("X-Export-Rows") != "1" {
+		t.Fatalf("X-Export-Rows = %q, want 1", wExp.Header().Get("X-Export-Rows"))
+	}
+	rawCSV := wExp.Body.Bytes()
+	if !bytes.HasPrefix(rawCSV, []byte{0xEF, 0xBB, 0xBF}) {
+		t.Fatal("missing UTF-8 BOM")
+	}
+	csvText := string(bytes.TrimPrefix(rawCSV, []byte{0xEF, 0xBB, 0xBF}))
+	for _, forbidden := range []string{"secret_proof.png", "private active detail", "private reviewer note", "salary", "payroll", "reward"} {
+		if strings.Contains(strings.ToLower(csvText), strings.ToLower(forbidden)) {
+			t.Fatalf("CSV leaked forbidden content %q", forbidden)
+		}
+	}
+	recs, err := csv.NewReader(strings.NewReader(csvText)).ReadAll()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(recs) != 2 || recs[1][2] != `'=CMD("calc")` || recs[1][6] != "30.00" {
+		t.Fatalf("unexpected CSV records: %+v", recs)
+	}
+
+	var auditSummary string
+	if err := db.QueryRow(`SELECT summary FROM audit_events WHERE actor_id=$1 AND action='wegrow.export_succeeded' ORDER BY created_at DESC LIMIT 1`, hrID).Scan(&auditSummary); err != nil {
+		t.Fatalf("missing export audit event: %v", err)
+	}
+	if !strings.Contains(auditSummary, "rows=1") {
+		t.Fatalf("audit summary missing row count: %q", auditSummary)
+	}
+
+	// 4. Empty export returns header-only CSV with X-Export-Rows: 0.
+	reqEmpty, _ := http.NewRequest(http.MethodGet, "/v1/wegrow/export?period=active&q=NO_SUCH_EMPLOYEE_XYZ", nil)
+	reqEmpty.Header.Set("X-Test-User", hrID)
+	wEmpty := httptest.NewRecorder()
+	r.ServeHTTP(wEmpty, reqEmpty)
+	if wEmpty.Code != http.StatusOK || wEmpty.Header().Get("X-Export-Rows") != "0" {
+		t.Fatalf("empty export status=%d rows=%s", wEmpty.Code, wEmpty.Header().Get("X-Export-Rows"))
 	}
 }

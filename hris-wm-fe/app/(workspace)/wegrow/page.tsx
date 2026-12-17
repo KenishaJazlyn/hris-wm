@@ -27,9 +27,11 @@ type Evidence = {
 
 type Submission = {
   id: string;
+  activityId?: string;
   activity: string;
   unit?: string;
   quantity: number;
+  rateSnapshot?: number;
   potentialSeeds: number;
   status: string;
   submittedAt: string;
@@ -160,9 +162,29 @@ export default function WeGrowPage() {
   const [period, setPeriod] = useState("active");
   const [fullRankings, setFullRankings] = useState(false);
   const [rankSearch, setRankSearch] = useState("");
+  const [exportModalOpen, setExportModalOpen] = useState(false);
+  const [exportStatus, setExportStatus] = useState("all");
+  const [exporting, setExporting] = useState(false);
+  const [exportError, setExportError] = useState("");
+  const [hrReport, setHrReport] = useState<{
+    periodWindow: { label: string };
+    periodTotals: {
+      approvedSeeds: number;
+      activeGrowers: number;
+      pendingReview: number;
+      catalogueCount: number;
+    };
+    allTimeTotals: {
+      approvedSeeds: number;
+      activeGrowers: number;
+    };
+    itemsCount: number;
+  } | null>(null);
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState("");
   const [selected, setSelected] = useState<Activity | null>(null);
+  const [editingSubmission, setEditingSubmission] = useState<Submission | null>(null);
+  const [retainedEvidence, setRetainedEvidence] = useState<Evidence[]>([]);
   const [detail, setDetail] = useState<Submission | null>(null);
   const [confirmOpen, setConfirmOpen] = useState(false);
   const [submitting, setSubmitting] = useState(false);
@@ -181,6 +203,7 @@ export default function WeGrowPage() {
       ["wegrow.read_verification_queue", "wegrow.verify", "wegrow.configure"].includes(p)
     )
   );
+  const canExportSeeds = Boolean(user?.permissions?.includes("wegrow.export"));
 
   const loadLeaderboard = useCallback(async () => {
     setBoardLoading(true);
@@ -194,12 +217,89 @@ export default function WeGrowPage() {
       setMyRank(b.myRank);
       setMySeeds(b.mySeeds ?? 0);
       setTotalGrowers(b.totalGrowers ?? b.items.length);
+      if (fullRankings && canExportSeeds) {
+        const rep = await api<{
+          periodWindow: { label: string };
+          periodTotals: {
+            approvedSeeds: number;
+            activeGrowers: number;
+            pendingReview: number;
+            catalogueCount: number;
+          };
+          allTimeTotals: {
+            approvedSeeds: number;
+            activeGrowers: number;
+          };
+          items: unknown[];
+        }>(`wegrow/report?period=${encodeURIComponent(period)}`);
+        setHrReport({
+          periodWindow: rep.periodWindow,
+          periodTotals: rep.periodTotals,
+          allTimeTotals: rep.allTimeTotals,
+          itemsCount: rep.items.length,
+        });
+      }
     } catch (e) {
       setMessage(e instanceof Error ? e.message : "Leaderboard belum dapat dimuat.");
     } finally {
       setBoardLoading(false);
     }
-  }, [period, fullRankings]);
+  }, [period, fullRankings, canExportSeeds]);
+
+  const handleExportCsv = async () => {
+    setExporting(true);
+    setExportError("");
+    try {
+      const qs = new URLSearchParams({
+        period,
+        status: exportStatus,
+      });
+      if (rankSearch.trim()) {
+        qs.set("q", rankSearch.trim());
+      }
+      const res = await fetch(`/api/hris/wegrow/export?${qs.toString()}`, {
+        method: "GET",
+        credentials: "same-origin",
+      });
+      if (!res.ok) {
+        let errMessage = "Gagal mengekspor CSV Seeds WeGrow.";
+        try {
+          const payload = (await res.json()) as { error?: { message?: string } };
+          if (payload?.error?.message) {
+            errMessage = payload.error.message;
+          }
+        } catch {
+          // ignore non-JSON body
+        }
+        throw new Error(errMessage);
+      }
+      const rowCount = Number(res.headers.get("X-Export-Rows") || "0");
+      const disposition = res.headers.get("Content-Disposition") || "";
+      const filenameMatch = disposition.match(/filename="?([^";]+)"?/i);
+      const filename = filenameMatch?.[1] || `wegrow_seeds_${period}.csv`;
+
+      const blob = await res.blob();
+      const url = URL.createObjectURL(blob);
+      const link = document.createElement("a");
+      link.href = url;
+      link.download = filename;
+      document.body.appendChild(link);
+      link.click();
+      link.remove();
+      URL.revokeObjectURL(url);
+
+      setExportModalOpen(false);
+      setMessage(
+        rowCount === 0
+          ? "Ekspor CSV selesai (0 baris data pada filter saat ini)."
+          : `Ekspor CSV WeGrow berhasil (${rowCount} baris).`
+      );
+    } catch (e) {
+      setExportError(e instanceof Error ? e.message : "Gagal mengekspor CSV Seeds WeGrow.");
+    } finally {
+      setExporting(false);
+    }
+  };
 
   const loadBase = useCallback(async () => {
     setLoading(true);
@@ -247,6 +347,16 @@ export default function WeGrowPage() {
     return () => clearTimeout(t);
   }, [message]);
 
+  const closeSubmissionModal = () => {
+    setSelected(null);
+    setEditingSubmission(null);
+    setRetainedEvidence([]);
+    setConfirmOpen(false);
+    setQuantity("1");
+    setDetails("");
+    setFiles([]);
+  };
+
   const openActivityForm = (activity: Activity) => {
     if (!isClaimable(activity)) {
       setMessage(
@@ -263,7 +373,40 @@ export default function WeGrowPage() {
       );
       return;
     }
+    setEditingSubmission(null);
+    setRetainedEvidence([]);
+    setQuantity("1");
+    setDetails("");
+    setFiles([]);
     setSelected(activity);
+  };
+
+  const openRevisionEdit = (sub: Submission) => {
+    if (!canSubmitPeriod) {
+      setMessage(
+        activePeriod?.message ||
+          "Revisi tidak dapat dikirim karena periode aktif telah berakhir atau belum dimulai."
+      );
+      return;
+    }
+    const matched =
+      activities.find((a) => (sub.activityId ? a.id === sub.activityId : a.name === sub.activity)) ?? {
+        id: sub.activityId || sub.id,
+        name: sub.activity,
+        category: "Do More",
+        unit: sub.unit || "activity",
+        description: "",
+        evidenceRequirements: "",
+        mode: "Manual",
+        seedsRate: sub.rateSnapshot ?? 0,
+      };
+    setDetail(null);
+    setEditingSubmission(sub);
+    setRetainedEvidence(Array.isArray(sub.evidence) ? sub.evidence : []);
+    setQuantity(String(sub.quantity || 1));
+    setDetails(sub.activityDetails || "");
+    setFiles([]);
+    setSelected(matched);
   };
 
   const openSubmit = () => {
@@ -275,8 +418,16 @@ export default function WeGrowPage() {
       return;
     }
     const first = eligibleActivities[0];
-    if (first) setSelected(first);
-    else setMessage("Belum ada aktivitas eligible yang tersedia.");
+    if (first) {
+      setEditingSubmission(null);
+      setRetainedEvidence([]);
+      setQuantity("1");
+      setDetails("");
+      setFiles([]);
+      setSelected(first);
+    } else {
+      setMessage("Belum ada aktivitas eligible yang tersedia.");
+    }
   };
 
   const validate = () => {
@@ -293,8 +444,9 @@ export default function WeGrowPage() {
     if (details.trim().length < 6) {
       return "Activity details / evidence description minimal 6 karakter.";
     }
-    if (!files.length) return "Evidence wajib dilampirkan.";
-    if (files.length > 5 || files.some((f) => f.size > 10 * 1024 * 1024) || total > 25 * 1024 * 1024) {
+    const evidenceCount = (editingSubmission ? retainedEvidence.length : 0) + files.length;
+    if (evidenceCount === 0) return "Evidence wajib dilampirkan.";
+    if (evidenceCount > 5 || files.some((f) => f.size > 10 * 1024 * 1024) || total > 25 * 1024 * 1024) {
       return "Maksimal 5 file, 10 MB per file, total 25 MB.";
     }
     return "";
@@ -326,19 +478,24 @@ export default function WeGrowPage() {
           );
         })
       );
-      await api("wegrow/submissions", "POST", {
-        activityId: selected.id,
-        quantity: Number(quantity),
-        activityDetails: details.trim(),
-        idempotencyKey: crypto.randomUUID(),
-        evidence: uploaded,
-      });
-      setMessage("Aktivitas berhasil dikirim untuk verifikasi HR.");
-      setConfirmOpen(false);
-      setSelected(null);
-      setDetails("");
-      setFiles([]);
-      setQuantity("1");
+      if (editingSubmission) {
+        await api(`wegrow/submissions/${editingSubmission.id}/resubmit`, "POST", {
+          quantity: Number(quantity),
+          activityDetails: details.trim(),
+          evidence: [...retainedEvidence, ...uploaded],
+        });
+        setMessage("Revisi aktivitas berhasil dikirim ulang untuk verifikasi HR.");
+      } else {
+        await api("wegrow/submissions", "POST", {
+          activityId: selected.id,
+          quantity: Number(quantity),
+          activityDetails: details.trim(),
+          idempotencyKey: crypto.randomUUID(),
+          evidence: uploaded,
+        });
+        setMessage("Aktivitas berhasil dikirim untuk verifikasi HR.");
+      }
+      closeSubmissionModal();
       await load();
     } catch (e) {
       setConfirmOpen(false);
@@ -395,16 +552,30 @@ export default function WeGrowPage() {
           )}
         </div>
         {fullRankings && (
-          <button
-            type="button"
-            className="btn sm"
-            onClick={() => {
-              setFullRankings(false);
-              setRankSearch("");
-            }}
-          >
-            ← Back
-          </button>
+          <div style={{ display: "flex", gap: "8px", alignItems: "center", flexWrap: "wrap" }}>
+            {canExportSeeds && (
+              <button
+                type="button"
+                className="btn sm primary"
+                onClick={() => {
+                  setExportError("");
+                  setExportModalOpen(true);
+                }}
+              >
+                Export Seeds CSV
+              </button>
+            )}
+            <button
+              type="button"
+              className="btn sm"
+              onClick={() => {
+                setFullRankings(false);
+                setRankSearch("");
+              }}
+            >
+              ← Back
+            </button>
+          </div>
         )}
       </div>
 
@@ -598,6 +769,32 @@ export default function WeGrowPage() {
           <div className="wg-compact-head">
             <h1>WeGrow</h1>
           </div>
+          {canExportSeeds && hrReport && (
+            <div className="stats wg-stats-4" aria-label="Ringkasan HR WeGrow">
+              <div className="stat">
+                <small>Approved Seeds ({period === "all" ? "All-Time" : "Periode"})</small>
+                <strong className="num">{fmtSeeds(hrReport.periodTotals.approvedSeeds)}</strong>
+                <span className="foot">
+                  All-time: {fmtSeeds(hrReport.allTimeTotals.approvedSeeds)}
+                </span>
+              </div>
+              <div className="stat">
+                <small>Active Growers</small>
+                <strong className="num">{hrReport.periodTotals.activeGrowers}</strong>
+                <span className="foot">All-time: {hrReport.allTimeTotals.activeGrowers}</span>
+              </div>
+              <div className="stat">
+                <small>Pending Review</small>
+                <strong className="num">{hrReport.periodTotals.pendingReview}</strong>
+                <span className="foot">Menunggu verifikasi HR</span>
+              </div>
+              <div className="stat">
+                <small>Activity Catalogue</small>
+                <strong className="num">{hrReport.periodTotals.catalogueCount}</strong>
+                <span className="foot">Aktivitas aktif</span>
+              </div>
+            </div>
+          )}
           {renderLeaderboard()}
         </>
       ) : (
@@ -767,15 +964,29 @@ export default function WeGrowPage() {
                         <WeGrowStatusBadge status={s.status} />
                       </td>
                       <td data-label="Action">
-                        <button
-                          className="btn sm"
-                          onClick={(e) => {
-                            e.stopPropagation();
-                            setDetail(s);
-                          }}
-                        >
-                          Detail
-                        </button>
+                        <div className="row-actions">
+                          <button
+                            className="btn sm"
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              setDetail(s);
+                            }}
+                          >
+                            Detail
+                          </button>
+                          {s.status === "Need Revision" && (
+                            <button
+                              className="btn sm primary"
+                              disabled={!canSubmitPeriod}
+                              onClick={(e) => {
+                                e.stopPropagation();
+                                openRevisionEdit(s);
+                              }}
+                            >
+                              Edit
+                            </button>
+                          )}
+                        </div>
                       </td>
                     </tr>
                   ))}
@@ -923,14 +1134,23 @@ export default function WeGrowPage() {
             <div className="modal-head">
               <div>
                 <p className="eyebrow">WEGROW SUBMISSION</p>
-                <h2>🌱 Plant an activity</h2>
-                <p>Lengkapi detail aktivitas dan bukti Anda untuk verifikasi HR.</p>
+                <h2>{editingSubmission ? "✏️ Revise & resubmit" : "🌱 Plant an activity"}</h2>
+                <p>
+                  {editingSubmission
+                    ? "Perbaiki detail atau bukti sesuai catatan HR, lalu kirim ulang."
+                    : "Lengkapi detail aktivitas dan bukti Anda untuk verifikasi HR."}
+                </p>
               </div>
-              <button className="close" onClick={() => setSelected(null)} aria-label="Tutup">
+              <button className="close" onClick={closeSubmissionModal} aria-label="Tutup">
                 ×
               </button>
             </div>
             <div className="modal-body">
+              {editingSubmission?.note && (
+                <p className="notice" role="status">
+                  <strong>Catatan revisi HR:</strong> {editingSubmission.note}
+                </p>
+              )}
               {activePeriod && (
                 <p className="notice" role={canSubmitPeriod ? "status" : "alert"}>
                   <strong>Periode WeGrow:</strong> {formatIsoDate(activePeriod.startDate)} sampai{" "}
@@ -950,16 +1170,25 @@ export default function WeGrowPage() {
                 <select
                   className="field"
                   value={selected.id}
+                  disabled={!!editingSubmission}
                   onChange={(e) => {
                     const next = eligibleActivities.find((a) => a.id === e.target.value);
                     if (next) setSelected(next);
                   }}
                 >
-                  {eligibleActivities.map((a) => (
-                    <option key={a.id} value={a.id}>
-                      {a.name} ({a.category}) · {fmtSeeds(a.seedsRate)} Seeds/{a.unit}
+                  {editingSubmission ? (
+                    <option value={selected.id}>
+                      {selected.name} ·{" "}
+                      {fmtSeeds(editingSubmission.rateSnapshot ?? selected.seedsRate)} Seeds/
+                      {selected.unit}
                     </option>
-                  ))}
+                  ) : (
+                    eligibleActivities.map((a) => (
+                      <option key={a.id} value={a.id}>
+                        {a.name} ({a.category}) · {fmtSeeds(a.seedsRate)} Seeds/{a.unit}
+                      </option>
+                    ))
+                  )}
                 </select>
               </div>
               <div className="form-grid">
@@ -1014,6 +1243,24 @@ export default function WeGrowPage() {
                 <label>
                   Upload proof <span className="required">*</span>
                 </label>
+                {editingSubmission && retainedEvidence.length > 0 && (
+                  <div className="wg-retained-evidence">
+                    {retainedEvidence.map((ev, idx) => (
+                      <span className="wg-retained-chip" key={`${ev.name}-${idx}`}>
+                        <span>📎 {ev.name}</span>
+                        <button
+                          type="button"
+                          aria-label={`Hapus ${ev.name}`}
+                          onClick={() =>
+                            setRetainedEvidence((prev) => prev.filter((_, i) => i !== idx))
+                          }
+                        >
+                          ×
+                        </button>
+                      </span>
+                    ))}
+                  </div>
+                )}
                 <input
                   className="field"
                   type="file"
@@ -1027,11 +1274,17 @@ export default function WeGrowPage() {
               </div>
               <div className="wg-estimate-box">
                 <span>Estimated Seeds after HR approval</span>
-                <strong>{fmtSeeds(Number(quantity || 0) * selected.seedsRate)} Seeds</strong>
+                <strong>
+                  {fmtSeeds(
+                    Number(quantity || 0) *
+                      (editingSubmission?.rateSnapshot ?? selected.seedsRate)
+                  )}{" "}
+                  Seeds
+                </strong>
               </div>
             </div>
             <div className="modal-foot">
-              <button className="btn" onClick={() => setSelected(null)}>
+              <button className="btn" onClick={closeSubmissionModal}>
                 Cancel
               </button>
               <button
@@ -1039,7 +1292,7 @@ export default function WeGrowPage() {
                 disabled={!canSubmitPeriod}
                 onClick={openConfirmation}
               >
-                Submit activity
+                {editingSubmission ? "Resubmit activity" : "Submit activity"}
               </button>
             </div>
           </div>
@@ -1070,7 +1323,13 @@ export default function WeGrowPage() {
                   {quantity} {selected.unit}
                 </dd>
                 <dt>Potensi Seeds</dt>
-                <dd>{fmtSeeds(Number(quantity || 0) * selected.seedsRate)} Seeds</dd>
+                <dd>
+                  {fmtSeeds(
+                    Number(quantity || 0) *
+                      (editingSubmission?.rateSnapshot ?? selected.seedsRate)
+                  )}{" "}
+                  Seeds
+                </dd>
                 <dt>Status awal</dt>
                 <dd>Pending verification</dd>
               </dl>
@@ -1151,6 +1410,86 @@ export default function WeGrowPage() {
             <div className="modal-foot">
               <button className="btn" onClick={() => setDetail(null)}>
                 Tutup
+              </button>
+              {detail.status === "Need Revision" && (
+                <button
+                  className="btn primary"
+                  disabled={!canSubmitPeriod}
+                  onClick={() => openRevisionEdit(detail)}
+                >
+                  Revise &amp; resubmit
+                </button>
+              )}
+            </div>
+          </div>
+        </div>
+      )}
+
+      {exportModalOpen && canExportSeeds && (
+        <div className="modal-bg">
+          <div className="modal" role="dialog" aria-modal="true" aria-labelledby="wg-hr-export-title">
+            <div className="modal-head">
+              <div>
+                <h3 id="wg-hr-export-title">Export Seeds CSV</h3>
+                <p>Rekap program WeGrow (Approved Seeds only, tanpa nilai rupiah/payroll).</p>
+              </div>
+              <button
+                type="button"
+                className="close"
+                onClick={() => setExportModalOpen(false)}
+                aria-label="Tutup modal ekspor"
+                disabled={exporting}
+              >
+                ×
+              </button>
+            </div>
+            <div className="modal-body" style={{ display: "grid", gap: "12px" }}>
+              <dl className="wegrow-detail">
+                <dt>Periode</dt>
+                <dd>{hrReport?.periodWindow.label || boardRangeLabel || period}</dd>
+                <dt>Pencarian</dt>
+                <dd>{rankSearch.trim() ? rankSearch.trim() : "Semua karyawan"}</dd>
+              </dl>
+              <label style={{ display: "grid", gap: "6px", fontSize: "13px", fontWeight: 600 }}>
+                Filter Status Karyawan
+                <select
+                  className="field"
+                  value={exportStatus}
+                  onChange={(e) => setExportStatus(e.target.value)}
+                  disabled={exporting}
+                >
+                  <option value="all">Semua Status (termasuk Inactive/Resigned historis)</option>
+                  <option value="Active">Active</option>
+                  <option value="Inactive">Inactive</option>
+                  <option value="Resigned">Resigned</option>
+                </select>
+              </label>
+              <p className="muted" style={{ margin: 0, fontSize: "13px" }}>
+                File CSV hanya memuat data agregat karyawan dan Approved Seeds sesuai periode/filter.
+                Bukti aktivitas privat serta komponen gaji/payroll tidak disertakan.
+              </p>
+              {exportError && (
+                <div className="wg-error-state" role="alert" style={{ padding: "10px 12px" }}>
+                  <p style={{ margin: 0, fontSize: "13px" }}>{exportError}</p>
+                </div>
+              )}
+            </div>
+            <div className="modal-foot">
+              <button
+                type="button"
+                className="btn"
+                onClick={() => setExportModalOpen(false)}
+                disabled={exporting}
+              >
+                Batal
+              </button>
+              <button
+                type="button"
+                className="btn primary"
+                onClick={() => void handleExportCsv()}
+                disabled={exporting}
+              >
+                {exporting ? "Mengekspor..." : "Unduh CSV"}
               </button>
             </div>
           </div>

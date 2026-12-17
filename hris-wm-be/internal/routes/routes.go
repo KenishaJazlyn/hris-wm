@@ -373,10 +373,13 @@ func New(a *auth.Service, origins []string) *gin.Engine {
 	secured.POST("/wegrow/submissions", func(c *gin.Context) { wegrowCreateSubmission(c, a) })
 	secured.POST("/wegrow/evidence", func(c *gin.Context) { wegrowUploadEvidence(c, a) })
 	secured.GET("/wegrow/submissions/:id", func(c *gin.Context) { wegrowSubmission(c, a, c.Param("id")) })
+	secured.POST("/wegrow/submissions/:id/resubmit", func(c *gin.Context) { wegrowResubmitSubmission(c, a, c.Param("id")) })
 	secured.POST("/wegrow/submissions/:id/approve", func(c *gin.Context) { wegrowDecision(c, a, c.Param("id"), wegrowStatusApproved) })
 	secured.POST("/wegrow/submissions/:id/reject", func(c *gin.Context) { wegrowDecision(c, a, c.Param("id"), wegrowStatusRejected) })
 	secured.POST("/wegrow/submissions/:id/request-revision", func(c *gin.Context) { wegrowDecision(c, a, c.Param("id"), wegrowStatusNeedRevision) })
 	secured.GET("/wegrow/leaderboard", func(c *gin.Context) { wegrowLeaderboard(c, a) })
+	secured.GET("/wegrow/report", func(c *gin.Context) { wegrowReport(c, a) })
+	secured.GET("/wegrow/export", func(c *gin.Context) { wegrowExport(c, a) })
 	secured.GET("/wegrow/cutoff", func(c *gin.Context) { wegrowCutoff(c, a) })
 	secured.PATCH("/wegrow/cutoff", func(c *gin.Context) { wegrowUpdateCutoff(c, a) })
 	return r
@@ -2500,7 +2503,7 @@ func wegrowSubmissions(c *gin.Context, a *auth.Service) {
 		}
 		orderBy = "s.submitted_at DESC, s.id DESC"
 	}
-	rows, err := a.DB.QueryContext(c, `SELECT s.id,u.name,a.name,a.unit,s.quantity,s.rate_snapshot,s.potential_seeds,s.period_key,s.status,s.evidence,s.activity_details,s.note,s.submitted_at,s.updated_at FROM wegrow_submissions s JOIN wegrow_activities a ON a.id=s.activity_id JOIN users u ON u.id=s.owner_id WHERE `+where+` ORDER BY `+orderBy, args...)
+	rows, err := a.DB.QueryContext(c, `SELECT s.id,s.activity_id,u.name,a.name,a.unit,s.quantity,s.rate_snapshot,s.potential_seeds,s.period_key,s.status,s.evidence,s.activity_details,s.note,s.submitted_at,s.updated_at FROM wegrow_submissions s JOIN wegrow_activities a ON a.id=s.activity_id JOIN users u ON u.id=s.owner_id WHERE `+where+` ORDER BY `+orderBy, args...)
 	if err != nil {
 		writeError(c, err)
 		return
@@ -2508,15 +2511,15 @@ func wegrowSubmissions(c *gin.Context, a *auth.Service) {
 	defer rows.Close()
 	items := []gin.H{}
 	for rows.Next() {
-		var id, ownerName, name, unit, period, status string
+		var id, activityID, ownerName, name, unit, period, status string
 		var q, rate, potential float64
 		var evidence []byte
 		var details, note string
 		var submitted, updated time.Time
-		if rows.Scan(&id, &ownerName, &name, &unit, &q, &rate, &potential, &period, &status, &evidence, &details, &note, &submitted, &updated) == nil {
+		if rows.Scan(&id, &activityID, &ownerName, &name, &unit, &q, &rate, &potential, &period, &status, &evidence, &details, &note, &submitted, &updated) == nil {
 			var evidenceValue any
 			_ = json.Unmarshal(evidence, &evidenceValue)
-			items = append(items, gin.H{"id": id, "ownerName": ownerName, "activity": name, "unit": unit, "quantity": q, "rateSnapshot": rate, "potentialSeeds": potential, "period": period, "status": status, "evidence": evidenceValue, "activityDetails": details, "note": note, "submittedAt": submitted, "updatedAt": updated})
+			items = append(items, gin.H{"id": id, "activityId": activityID, "ownerName": ownerName, "activity": name, "unit": unit, "quantity": q, "rateSnapshot": rate, "potentialSeeds": potential, "period": period, "status": status, "evidence": evidenceValue, "activityDetails": details, "note": note, "submittedAt": submitted, "updatedAt": updated})
 		}
 	}
 	resp := gin.H{"items": items, "reviewer": review}
@@ -2685,12 +2688,12 @@ func wegrowUploadEvidence(c *gin.Context, a *auth.Service) {
 }
 func wegrowSubmission(c *gin.Context, a *auth.Service, id string) {
 	u, _ := current(c)
-	var owner string
+	var owner, activityID string
 	var activity, unit, desc, details, status, note, period string
 	var q, rate, potential float64
 	var evidence []byte
 	var submitted, updated time.Time
-	err := a.DB.QueryRowContext(c, `SELECT s.owner_id,a.name,a.unit,a.description,s.activity_details,s.quantity,s.rate_snapshot,s.potential_seeds,s.status,s.evidence,s.note,s.period_key,s.submitted_at,s.updated_at FROM wegrow_submissions s JOIN wegrow_activities a ON a.id=s.activity_id WHERE s.id=$1`, id).Scan(&owner, &activity, &unit, &desc, &details, &q, &rate, &potential, &status, &evidence, &note, &period, &submitted, &updated)
+	err := a.DB.QueryRowContext(c, `SELECT s.owner_id,s.activity_id,a.name,a.unit,a.description,s.activity_details,s.quantity,s.rate_snapshot,s.potential_seeds,s.status,s.evidence,s.note,s.period_key,s.submitted_at,s.updated_at FROM wegrow_submissions s JOIN wegrow_activities a ON a.id=s.activity_id WHERE s.id=$1`, id).Scan(&owner, &activityID, &activity, &unit, &desc, &details, &q, &rate, &potential, &status, &evidence, &note, &period, &submitted, &updated)
 	if err == sql.ErrNoRows {
 		fail(c, 404, "Submission tidak ditemukan.")
 		return
@@ -2705,7 +2708,90 @@ func wegrowSubmission(c *gin.Context, a *auth.Service, id string) {
 	}
 	var ev any
 	_ = json.Unmarshal(evidence, &ev)
-	ok(c, gin.H{"id": id, "activity": activity, "unit": unit, "description": desc, "activityDetails": details, "quantity": q, "rateSnapshot": rate, "potentialSeeds": potential, "status": status, "evidence": ev, "note": note, "period": period, "submittedAt": submitted, "updatedAt": updated})
+	ok(c, gin.H{"id": id, "activityId": activityID, "activity": activity, "unit": unit, "description": desc, "activityDetails": details, "quantity": q, "rateSnapshot": rate, "potentialSeeds": potential, "status": status, "evidence": ev, "note": note, "period": period, "submittedAt": submitted, "updatedAt": updated})
+}
+
+func wegrowResubmitSubmission(c *gin.Context, a *auth.Service, id string) {
+	u, _ := current(c)
+	if !a.Can(u, "programs.wegrow.read") {
+		fail(c, 403, "Akses tidak diizinkan.")
+		return
+	}
+	var p struct {
+		Quantity        float64          `json:"quantity"`
+		ActivityDetails string           `json:"activityDetails"`
+		Evidence        []map[string]any `json:"evidence"`
+	}
+	if !bind(c, &p) {
+		return
+	}
+	details := strings.TrimSpace(p.ActivityDetails)
+	if p.Quantity <= 0 || p.Quantity != math.Trunc(p.Quantity) || len([]rune(details)) < 6 || len(p.Evidence) == 0 || len(p.Evidence) > 5 {
+		fail(c, 400, "Quantity bulat positif, detail aktivitas (min. 6 karakter), dan 1–5 evidence wajib valid.")
+		return
+	}
+	now := wegrowNow(a)
+	period, err := loadWegrowPeriod(c, a.DB, now)
+	if err != nil {
+		writeError(c, err)
+		return
+	}
+	if !period.CanSubmit {
+		fail(c, 422, period.Message)
+		return
+	}
+	evidence, _ := json.Marshal(p.Evidence)
+	tx, err := a.DB.BeginTx(c, nil)
+	if err != nil {
+		writeError(c, err)
+		return
+	}
+	defer tx.Rollback()
+	var owner, status, activityName string
+	var rateSnapshot float64
+	if err = tx.QueryRowContext(c, `SELECT s.owner_id, s.status, s.rate_snapshot, a.name FROM wegrow_submissions s JOIN wegrow_activities a ON a.id=s.activity_id WHERE s.id=$1 FOR UPDATE`, id).
+		Scan(&owner, &status, &rateSnapshot, &activityName); err == sql.ErrNoRows {
+		fail(c, 404, "Submission tidak ditemukan.")
+		return
+	} else if err != nil {
+		writeError(c, err)
+		return
+	}
+	if owner != u.ID {
+		fail(c, 403, "Akses tidak diizinkan.")
+		return
+	}
+	if status != wegrowStatusNeedRevision {
+		fail(c, 409, "Hanya submission berstatus Need Revision yang dapat diedit dan dikirim ulang.")
+		return
+	}
+	potential := math.Round(p.Quantity*rateSnapshot*100) / 100
+	if _, err = tx.ExecContext(c, `UPDATE wegrow_submissions SET quantity=$2,potential_seeds=$3,activity_details=$4,evidence=$5::jsonb,status=$6,note='',version=version+1,updated_at=$7 WHERE id=$1`,
+		id, p.Quantity, potential, details, string(evidence), wegrowStatusPending, now); err != nil {
+		writeError(c, err)
+		return
+	}
+	if _, err = tx.ExecContext(c, `INSERT INTO wegrow_events(id,submission_id,actor_id,action,from_status,to_status,note) VALUES($1,$2,$3,'resubmitted',$4,$5,$6)`,
+		ksuid.New().String(), id, u.ID, wegrowStatusNeedRevision, wegrowStatusPending, "Revisi dikirim ulang oleh karyawan."); err != nil {
+		writeError(c, err)
+		return
+	}
+	_, _ = tx.ExecContext(c, `INSERT INTO audit_events(id,actor_id,action,module,target_type,target_id,summary) VALUES($1,$2,'wegrow.resubmitted','wegrow','wegrow_submission',$3,$4)`,
+		ksuid.New().String(), u.ID, id, fmt.Sprintf("%s mengirim ulang revisi aktivitas WeGrow %q.", u.Name, activityName))
+	if _, err = tx.ExecContext(c, `INSERT INTO notifications(id,user_id,notification_type,title,body,target_path)
+ SELECT $1 || '-' || u.id,u.id,'wegrow_review','Revisi WeGrow perlu direview',$2,$4
+ FROM users u WHERE u.status='Active' AND u.id<>$3 AND EXISTS (
+ SELECT 1 FROM user_roles ur JOIN role_permissions rp ON rp.role_id=ur.role_id JOIN permissions p ON p.id=rp.permission_id
+ WHERE ur.user_id=u.id AND p.permission_key='wegrow.verify')`, ksuid.New().String(), u.Name+" mengirim ulang revisi aktivitas WeGrow \""+activityName+"\". Mohon verifikasi bukti yang diperbarui.", u.ID, "/wegrow/review?submission="+id); err != nil {
+		writeError(c, err)
+		return
+	}
+	if err = tx.Commit(); err != nil {
+		writeError(c, err)
+		return
+	}
+	broadcastNotification()
+	wegrowSubmission(c, a, id)
 }
 func wegrowDecision(c *gin.Context, a *auth.Service, id, next string) {
 	u, _ := current(c)

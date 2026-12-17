@@ -28,8 +28,11 @@ const backlogs = {
     "wegrow/period",
     "wegrow/activities",
     "wegrow/submissions",
+    "wegrow/submissions/sub-123/resubmit",
     "wegrow/cutoff",
     "wegrow/leaderboard",
+    "wegrow/report",
+    "wegrow/export",
   ],
 };
 
