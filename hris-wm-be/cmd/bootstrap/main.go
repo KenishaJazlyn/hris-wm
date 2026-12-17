@@ -17,6 +17,7 @@ func main() {
 	if err := localenv.Load(); err != nil {
 		log.Fatal(err)
 	}
+	
 	dsn, err := dbconfig.DSN()
 	if err != nil {
 		log.Fatal(err)

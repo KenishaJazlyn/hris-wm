@@ -166,6 +166,18 @@ func persistDirectoryProfileRecords(ctx context.Context, tx *sql.Tx, employeeID 
 }
 
 func loadDirectoryProfileRecords(ctx context.Context, db *sql.DB, employeeID string) (map[string][]map[string]string, error) {
+	return loadDirectoryProfileRecordsFrom(ctx, db, employeeID)
+}
+
+func loadDirectoryProfileRecordsTx(ctx context.Context, tx *sql.Tx, employeeID string) (map[string][]map[string]string, error) {
+	return loadDirectoryProfileRecordsFrom(ctx, tx, employeeID)
+}
+
+type directoryRecordQueryer interface {
+	QueryContext(context.Context, string, ...any) (*sql.Rows, error)
+}
+
+func loadDirectoryProfileRecordsFrom(ctx context.Context, db directoryRecordQueryer, employeeID string) (map[string][]map[string]string, error) {
 	records := map[string][]map[string]string{}
 	for _, section := range normalizedDirectoryRecordSections {
 		records[section] = []map[string]string{}

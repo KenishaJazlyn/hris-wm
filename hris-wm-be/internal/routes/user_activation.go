@@ -26,8 +26,20 @@ func activationMailConfig() (host, port, user, password, from string, err error)
 	user = os.Getenv("SMTP_USER")
 	password = os.Getenv("SMTP_PASSWORD")
 	from = os.Getenv("SMTP_FROM")
-	if host == "" || port == "" || user == "" || password == "" || from == "" {
-		err = fmt.Errorf("SMTP belum dikonfigurasi")
+	missing := make([]string, 0, 5)
+	for _, item := range []struct{ key, value string }{
+		{"SMTP_HOST", host},
+		{"SMTP_PORT", port},
+		{"SMTP_USER", user},
+		{"SMTP_PASSWORD", password},
+		{"SMTP_FROM", from},
+	} {
+		if strings.TrimSpace(item.value) == "" {
+			missing = append(missing, item.key)
+		}
+	}
+	if len(missing) > 0 {
+		err = fmt.Errorf("konfigurasi email belum lengkap; variabel kosong: %s", strings.Join(missing, ", "))
 		return
 	}
 	if address, e := mail.ParseAddress(from); e != nil || address.Address != from {
