@@ -1,5 +1,15 @@
-ALTER TABLE attendance_shift_types DROP CONSTRAINT attendance_shift_types_code_check;
-ALTER TABLE attendance_shift_types DROP CONSTRAINT attendance_shift_types_end_time_check;
+DO $$
+DECLARE constraint_name text;
+BEGIN
+  FOR constraint_name IN
+    SELECT conname FROM pg_constraint
+    WHERE conrelid = 'attendance_shift_types'::regclass
+      AND contype = 'c'
+      AND (pg_get_constraintdef(oid) LIKE '%code%' OR pg_get_constraintdef(oid) LIKE '%end_time%')
+  LOOP
+    EXECUTE format('ALTER TABLE attendance_shift_types DROP CONSTRAINT %I', constraint_name);
+  END LOOP;
+END $$;
 ALTER TABLE attendance_shift_types ALTER COLUMN start_time DROP NOT NULL;
 ALTER TABLE attendance_shift_types ALTER COLUMN end_time DROP NOT NULL;
 ALTER TABLE attendance_shift_types ALTER COLUMN created_by DROP NOT NULL;

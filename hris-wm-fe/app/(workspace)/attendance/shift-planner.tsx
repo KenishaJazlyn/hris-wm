@@ -8,7 +8,7 @@ import type { Shift, ShiftPeriod } from "./page";
 type Branch = { id: string; name: string; scheduleType?: string; status?: string };
 type Employee = { id: string; name: string; branchId?: string; joinDate?: string };
 type ShiftType = { code: string; name: string; start: string; end: string; off?: boolean };
-type Entry = { employeeId: string; workDate: string; start: string; end: string; off: boolean; version: number };
+type Entry = { employeeId: string; branchId: string; workDate: string; start: string; end: string; off: boolean; version: number };
 type Props = {
   month: string; setMonth: (month: string) => void; branches: Branch[]; employees: Employee[];
   shifts: Shift[]; periods: ShiftPeriod[]; busy: boolean; actionError: string; canEdit: boolean; today: string;
@@ -45,6 +45,7 @@ export function ShiftPlanner({ month, setMonth, branches, employees, shifts, per
   const [edit, setEdit] = useState<{ employee: Employee; date: string; code: string } | null>(null);
   const [upload, setUpload] = useState(false);
   const [preview, setPreview] = useState<Entry[]>([]);
+  const [previewIssues, setPreviewIssues] = useState<string[]>([]);
   const [error, setError] = useState("");
   const [reading, setReading] = useState(false);
   const [confirmPublish, setConfirmPublish] = useState(false);
@@ -72,13 +73,13 @@ export function ShiftPlanner({ month, setMonth, branches, employees, shifts, per
   const byDate = new Map(assigned.map(item => [item.employeeId + "|" + item.workDate, item]));
   const draftPeriods = periods.filter(item => item.month.startsWith(month) && item.status === "Draft" && (!branch || item.branchId === branch));
   const published = new Set(periods.filter(item => item.month.startsWith(month) && item.status === "Published").map(item => item.branchId));
-  const header = ["employee_id", "full_name", ...dates];
+  const header = ["employee_id", "full_name", ...dates.map(date => `${date} (${weekdays[(new Date(date + "T12:00:00Z").getUTCDay() + 6) % 7]})`)];
   const lookup = (employee: Employee, date: string) => byDate.get(employee.id + "|" + date);
   const shiftType = (shift?: Shift) => shift && types.find(type => shift.off ? type.off : !type.off && type.start === shift.start && type.end === shift.end);
   const editable = (employee: Employee, date: string) => canEdit && !busy && date >= today && (!employee.joinDate || date >= employee.joinDate) && !!employee.branchId && !published.has(employee.branchId);
 
   function download() {
-    const lines = [header, ...scoped.map(employee => [employee.id, /^[=+\-@]/.test(employee.name) ? "'" + employee.name : employee.name, ...dates.map(date => date >= today && !published.has(employee.branchId ?? "") ? shiftType(lookup(employee, date))?.code ?? "" : "")])];
+    const lines = [header, ...scoped.map(employee => [employee.id, /^[=+\-@]/.test(employee.name) ? "'" + employee.name : employee.name, ...dates.map(date => date >= today && !published.has(employee.branchId ?? "") && (!employee.joinDate || date >= employee.joinDate) ? shiftType(lookup(employee, date))?.code ?? "" : "")]), ["# Legend", ...types.map(type => `${type.code}=${type.name}${type.off ? " (Off)" : ` (${type.start}-${type.end})`}`)]];
     const url = URL.createObjectURL(new Blob(["\uFEFF", lines.map(line => line.map(csvCell).join(";")).join("\r\n")], { type: "text/csv;charset=utf-8" }));
     const link = document.createElement("a");
     link.href = url; link.download = "monthly-shifts-" + month + ".csv"; document.body.appendChild(link); link.click(); link.remove();
@@ -86,34 +87,39 @@ export function ShiftPlanner({ month, setMonth, branches, employees, shifts, per
   }
 
   async function read(file?: File) {
-    setError(""); setPreview([]);
+    setError(""); setPreview([]); setPreviewIssues([]);
     if (!file) return;
     setReading(true);
     try {
       if (file.size > 5 * 1024 * 1024) throw Error("Ukuran CSV maksimal 5 MB.");
-      const [columns, ...rows] = parseCSV(await file.text());
+      const [columns, ...allRows] = parseCSV(await file.text());
+      const legendIndex = allRows.findIndex(row => row[0] === "# Legend");
+      const rows = legendIndex < 0 ? allRows : allRows.slice(0, legendIndex);
       if (columns.length !== header.length || header.some((name, i) => columns[i] !== name)) throw Error("Kolom CSV tidak sesuai dengan template bulan ini.");
       const seen = new Set<string>();
+      const issues: string[] = [];
       const entries: Entry[] = [];
       for (const [index, row] of rows.entries()) {
         const [id] = row;
         const employee = scoped.find(item => item.id === id);
-        if (!employee || seen.has(id) || row.length !== header.length) throw Error("Data karyawan tidak valid atau duplikat di baris " + (index + 2) + ".");
+        if (!employee || seen.has(id) || row.length !== header.length) { issues.push(`Baris ${index + 2}: ${!employee ? "Employee ID tidak ada dalam scope branch/bulan." : seen.has(id) ? "Employee ID duplikat." : "Jumlah kolom tidak sesuai."}`); continue; }
         seen.add(id);
         for (const [i, date] of dates.entries()) {
           const code = row[i + 2].toUpperCase();
           const existing = lookup(employee, date);
           if (!editable(employee, date)) {
-            if (code) throw Error(employee.name + " · " + date + ": tanggal terkunci.");
+            if (code) issues.push(`Baris ${index + 2} · ${date}: tanggal tidak eligible atau sudah terkunci.`);
             continue;
           }
-          if (!code) continue;
+          if (!code) { issues.push(`Baris ${index + 2} · ${date}: kode wajib diisi; gunakan O untuk Off.`); continue; }
           const type = types.find(item => item.code === code);
-          if (!type) throw Error(employee.name + " · " + date + ": isi kode shift yang valid.");
-          entries.push({ employeeId: id, workDate: date, start: type.start, end: type.end, off: !!type.off, version: existing?.version ?? 0 });
+          if (!type) { issues.push(`Baris ${index + 2} · ${date}: kode ${code} tidak dikenal.`); continue; }
+          entries.push({ employeeId: id, branchId: employee.branchId!, workDate: date, start: type.start, end: type.end, off: !!type.off, version: existing?.version ?? 0 });
         }
       }
-      if (!entries.length) throw Error("Tidak ada shift baru untuk disimpan.");
+      for (const employee of scoped) if (!seen.has(employee.id)) issues.push(`Employee ID ${employee.id} (${employee.name}) tidak ada di CSV.`);
+      setPreviewIssues(issues);
+      if (!entries.length && !issues.length) throw Error("Tidak ada shift untuk disimpan.");
       setPreview(entries);
     } catch (cause) { setError((cause as Error).message); }
     finally { setReading(false); }
@@ -139,7 +145,7 @@ export function ShiftPlanner({ month, setMonth, branches, employees, shifts, per
     </div>
     {canEdit && <div className="attendance-actions">
       <button className="btn" disabled={!scoped.length || !types.length || busy} onClick={download}>Download Template</button>
-      <button className="btn" disabled={!types.length || !scoped.some(employee => employee.branchId && !published.has(employee.branchId)) || busy} onClick={() => { setPreview([]); setError(""); setUpload(true); }}>Upload CSV</button>
+      <button className="btn" disabled={!types.length || !scoped.some(employee => employee.branchId && !published.has(employee.branchId)) || busy} onClick={() => { setPreview([]); setPreviewIssues([]); setError(""); setUpload(true); }}>Upload CSV</button>
       <button className="btn primary" disabled={busy || !draftPeriods.length} onClick={() => { setError(""); setConfirmPublish(true); }}>Publish Schedule</button>
     </div>}
     {canEdit && (!scoped.length || (branch && published.has(branch))) && <p className="muted" role="status">{!monthly.length ? "Belum ada cabang aktif dengan Monthly Schedule." : !scoped.length ? "Belum ada employee aktif pada periode tersebut." : "Jadwal cabang ini sudah dipublikasi; upload CSV tidak tersedia."}</p>}
@@ -170,20 +176,10 @@ export function ShiftPlanner({ month, setMonth, branches, employees, shifts, per
       <div className="admin-modal-head"><div><h2 id="upload-shift-title">Upload Monthly Shifts</h2><p>Isi kode shift untuk tanggal yang ingin disimpan. Kosongkan tanggal lampau atau yang tidak ingin diubah; kode pada draft yang sudah terisi akan mengganti shift tersebut.</p></div></div>
       <label>CSV file<input type="file" accept=".csv,text/csv" disabled={busy || reading} onChange={event => void read(event.target.files?.[0])} /></label>
       {(error || actionError) && <p className="form-error" role="alert">{error || actionError}</p>}
-      {!!preview.length && <p role="status">{preview.length} shift siap disimpan sebagai draft, termasuk {preview.filter(entry => entry.version > 0).length} perubahan shift yang sudah terisi.</p>}
-      <div className="admin-modal-actions"><button className="btn" disabled={busy || reading} onClick={() => { setUpload(false); setError(""); }}>Cancel</button><button className="btn primary" disabled={busy || reading || !preview.length} onClick={() => void act(async () => {
-        const grouped = new Map<string, Entry[]>();
-        for (const entry of preview) {
-          const branchId = scoped.find(employee => employee.id === entry.employeeId)?.branchId;
-          if (!branchId) throw Error("Cabang karyawan tidak ditemukan. Muat ulang halaman dan coba lagi.");
-          grouped.set(branchId, [...(grouped.get(branchId) ?? []), entry]);
-        }
-        let completed = 0;
-        for (const [branchId, entries] of grouped) {
-          try { await api("attendance/shifts/import", "POST", { branchId, month, entries }); completed++; }
-          catch (cause) { throw Error(`${completed} dari ${grouped.size} cabang berhasil diimpor. Cabang ${monthly.find(item => item.id === branchId)?.name ?? branchId} gagal: ${(cause as Error).message}`); }
-        }
-      }, "Shift diimpor sebagai draft.").then(ok => { if (ok) setUpload(false); })}>Save Draft</button></div>
+      {(preview.length > 0 || previewIssues.length > 0) && <p role="status">Preview: {preview.length} shift valid · {previewIssues.length} error. {preview.filter(entry => entry.version > 0).length} shift terisi akan diperbarui.</p>}
+      {previewIssues.length > 0 && <div className="form-error" role="alert">{previewIssues.map((issue, index) => <p key={index}>{issue}</p>)}</div>}
+      {!!preview.length && <div className="table-scroll"><table><thead><tr><th>Employee</th><th>Tanggal</th><th>Shift</th><th>Status</th></tr></thead><tbody>{preview.slice(0, 100).map(entry => <tr key={entry.employeeId + entry.workDate}><td>{scoped.find(employee => employee.id === entry.employeeId)?.name}</td><td>{entry.workDate}</td><td>{entry.off ? "O · Off" : `${entry.start}–${entry.end}`}</td><td>{entry.version ? "Update" : "New"}</td></tr>)}</tbody></table>{preview.length > 100 && <p>Menampilkan 100 dari {preview.length} shift.</p>}</div>}
+      <div className="admin-modal-actions"><button className="btn" disabled={busy || reading} onClick={() => { setUpload(false); setError(""); }}>Cancel</button><button className="btn primary" disabled={busy || reading || !preview.length || !!previewIssues.length} onClick={() => void act(() => api("attendance/shifts/import", "POST", { branchId: branch, month, entries: preview }), "Shift diimpor sebagai draft.").then(ok => { if (ok) setUpload(false); })}>Save Draft</button></div>
     </section></div>}
     {confirmPublish && <ConfirmationModal title="Publikasikan jadwal?" description={`Jadwal untuk ${draftPeriods.map(item => item.branchName).join(", ")} akan dikunci setelah dipublikasikan.`} confirmLabel="Publikasikan" busy={busy} onCancel={() => setConfirmPublish(false)} onConfirm={() => {
       setConfirmPublish(false);

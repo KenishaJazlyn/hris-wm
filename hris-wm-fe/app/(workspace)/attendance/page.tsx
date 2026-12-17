@@ -5,6 +5,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { api, type User } from "@/lib/api";
 import { QRGraphic } from "@/components/attendance-qr";
 import { AdminIcon, EmptyState } from "@/components/admin-ui";
+import { useToast } from "@/components/toast";
 import { PageHeading } from "@/components/workspace";
 import { ShiftPlanner } from "./shift-planner";
 import "./attendance.css";
@@ -75,6 +76,7 @@ function CorrectionHistory({ id }: { id: string }) {
 }
 
 export default function AttendancePage() {
+  const toast = useToast();
   const [user, setUser] = useState<User | null>(null);
   const [month, setMonth] = useState(monthNow);
   const [shiftMonth, setShiftMonth] = useState(monthNow);
@@ -196,7 +198,7 @@ export default function AttendancePage() {
       setBusy(false);
       return false;
     }
-    setMessage(success);
+    if (tab === "schedule") toast(success, "success"); else setMessage(success);
     await load();
     setBusy(false);
     return true;
