@@ -12,6 +12,7 @@ import (
 	"net/http"
 	"net/mail"
 	"path/filepath"
+	"sort"
 	"strconv"
 	"strings"
 	"sync"
@@ -508,6 +509,49 @@ func listManpower(c *gin.Context, a *auth.Service) {
 		args = append(args, u.ID)
 		where += " AND owner_id=$" + strconv.Itoa(len(args))
 	}
+	optionRows, optionErr := a.DB.QueryContext(c, `SELECT DISTINCT EXTRACT(YEAR FROM submitted_at)::int, EXTRACT(MONTH FROM submitted_at)::int, recruitment_stage FROM manpower_requests `+where, args...)
+	if optionErr != nil {
+		writeError(c, optionErr)
+		return
+	}
+	yearSet, monthSet, stageSet := map[int]bool{}, map[int]bool{}, map[string]bool{}
+	for optionRows.Next() {
+		var y, month sql.NullInt64
+		var stage string
+		if err := optionRows.Scan(&y, &month, &stage); err != nil {
+			optionRows.Close()
+			writeError(c, err)
+			return
+		}
+		if y.Valid {
+			yearSet[int(y.Int64)] = true
+		}
+		if month.Valid {
+			monthSet[int(month.Int64)] = true
+		}
+		if stage != "" {
+			stageSet[stage] = true
+		}
+	}
+	if err := optionRows.Err(); err != nil {
+		optionRows.Close()
+		writeError(c, err)
+		return
+	}
+	optionRows.Close()
+	years, months, stages := []int{}, []int{}, []string{}
+	for y := range yearSet {
+		years = append(years, y)
+	}
+	for month := range monthSet {
+		months = append(months, month)
+	}
+	for stage := range stageSet {
+		stages = append(stages, stage)
+	}
+	sort.Ints(years)
+	sort.Ints(months)
+	sort.Strings(stages)
 	if year != "" {
 		add("EXTRACT(YEAR FROM submitted_at)::int=", year)
 	}
@@ -521,7 +565,12 @@ func listManpower(c *gin.Context, a *auth.Service) {
 		add("recruitment_stage=", stage)
 	}
 	if status != "" {
-		add("recruitment_status=", status)
+		if status == "Not Yet Reviewed" || status == "Under Review" || status == "Need Revision" || status == "Draft" {
+			add("approval_status=", status)
+		} else {
+			add("recruitment_status=", status)
+			where += " AND approval_status='Approved'"
+		}
 	}
 	var total int
 	if err := a.DB.QueryRowContext(c, "SELECT count(*) FROM manpower_requests "+where, args...).Scan(&total); err != nil {
@@ -555,7 +604,7 @@ func listManpower(c *gin.Context, a *auth.Service) {
 		writeError(c, err)
 		return
 	}
-	ok(c, gin.H{"items": items, "counts": gin.H{"total": total, "open": counts.Open, "hold": counts.Hold, "closed": counts.Closed}, "pagination": gin.H{"page": page, "limit": limit, "totalItems": total, "totalPages": (total + limit - 1) / limit}})
+	ok(c, gin.H{"items": items, "counts": gin.H{"total": total, "open": counts.Open, "hold": counts.Hold, "closed": counts.Closed}, "filterOptions": gin.H{"years": years, "months": months, "stages": stages}, "pagination": gin.H{"page": page, "limit": limit, "totalItems": total, "totalPages": (total + limit - 1) / limit}})
 }
 func getManpower(c *gin.Context, a *auth.Service, id string) {
 	u, _ := current(c)
@@ -962,7 +1011,7 @@ func manpowerRecruitment(c *gin.Context, a *auth.Service, id string) {
 		fail(c, 404, "Manpower request tidak ditemukan.")
 		return
 	}
-	perm := map[string]string{"next_stage": "manpower.progress", "hold": "manpower.hold", "continue": "manpower.hold", "close": "manpower.close"}[p.Action]
+	perm := map[string]string{"next_stage": "manpower.progress", "hold": "manpower.hold", "continue": "manpower.hold", "close": "manpower.close", "success": "manpower.progress", "reject": "manpower.progress"}[p.Action]
 	if perm == "" || !a.Can(u, perm) {
 		fail(c, 403, "Akses tidak diizinkan.")
 		return
@@ -974,6 +1023,16 @@ func manpowerRecruitment(c *gin.Context, a *auth.Service, id string) {
 		return
 	}
 	switch p.Action {
+	case "success", "reject":
+		if m.RecruitmentStatus != "Open" && m.RecruitmentStatus != "Hold" {
+			fail(c, 409, "Transisi tidak valid.")
+			return
+		}
+		if p.Action == "success" {
+			toStatus = "Success"
+		} else {
+			toStatus = "Rejected"
+		}
 	case "next_stage":
 		if m.RecruitmentStatus != "Open" {
 			fail(c, 409, "Position tidak sedang Open.")
@@ -1002,7 +1061,7 @@ func manpowerRecruitment(c *gin.Context, a *auth.Service, id string) {
 		}
 		toStatus = "Open"
 	case "close":
-		if m.RecruitmentStatus == "Closed" || strings.TrimSpace(p.Reason) == "" {
+		if (m.RecruitmentStatus != "Open" && m.RecruitmentStatus != "Hold") || strings.TrimSpace(p.Reason) == "" {
 			fail(c, 400, "Alasan close wajib diisi dan position belum boleh Closed.")
 			return
 		}
@@ -1042,7 +1101,7 @@ func manpowerRecruitment(c *gin.Context, a *auth.Service, id string) {
 	if toStatus == "Closed" {
 		after.CloseReason = p.Reason
 	}
-	auditAction := map[string]string{"next_stage": "manpower.stage_advanced", "hold": "manpower.held", "continue": "manpower.continued", "close": "manpower.closed"}[p.Action]
+	auditAction := map[string]string{"next_stage": "manpower.stage_advanced", "hold": "manpower.held", "continue": "manpower.continued", "close": "manpower.closed", "success": "manpower.succeeded", "reject": "manpower.recruitment_rejected"}[p.Action]
 	if err = writeManpowerAudit(c, tx, u.ID, u.Name, auditAction, m, after, p.Reason); err != nil {
 		writeError(c, err)
 		return

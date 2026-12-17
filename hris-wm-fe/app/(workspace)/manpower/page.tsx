@@ -24,6 +24,7 @@ type I = {
 };
 type R = {
   items: I[];
+  filterOptions: { years: number[]; months: number[]; stages: string[] };
   counts: { total: number; open: number; hold: number; closed: number };
   pagination: {
     page: number;
@@ -32,14 +33,7 @@ type R = {
     totalPages: number;
   };
 };
-const stages = [
-    "Sourcing",
-    "HR Interview",
-    "User Interview",
-    "Offering",
-    "Hired",
-  ],
-  months = [
+const months = [
     "Januari",
     "Februari",
     "Maret",
@@ -132,8 +126,7 @@ export default function ManpowerPage() {
           onChange={(x) => setFilters((current) => ({ ...current, year: x.target.value }))}
         >
           <option value="">Semua</option>
-          <option>2026</option>
-          <option>2027</option>
+          {(r?.filterOptions.years ?? []).map((year) => <option key={year}>{year}</option>)}
         </select>,
       )}
       {field(
@@ -143,9 +136,9 @@ export default function ManpowerPage() {
           onChange={(x) => setFilters((current) => ({ ...current, month: x.target.value }))}
         >
           <option value="">Semua</option>
-          {months.map((x, i) => (
-            <option key={x} value={i + 1}>
-              {x}
+          {(r?.filterOptions.months ?? []).map((month) => (
+            <option key={month} value={month}>
+              {months[month - 1]}
             </option>
           ))}
         </select>,
@@ -169,7 +162,7 @@ export default function ManpowerPage() {
           onChange={(x) => setFilters((current) => ({ ...current, stage: x.target.value }))}
         >
           <option value="">Semua</option>
-          {stages.map((x) => (
+          {(r?.filterOptions.stages ?? []).map((x) => (
             <option key={x}>{x}</option>
           ))}
         </select>,
@@ -181,8 +174,8 @@ export default function ManpowerPage() {
           onChange={(x) => setFilters((current) => ({ ...current, status: x.target.value }))}
         >
           <option value="">Semua</option>
-          {["Open", "Hold", "Closed"].map((x) => (
-            <option key={x}>{x}</option>
+          {["Not Yet Reviewed", "Under Review", "Open", "Hold", "Rejected", "Closed", "Success"].map((x) => (
+            <option key={x} value={x}>{{"Not Yet Reviewed":"Not Reviewed Yet","Under Review":"Under Review",Open:"On Progress Hiring",Hold:"On Hold",Rejected:"Rejected",Closed:"Closed",Success:"Success"}[x]}</option>
           ))}
         </select>,
       )}
@@ -288,7 +281,7 @@ export default function ManpowerPage() {
                       <td>{x.urgency || "-"}</td>
                       <td>{x.recruitmentStage || "-"}</td>
                       <td>
-                        <RequestStatusBadge status={x.approvalStatus}/>
+                        <RequestStatusBadge status={x.approvalStatus === "Approved" ? x.recruitmentStatus : x.approvalStatus}/>
                       </td>
                       <td>
                         {x.submittedAt
