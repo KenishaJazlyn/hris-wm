@@ -38,6 +38,7 @@ var wegrowAllowedDurations = map[int]bool{
 type wegrowPeriodScheduleEntry struct {
 	ID             string `json:"id"`
 	StartMonth     string `json:"startMonth"`
+	StartDate      string `json:"startDate"`
 	DurationMonths int    `json:"durationMonths"`
 	EffectiveDate  string `json:"effectiveDate"`
 	Status         string `json:"status"`
@@ -99,54 +100,95 @@ func parseMonthIndex(ym string) (int, bool) {
 	return y*12 + m - 1, true
 }
 
+func parseWegrowDate(s string) (time.Time, bool) {
+	s = strings.TrimSpace(s)
+	if len(s) != 10 {
+		return time.Time{}, false
+	}
+	t, err := time.ParseInLocation("2006-01-02", s, wegrowWIB)
+	if err != nil || t.Format("2006-01-02") != s {
+		return time.Time{}, false
+	}
+	return time.Date(t.Year(), t.Month(), t.Day(), 0, 0, 0, 0, wegrowWIB), true
+}
+
+func addMonthsWIB(t time.Time, months int) time.Time {
+	y, m, d := t.Date()
+	totalM := int(m) - 1 + months
+	ty := y + totalM/12
+	tmo := totalM%12 + 1
+	if tmo <= 0 {
+		ty--
+		tmo += 12
+	}
+	lastDay := time.Date(ty, time.Month(tmo)+1, 0, 0, 0, 0, 0, wegrowWIB).Day()
+	if d > lastDay {
+		d = lastDay
+	}
+	return time.Date(ty, time.Month(tmo), d, 0, 0, 0, 0, wegrowWIB)
+}
+
 func resolveWegrowPeriod(now time.Time, rawEntries []wegrowPeriodScheduleEntry) wegrowPeriodInfo {
 	local := now.In(wegrowWIB)
-	dateIdx := local.Year()*12 + int(local.Month()) - 1
+	todayDate := time.Date(local.Year(), local.Month(), local.Day(), 0, 0, 0, 0, wegrowWIB)
 
 	entries := make([]wegrowPeriodScheduleEntry, 0, len(rawEntries))
 	for _, e := range rawEntries {
-		if _, ok := parseMonthIndex(e.StartMonth); !ok || !wegrowAllowedDurations[e.DurationMonths] {
+		if !wegrowAllowedDurations[e.DurationMonths] {
 			continue
 		}
-		e.EffectiveDate = e.StartMonth + "-01"
+		startDate := strings.TrimSpace(e.StartDate)
+		if startDate == "" {
+			if _, ok := parseMonthIndex(e.StartMonth); ok {
+				startDate = e.StartMonth + "-01"
+			}
+		}
+		if _, ok := parseWegrowDate(startDate); !ok {
+			continue
+		}
+		e.StartDate = startDate
+		e.StartMonth = startDate[:7]
+		e.EffectiveDate = startDate
 		entries = append(entries, e)
 	}
 	if len(entries) == 0 {
 		entries = []wegrowPeriodScheduleEntry{{
 			ID:             "wg-period-default",
 			StartMonth:     "2026-10",
+			StartDate:      "2026-10-01",
 			DurationMonths: 3,
 			EffectiveDate:  "2026-10-01",
 		}}
 	}
 	sort.Slice(entries, func(i, j int) bool {
-		return entries[i].StartMonth < entries[j].StartMonth
+		return entries[i].StartDate < entries[j].StartDate
 	})
 
 	first := entries[0]
 	selected := first
 	for _, e := range entries {
-		idx, _ := parseMonthIndex(e.StartMonth)
-		if idx <= dateIdx {
+		ed, _ := parseWegrowDate(e.StartDate)
+		if !ed.After(todayDate) {
 			selected = e
 		} else {
 			break
 		}
 	}
 
-	baseAnchor, _ := parseMonthIndex(first.StartMonth)
-	anchor, _ := parseMonthIndex(selected.StartMonth)
-	started := dateIdx >= baseAnchor
-	cycleIdx := anchor
-	if dateIdx >= anchor {
-		cycleIdx = anchor + ((dateIdx-anchor)/selected.DurationMonths)*selected.DurationMonths
-	}
+	firstStart, _ := parseWegrowDate(first.StartDate)
+	selStart, _ := parseWegrowDate(selected.StartDate)
+	started := !todayDate.Before(firstStart)
 
-	startAt := time.Date(cycleIdx/12, time.Month(cycleIdx%12+1), 1, 0, 0, 0, 0, wegrowWIB)
-	endIdx := cycleIdx + selected.DurationMonths
-	endExclusive := time.Date(endIdx/12, time.Month(endIdx%12+1), 1, 0, 0, 0, 0, wegrowWIB)
+	startAt := selStart
+	endExclusive := addMonthsWIB(startAt, selected.DurationMonths)
+	if !todayDate.Before(selStart) {
+		for i := 0; i < 1200 && !local.Before(endExclusive); i++ {
+			startAt = endExclusive
+			endExclusive = addMonthsWIB(startAt, selected.DurationMonths)
+		}
+	}
 	cutoffAt := endExclusive.Add(-1 * time.Second)
-	monthOfActive := startAt.Format("2006-01")
+	cutoffDateStr := cutoffAt.Format("2006-01-02")
 
 	status := "open"
 	canSubmit := true
@@ -165,13 +207,13 @@ func resolveWegrowPeriod(now time.Time, rawEntries []wegrowPeriodScheduleEntry) 
 	history := make([]wegrowPeriodScheduleEntry, len(entries))
 	for i := range entries {
 		item := entries[i]
-		if item.StartMonth > monthOfActive {
+		if item.StartDate > cutoffDateStr {
 			item.Status = "scheduled"
 			if pending == nil {
 				cp := item
 				pending = &cp
 			}
-		} else if item.StartMonth == selected.StartMonth {
+		} else if item.StartDate == selected.StartDate {
 			if started {
 				item.Status = "active"
 			} else {
@@ -213,7 +255,7 @@ func resolveWegrowPeriod(now time.Time, rawEntries []wegrowPeriodScheduleEntry) 
 }
 
 func loadWegrowPeriod(ctx context.Context, db *sql.DB, now time.Time) (wegrowPeriodInfo, error) {
-	rows, err := db.QueryContext(ctx, `SELECT id, start_month, duration_months FROM wegrow_period_schedules ORDER BY start_month ASC`)
+	rows, err := db.QueryContext(ctx, `SELECT id, start_month, COALESCE(to_char(start_date, 'YYYY-MM-DD'), start_month || '-01'), duration_months FROM wegrow_period_schedules ORDER BY start_date ASC`)
 	if err != nil {
 		return wegrowPeriodInfo{}, err
 	}
@@ -221,7 +263,7 @@ func loadWegrowPeriod(ctx context.Context, db *sql.DB, now time.Time) (wegrowPer
 	entries := []wegrowPeriodScheduleEntry{}
 	for rows.Next() {
 		var e wegrowPeriodScheduleEntry
-		if err = rows.Scan(&e.ID, &e.StartMonth, &e.DurationMonths); err != nil {
+		if err = rows.Scan(&e.ID, &e.StartMonth, &e.StartDate, &e.DurationMonths); err != nil {
 			return wegrowPeriodInfo{}, err
 		}
 		entries = append(entries, e)
@@ -300,6 +342,7 @@ func wegrowUpdatePeriod(c *gin.Context, a *auth.Service) {
 	}
 	var p struct {
 		DurationMonths int    `json:"durationMonths"`
+		StartDate      string `json:"startDate"`
 		StartMonth     string `json:"startMonth"`
 	}
 	if !bind(c, &p) {
@@ -309,12 +352,19 @@ func wegrowUpdatePeriod(c *gin.Context, a *auth.Service) {
 		fail(c, 400, "Durasi periode harus 1, 2, 3, 4, 6, 12, atau 24 bulan.")
 		return
 	}
+	p.StartDate = strings.TrimSpace(p.StartDate)
 	p.StartMonth = strings.TrimSpace(p.StartMonth)
-	if p.StartMonth != "" {
+	if p.StartDate != "" {
+		if _, valid := parseWegrowDate(p.StartDate); !valid {
+			fail(c, 400, "Format tanggal mulai harus YYYY-MM-DD yang valid.")
+			return
+		}
+	} else if p.StartMonth != "" {
 		if _, valid := parseMonthIndex(p.StartMonth); !valid {
 			fail(c, 400, "Format bulan mulai harus YYYY-MM.")
 			return
 		}
+		p.StartDate = p.StartMonth + "-01"
 	}
 
 	now := wegrowNow(a)
@@ -325,7 +375,7 @@ func wegrowUpdatePeriod(c *gin.Context, a *auth.Service) {
 	}
 	defer tx.Rollback()
 
-	rows, err := tx.QueryContext(c, `SELECT id, start_month, duration_months FROM wegrow_period_schedules ORDER BY start_month ASC FOR UPDATE`)
+	rows, err := tx.QueryContext(c, `SELECT id, start_month, COALESCE(to_char(start_date, 'YYYY-MM-DD'), start_month || '-01'), duration_months FROM wegrow_period_schedules ORDER BY start_date ASC FOR UPDATE`)
 	if err != nil {
 		writeError(c, err)
 		return
@@ -333,7 +383,7 @@ func wegrowUpdatePeriod(c *gin.Context, a *auth.Service) {
 	entries := []wegrowPeriodScheduleEntry{}
 	for rows.Next() {
 		var e wegrowPeriodScheduleEntry
-		if err = rows.Scan(&e.ID, &e.StartMonth, &e.DurationMonths); err != nil {
+		if err = rows.Scan(&e.ID, &e.StartMonth, &e.StartDate, &e.DurationMonths); err != nil {
 			rows.Close()
 			writeError(c, err)
 			return
@@ -344,34 +394,48 @@ func wegrowUpdatePeriod(c *gin.Context, a *auth.Service) {
 
 	current := resolveWegrowPeriod(now, entries)
 	if current.Started {
-		nextMonth := current.EndExclusive.Format("2006-01")
-		if _, err = tx.ExecContext(c, `DELETE FROM wegrow_period_schedules WHERE start_month >= $1`, nextMonth); err != nil {
+		targetDate := current.NextStartDate
+		if p.StartDate != "" {
+			if p.StartDate < current.NextStartDate {
+				fail(c, 400, fmt.Sprintf("Tanggal mulai tidak boleh overlap dengan periode aktif (minimal %s).", current.NextStartDate))
+				return
+			}
+			targetDate = p.StartDate
+		}
+		targetMonth := targetDate[:7]
+		beforeLabel := fmt.Sprintf("%s (%d bulan)", current.EffectiveDate, current.DurationMonths)
+		if current.PendingChange != nil {
+			beforeLabel = fmt.Sprintf("%s (%d bulan)", current.PendingChange.EffectiveDate, current.PendingChange.DurationMonths)
+		}
+		if _, err = tx.ExecContext(c, `DELETE FROM wegrow_period_schedules WHERE start_date >= $1::date`, current.NextStartDate); err != nil {
 			writeError(c, err)
 			return
 		}
-		if _, err = tx.ExecContext(c, `INSERT INTO wegrow_period_schedules(id, start_month, duration_months, created_by) VALUES($1, $2, $3, $4)`,
-			ksuid.New().String(), nextMonth, p.DurationMonths, u.ID); err != nil {
+		if _, err = tx.ExecContext(c, `INSERT INTO wegrow_period_schedules(id, start_month, start_date, duration_months, created_by) VALUES($1, $2, $3::date, $4, $5)`,
+			ksuid.New().String(), targetMonth, targetDate, p.DurationMonths, u.ID); err != nil {
 			writeError(c, err)
 			return
 		}
 		_, _ = tx.ExecContext(c, `INSERT INTO audit_events(id,actor_id,action,module,target_type,target_id,summary) VALUES($1,$2,'wegrow.period_scheduled','wegrow','wegrow_period',$3,$4)`,
-			ksuid.New().String(), u.ID, nextMonth, fmt.Sprintf("%s menjadwalkan durasi periode WeGrow %d bulan mulai %s.", u.Name, p.DurationMonths, nextMonth))
+			ksuid.New().String(), u.ID, targetDate, fmt.Sprintf("%s menjadwalkan periode WeGrow: before %s -> after %s (%d bulan).", u.Name, beforeLabel, targetDate, p.DurationMonths))
 	} else {
-		targetMonth := current.EffectiveMonth
-		if p.StartMonth != "" {
-			targetMonth = p.StartMonth
+		targetDate := current.EffectiveDate
+		if p.StartDate != "" {
+			targetDate = p.StartDate
 		}
+		targetMonth := targetDate[:7]
+		beforeLabel := fmt.Sprintf("%s (%d bulan)", current.EffectiveDate, current.DurationMonths)
 		if _, err = tx.ExecContext(c, `DELETE FROM wegrow_period_schedules`); err != nil {
 			writeError(c, err)
 			return
 		}
-		if _, err = tx.ExecContext(c, `INSERT INTO wegrow_period_schedules(id, start_month, duration_months, created_by) VALUES($1, $2, $3, $4)`,
-			ksuid.New().String(), targetMonth, p.DurationMonths, u.ID); err != nil {
+		if _, err = tx.ExecContext(c, `INSERT INTO wegrow_period_schedules(id, start_month, start_date, duration_months, created_by) VALUES($1, $2, $3::date, $4, $5)`,
+			ksuid.New().String(), targetMonth, targetDate, p.DurationMonths, u.ID); err != nil {
 			writeError(c, err)
 			return
 		}
 		_, _ = tx.ExecContext(c, `INSERT INTO audit_events(id,actor_id,action,module,target_type,target_id,summary) VALUES($1,$2,'wegrow.period_updated','wegrow','wegrow_period',$3,$4)`,
-			ksuid.New().String(), u.ID, targetMonth, fmt.Sprintf("%s mengatur periode awal WeGrow %d bulan mulai %s.", u.Name, p.DurationMonths, targetMonth))
+			ksuid.New().String(), u.ID, targetDate, fmt.Sprintf("%s mengatur periode awal WeGrow: before %s -> after %s (%d bulan).", u.Name, beforeLabel, targetDate, p.DurationMonths))
 	}
 
 	if err = tx.Commit(); err != nil {

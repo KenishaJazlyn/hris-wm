@@ -8,7 +8,6 @@ import (
 	"log"
 	"math"
 	"os"
-	"strconv"
 	"strings"
 	"time"
 
@@ -354,45 +353,42 @@ func ensureActivePeriod(ctx context.Context, tx *sql.Tx, actorID string, now tim
 	if count == 0 {
 		qMonth := ((now.Month()-1)/3)*3 + 1
 		startYM := fmt.Sprintf("%04d-%02d", now.Year(), qMonth)
-		if _, err := tx.ExecContext(ctx, `INSERT INTO wegrow_period_schedules(id,start_month,duration_months,created_by) VALUES('wg-period-initial',$1,3,$2) ON CONFLICT DO NOTHING`, startYM, actorID); err != nil {
+		startDate := startYM + "-01"
+		if _, err := tx.ExecContext(ctx, `INSERT INTO wegrow_period_schedules(id,start_month,start_date,duration_months,created_by) VALUES('wg-period-initial',$1,$2::date,3,$3) ON CONFLICT DO NOTHING`, startYM, startDate, actorID); err != nil {
 			return time.Time{}, time.Time{}, err
 		}
 	}
-	rows, err := tx.QueryContext(ctx, `SELECT start_month, duration_months FROM wegrow_period_schedules ORDER BY start_month ASC`)
+	rows, err := tx.QueryContext(ctx, `SELECT COALESCE(to_char(start_date,'YYYY-MM-DD'), start_month || '-01'), duration_months FROM wegrow_period_schedules ORDER BY start_date ASC`)
 	if err != nil {
 		return time.Time{}, time.Time{}, err
 	}
 	defer rows.Close()
 	type sched struct {
-		ym  string
+		sd  string
 		dur int
 	}
 	list := []sched{}
 	for rows.Next() {
 		var s sched
-		if err = rows.Scan(&s.ym, &s.dur); err != nil {
+		if err = rows.Scan(&s.sd, &s.dur); err != nil {
 			return time.Time{}, time.Time{}, err
 		}
 		list = append(list, s)
 	}
-	dateIdx := now.Year()*12 + int(now.Month()) - 1
+	todayStr := now.Format("2006-01-02")
 	sel := list[0]
 	for _, s := range list {
-		y, _ := strconv.Atoi(s.ym[:4])
-		m, _ := strconv.Atoi(s.ym[5:7])
-		if y*12+m-1 <= dateIdx {
+		if s.sd <= todayStr {
 			sel = s
 		}
 	}
-	y, _ := strconv.Atoi(sel.ym[:4])
-	m, _ := strconv.Atoi(sel.ym[5:7])
-	anchor := y*12 + m - 1
-	cycleIdx := anchor
-	if dateIdx >= anchor {
-		cycleIdx = anchor + ((dateIdx-anchor)/sel.dur)*sel.dur
+	selStart, _ := time.ParseInLocation("2006-01-02", sel.sd, wib)
+	startAt := time.Date(selStart.Year(), selStart.Month(), selStart.Day(), 0, 0, 0, 0, wib)
+	endExclusive := startAt.AddDate(0, sel.dur, 0)
+	for i := 0; i < 1200 && !now.Before(endExclusive); i++ {
+		startAt = endExclusive
+		endExclusive = startAt.AddDate(0, sel.dur, 0)
 	}
-	startAt := time.Date(cycleIdx/12, time.Month(cycleIdx%12+1), 1, 0, 0, 0, 0, wib)
-	endExclusive := time.Date((cycleIdx+sel.dur)/12, time.Month((cycleIdx+sel.dur)%12+1), 1, 0, 0, 0, 0, wib)
 	return startAt, endExclusive.Add(-time.Second), nil
 }
 
