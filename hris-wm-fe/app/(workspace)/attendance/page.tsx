@@ -408,14 +408,17 @@ export default function AttendancePage() {
     try {
       result = await operation();
     } catch (cause) {
-      setError((cause as Error).message);
+      const msg = (cause as Error).message;
+      setError(msg);
+      toast(msg, "error");
       await load();
       setBusy(false);
       return false;
     }
     const skipped = result && typeof result === "object" && "skippedAttendedShifts" in result ? Number(result.skippedAttendedShifts) : 0;
-    const message = skipped > 0 ? `${success} ${skipped} perubahan pada tanggal dengan presensi dilewati.` : success;
-    if (tab === "schedule") toast(message, "success"); else setMessage(message);
+    const msg = skipped > 0 ? `${success} ${skipped} perubahan pada tanggal dengan presensi dilewati.` : success;
+    toast(msg, "success");
+    if (tab !== "schedule") setMessage(msg);
     await load();
     setBusy(false);
     return true;
@@ -426,6 +429,7 @@ export default function AttendancePage() {
     const rows = [["Employee ID", "Employee", "Branch", "Workdays", "Present", "Late", "Early Out", "Absent", "Off", "Incomplete", "Unscheduled"], ...(report.monthlyEmployees ?? []).map(row => [row.employeeId, row.employeeName, row.branchName, String(row.workdays), String(row.present), report.metricsAvailable?.late ? String(row.late) : "Not configured", report.metricsAvailable?.earlyOut ? String(row.earlyOut) : "Not configured", String(row.absent), String(row.off), String(row.incomplete), report.metricsAvailable?.unscheduled ? String(row.unscheduled) : "Not configured"])];
     const blob = new Blob(["\uFEFF", rows.map(row => row.map(safeCell).join(",")).join("\r\n")], { type: "text/csv;charset=utf-8" });
     const url = URL.createObjectURL(blob); const link = document.createElement("a"); link.href = url; link.download = `attendance-summary-${month}.csv`; link.click(); URL.revokeObjectURL(url);
+    toast("Rekap presensi berhasil diunduh.", "success");
   }
   async function downloadBranchQr() {
     const svg = document.querySelector<SVGSVGElement>("svg.attendance-qr");
@@ -441,7 +445,8 @@ export default function AttendancePage() {
       context.fillStyle = "#fff"; context.fillRect(0, 0, canvas.width, canvas.height); context.imageSmoothingEnabled = false; context.drawImage(image, 0, 0, canvas.width, canvas.height);
       const png = await new Promise<Blob>((resolve, reject) => canvas.toBlob(blob => blob ? resolve(blob) : reject(Error("QR PNG export failed.")), "image/png"));
       const url = URL.createObjectURL(png); const link = document.createElement("a"); link.href = url; link.download = `attendance-qr-${qrBranchName.replace(/[^a-z0-9-]/gi, "-").toLowerCase()}.png`; link.click(); URL.revokeObjectURL(url);
-    } catch (cause) { setError((cause as Error).message); }
+      toast("QR cabang berhasil diunduh.", "success");
+    } catch (cause) { const msg = (cause as Error).message; setError(msg); toast(msg, "error"); }
     finally { URL.revokeObjectURL(sourceUrl); }
   }
   function getBarcodeDetector() {
@@ -449,9 +454,9 @@ export default function AttendancePage() {
   }
   async function previewScannedQr(scannedQr: string, actionType: "IN" | "OUT") {
     const trimmed = scannedQr.trim();
-    if (!trimmed) { setError("Scan QR cabang terlebih dahulu."); return; }
-    if (!trimmed.startsWith("WMATT:")) { setError("QR tidak dikenali. Pastikan memindai QR presensi cabang yang valid."); return; }
-    if (!navigator.geolocation) { setError("GPS tidak tersedia di perangkat ini."); return; }
+    if (!trimmed) { const msg = "Scan QR cabang terlebih dahulu."; setError(msg); toast(msg, "error"); return; }
+    if (!trimmed.startsWith("WMATT:")) { const msg = "QR tidak dikenali. Pastikan memindai QR presensi cabang yang valid."; setError(msg); toast(msg, "error"); return; }
+    if (!navigator.geolocation) { const msg = "GPS tidak tersedia di perangkat ini."; setError(msg); toast(msg, "error"); return; }
     setBusy(true); setError(""); setMessage("Mengambil lokasi dan memvalidasi cabang...");
     navigator.geolocation.getCurrentPosition(async position => {
       try {
@@ -467,12 +472,14 @@ export default function AttendancePage() {
         setShowManualQr(false);
       } catch (cause) {
         setClockPreview(null);
-        setError((cause as Error).message);
+        const msg = (cause as Error).message;
+        setError(msg);
+        toast(msg, "error");
         setMessage("");
       } finally {
         setBusy(false);
       }
-    }, cause => { setError(`Gagal mengambil lokasi: ${cause.message}`); setMessage(""); setBusy(false); }, { enableHighAccuracy: true, timeout: 15000, maximumAge: 0 });
+    }, cause => { const msg = `Gagal mengambil lokasi: ${cause.message}`; setError(msg); toast(msg, "error"); setMessage(""); setBusy(false); }, { enableHighAccuracy: true, timeout: 15000, maximumAge: 0 });
   }
   async function confirmClock() {
     if (!clockPreview) return;
@@ -490,13 +497,17 @@ export default function AttendancePage() {
       });
       delete clockKeys.current[key];
       const suffix = clockPreview.type === "IN" && result?.late ? " (Terlambat > 5 menit)" : clockPreview.type === "OUT" && result?.earlyOut ? " (Pulang awal)" : "";
-      setMessage(`Clock ${clockPreview.type === "IN" ? "In" : "Out"} berhasil${suffix}.`);
+      const successMsg = `Clock ${clockPreview.type === "IN" ? "In" : "Out"} berhasil${suffix}.`;
+      setMessage(successMsg);
+      toast(successMsg, "success");
       setQr("");
       setManualQr("");
       setClockPreview(null);
       await load();
     } catch (cause) {
-      setError((cause as Error).message);
+      const msg = (cause as Error).message;
+      setError(msg);
+      toast(msg, "error");
     } finally {
       setBusy(false);
     }
@@ -531,7 +542,9 @@ export default function AttendancePage() {
   async function startScan(actionType: "IN" | "OUT") {
     if (!navigator.mediaDevices?.getUserMedia) {
       setShowManualQr(true);
-      setError("Kamera tidak tersedia di browser ini. Pilih gambar QR atau masukkan kode QR secara manual.");
+      const msg = "Kamera tidak tersedia di browser ini. Pilih gambar QR atau masukkan kode QR secara manual.";
+      setError(msg);
+      toast(msg, "error");
       return;
     }
     setError(""); setMessage(""); setClockPreview(null); setScanning(true);
@@ -554,7 +567,7 @@ export default function AttendancePage() {
         }
         await new Promise(resolve => setTimeout(resolve, 350));
       }
-    } catch (cause) { stopScan(); setError((cause as Error).message); }
+    } catch (cause) { stopScan(); const msg = (cause as Error).message; setError(msg); toast(msg, "error"); }
   }
   async function scanFromImage(file: File | undefined, actionType: "IN" | "OUT") {
     if (!file) return;
@@ -566,12 +579,16 @@ export default function AttendancePage() {
       const raw = await decodeQrSource(bitmap, bitmap.width, bitmap.height, document.createElement("canvas"), detector, "attemptBoth");
       bitmap.close();
       if (!raw) {
-        setError("QR tidak terbaca dari gambar tersebut. Pastikan gambar jelas dan coba lagi.");
+        const msg = "QR tidak terbaca dari gambar tersebut. Pastikan gambar jelas dan coba lagi.";
+        setError(msg);
+        toast(msg, "error");
         return;
       }
       await previewScannedQr(raw, actionType);
     } catch (cause) {
-      setError((cause as Error).message || "Gagal membaca QR dari gambar.");
+      const msg = (cause as Error).message || "Gagal membaca QR dari gambar.";
+      setError(msg);
+      toast(msg, "error");
     }
   }
   useEffect(() => () => streamRef.current?.getTracks().forEach(track => track.stop()), []);
