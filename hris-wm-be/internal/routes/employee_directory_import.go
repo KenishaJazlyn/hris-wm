@@ -55,7 +55,7 @@ func directoryImport(c *gin.Context, a *auth.Service, commit bool) {
 		return
 	}
 	if !strings.Contains(strings.ToLower(c.GetHeader("Content-Type")), "application/json") {
-		fail(c, http.StatusUnsupportedMediaType, "Payload impor harus JSON dari file CSV yang valid.")
+		fail(c, http.StatusUnsupportedMediaType, "Payload impor harus JSON dari file Excel atau CSV yang valid.")
 		return
 	}
 	u, _ := current(c)

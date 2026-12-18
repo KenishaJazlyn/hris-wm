@@ -5,7 +5,6 @@ import (
 	"context"
 	"database/sql"
 	_ "embed"
-	"encoding/csv"
 	"encoding/json"
 	"fmt"
 	"log"
@@ -21,6 +20,7 @@ import (
 
 	"github.com/gin-gonic/gin"
 	"github.com/segmentio/ksuid"
+	"github.com/xuri/excelize/v2"
 	"hris-wm-be/internal/auth"
 )
 
@@ -377,16 +377,39 @@ func directoryExport(c *gin.Context, a *auth.Service) {
 		return
 	}
 	defer rows.Close()
-	buffer := &bytes.Buffer{}
-	buffer.Write([]byte{0xEF, 0xBB, 0xBF})
-	w := csv.NewWriter(buffer)
+	f := excelize.NewFile()
+	defer func() { _ = f.Close() }()
+	const sheet = "Employee Directory"
+	if err = f.SetSheetName("Sheet1", sheet); err != nil {
+		writeError(c, err)
+		return
+	}
 	header := []string{"Employee ID", "Nama", "Email", "Divisi", "Branch", "Jabatan", "Tipe Kerja", "Status", "Tanggal Bergabung", "Akhir Kontrak"}
 	if includePrivate {
 		header = append(header, "Personal", "Identity", "Payroll")
 	}
-	if err = w.Write(header); err != nil {
-		writeError(c, err)
-		return
+	headerStyle, _ := f.NewStyle(&excelize.Style{
+		Font:      &excelize.Font{Bold: true, Color: "1E293B"},
+		Fill:      excelize.Fill{Type: "pattern", Color: []string{"E2E8F0"}, Pattern: 1},
+		Alignment: &excelize.Alignment{Vertical: "center"},
+	})
+	textStyle, _ := f.NewStyle(&excelize.Style{NumFmt: 49})
+	for i, title := range header {
+		cell, _ := excelize.CoordinatesToCellName(i+1, 1)
+		if err = f.SetCellValue(sheet, cell, title); err != nil {
+			writeError(c, err)
+			return
+		}
+		_ = f.SetCellStyle(sheet, cell, cell, headerStyle)
+	}
+	_ = f.SetRowHeight(sheet, 1, 24)
+	widths := []float64{16, 28, 30, 20, 20, 24, 15, 14, 18, 16, 40, 40, 40}
+	for i := range header {
+		colName, _ := excelize.ColumnNumberToName(i + 1)
+		if i < len(widths) {
+			_ = f.SetColWidth(sheet, colName, colName, widths[i])
+		}
+		_ = f.SetColStyle(sheet, colName, textStyle)
 	}
 	count := 0
 	for rows.Next() {
@@ -399,18 +422,17 @@ func directoryExport(c *gin.Context, a *auth.Service) {
 			writeError(c, err)
 			return
 		}
-		record := make([]string, 0, len(header))
-		for i := 0; i < 10; i++ {
-			record = append(record, csvSafe(values[i].String))
-		}
+		excelRow := count + 2
+		colLimit := 10
 		if includePrivate {
-			for i := 10; i < 13; i++ {
-				record = append(record, csvSafe(values[i].String))
-			}
+			colLimit = 13
 		}
-		if err = w.Write(record); err != nil {
-			writeError(c, err)
-			return
+		for i := 0; i < colLimit; i++ {
+			cell, _ := excelize.CoordinatesToCellName(i+1, excelRow)
+			if err = f.SetCellStr(sheet, cell, csvSafe(values[i].String)); err != nil {
+				writeError(c, err)
+				return
+			}
 		}
 		count++
 	}
@@ -419,9 +441,16 @@ func directoryExport(c *gin.Context, a *auth.Service) {
 		writeError(c, err)
 		return
 	}
-	w.Flush()
-	if err = w.Error(); err != nil {
-		_, _ = a.DB.ExecContext(c, `INSERT INTO audit_events(id,actor_id,action,module,target_type,target_id,summary) VALUES($1,$2,'employee.export_failed','employee_directory','employee_export','employee_directory',$3)`, ksuid.New().String(), u.ID, "Employee export gagal saat membuat CSV.")
+	lastCol, _ := excelize.ColumnNumberToName(len(header))
+	lastRow := count + 1
+	if lastRow < 1 {
+		lastRow = 1
+	}
+	_ = f.AutoFilter(sheet, fmt.Sprintf("A1:%s%d", lastCol, lastRow), nil)
+	_ = f.SetPanes(sheet, &excelize.Panes{Freeze: true, YSplit: 1, TopLeftCell: "A2", ActivePane: "bottomLeft"})
+	buffer, err := f.WriteToBuffer()
+	if err != nil {
+		_, _ = a.DB.ExecContext(c, `INSERT INTO audit_events(id,actor_id,action,module,target_type,target_id,summary) VALUES($1,$2,'employee.export_failed','employee_directory','employee_export','employee_directory',$3)`, ksuid.New().String(), u.ID, "Employee export gagal saat membuat file Excel.")
 		writeError(c, err)
 		return
 	}
@@ -431,11 +460,12 @@ func directoryExport(c *gin.Context, a *auth.Service) {
 		fail(c, http.StatusInternalServerError, "Audit export gagal disimpan; file tidak dibuat.")
 		return
 	}
-	c.Header("Content-Type", "text/csv; charset=utf-8")
-	c.Header("Content-Disposition", `attachment; filename="employee_directory.csv"`)
+	const xlsxMIME = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
+	c.Header("Content-Type", xlsxMIME)
+	c.Header("Content-Disposition", `attachment; filename="employee_directory.xlsx"`)
 	c.Header("Cache-Control", "private, no-store")
 	c.Header("X-Export-Rows", strconv.Itoa(count))
-	c.Data(http.StatusOK, "text/csv; charset=utf-8", buffer.Bytes())
+	c.Data(http.StatusOK, xlsxMIME, buffer.Bytes())
 }
 
 func directoryDetail(c *gin.Context, a *auth.Service) {

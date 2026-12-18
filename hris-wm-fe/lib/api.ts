@@ -48,7 +48,7 @@ export async function downloadEmployeeExport(search: string): Promise<number> {
   const url = URL.createObjectURL(blob);
   const link = document.createElement("a");
   link.href = url;
-  link.download = "employee_directory.csv";
+  link.download = "employee_directory.xlsx";
   link.click();
   URL.revokeObjectURL(url);
   return count;
