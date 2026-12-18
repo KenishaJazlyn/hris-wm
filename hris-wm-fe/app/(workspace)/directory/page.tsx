@@ -35,6 +35,19 @@ type Branch = { id: string; name: string; status: string };
 type EmployeeAction = "transfer" | "resign";
 type PendingAction = { employee: Employee; action: EmployeeAction; destinationBranchId: string; status: string; effectiveDate: string; reason: string };
 
+const PRIVILEGED_DIRECTORY_PERMISSIONS = [
+  "user.manage",
+  "directory.employees.create",
+  "directory.employees.edit",
+  "directory.employees.export",
+  "directory.employees.import",
+  "directory.employees.view_personal",
+  "directory.employees.view_identity",
+  "directory.employees.view_payroll",
+  "directory.employees.transfer_branch",
+  "directory.employees.resign",
+];
+
 function initials(name: string) {
   const parts = name.trim().split(/\s+/).filter(Boolean);
   return parts.length ? (parts.length === 1 ? parts[0].slice(0, 1) : `${parts[0][0]}${parts[parts.length - 1][0]}`).toUpperCase() : null;
@@ -51,7 +64,9 @@ export default function DirectoryPage() {
   const [department, setDepartment] = useState("all");
   const [employmentType, setEmploymentType] = useState("all");
   const [page, setPage] = useState(1);
+  const [roles, setRoles] = useState<string[]>([]);
   const [permissions, setPermissions] = useState<string[]>([]);
+  const [sessionLoaded, setSessionLoaded] = useState(false);
   const [branches, setBranches] = useState<Branch[]>([]);
   const [action, setAction] = useState<{ employee: Employee; type: EmployeeAction } | null>(null);
   const [pending, setPending] = useState<PendingAction | null>(null);
@@ -67,19 +82,39 @@ export default function DirectoryPage() {
   const canImport = (permissions.includes("user.manage") || permissions.includes("directory.employees.import")) && canCreate && ["view_personal","view_identity","view_payroll"].every(key=>permissions.includes("user.manage")||permissions.includes(`directory.employees.${key}`));
   const canTransfer = permissions.includes("user.manage") || permissions.includes("directory.employees.transfer_branch");
   const canResign = permissions.includes("user.manage") || permissions.includes("directory.employees.resign");
+  const canViewEmployment =
+    roles.includes("superadmin") ||
+    roles.includes("hr_staff") ||
+    permissions.some((permission) => PRIVILEGED_DIRECTORY_PERMISSIONS.includes(permission));
 
   async function load() {
     try {
-      const params = new URLSearchParams({ q: query, status, branch: branch === "all" ? "" : branch, department: department === "all" ? "" : department, type: employmentType === "all" ? "" : employmentType, page: String(page) });
+      const params = canViewEmployment
+        ? new URLSearchParams({ q: query, status, branch: branch === "all" ? "" : branch, department: department === "all" ? "" : department, type: employmentType === "all" ? "" : employmentType, page: String(page) })
+        : new URLSearchParams({ q: query, status: "Active", branch: "", department: "", type: "", page: String(page) });
       setResult(await api<Result>(`directory/employees?${params}`));
     } catch (error) { toast((error as Error).message); }
   }
 
-  useEffect(() => { void load(); }, [query, status, branch, department, employmentType, page]);
-  useEffect(() => { api<{permissions:string[] }>("auth/session").then((user) => setPermissions(user.permissions)).catch(() => undefined); }, []);
-  useEffect(() => { api<Branch[]>("branches").then(setBranches).catch(() => undefined); }, []);
   useEffect(() => {
-    if (activeTab !== "organization") return;
+    if (!sessionLoaded) return;
+    void load();
+  }, [sessionLoaded, canViewEmployment, query, status, branch, department, employmentType, page]);
+  useEffect(() => {
+    api<{ roles?: string[]; permissions?: string[] }>("auth/session")
+      .then((user) => {
+        setRoles(user.roles ?? []);
+        setPermissions(user.permissions ?? []);
+      })
+      .catch(() => undefined)
+      .finally(() => setSessionLoaded(true));
+  }, []);
+  useEffect(() => {
+    if (!sessionLoaded || !canViewEmployment) return;
+    api<Branch[]>("branches").then(setBranches).catch(() => undefined);
+  }, [sessionLoaded, canViewEmployment]);
+  useEffect(() => {
+    if (!sessionLoaded || !canViewEmployment || activeTab !== "organization") return;
     let cancelled = false;
     setOrgLoading(true);
     (async () => {
@@ -153,7 +188,72 @@ export default function DirectoryPage() {
     if (/physio/i.test(division)) return "clinical";
     return "other";
   };
-  return <>
+  return !sessionLoaded ? (
+    <>
+      <PageBanner eyebrow="PEOPLE" title="Employee Directory" description="Memuat direktori karyawan…" />
+      <section className="panel directory-table-card">
+        <LoadingState label="Memuat direktori…" />
+      </section>
+    </>
+  ) : !canViewEmployment ? (
+    <>
+      <PageBanner eyebrow="PEOPLE" title="Employee Directory" description="Temukan rekan kerja melalui nama, divisi, dan email perusahaan." />
+      <div className="panel directory-filter-card">
+        <input className="directory-search-input" type="search" aria-label="Cari karyawan" placeholder="Cari nama, divisi, atau email…" value={query} onChange={(event) => { setQuery(event.target.value); setPage(1); }} />
+        {query && <button className="btn sm" type="button" onClick={() => { setQuery(""); setPage(1); }}>Reset</button>}
+      </div>
+      <section className="panel directory-table-card">
+        {!result ? (
+          <LoadingState label="Memuat direktori…" />
+        ) : !result.items.length ? (
+          <EmptyState title="Tidak ada karyawan">Tidak ada karyawan yang sesuai pencarian.</EmptyState>
+        ) : (
+          <div className="table-scroll">
+            <table>
+              <thead>
+                <tr>
+                  <th>Nama</th>
+                  <th>Divisi</th>
+                  <th>Email</th>
+                </tr>
+              </thead>
+              <tbody>
+                {result.items.map((employee) => (
+                  <tr
+                    key={employee.id}
+                    className="clickable-row"
+                    tabIndex={0}
+                    onClick={() => router.push(`/directory/${employee.id}`)}
+                    onKeyDown={(event) => {
+                      if (event.target !== event.currentTarget) return;
+                      if (event.key === "Enter" || event.key === " ") {
+                        event.preventDefault();
+                        router.push(`/directory/${employee.id}`);
+                      }
+                    }}
+                  >
+                    <td><strong>{employee.fullName || "Karyawan"}</strong></td>
+                    <td>{employee.department || "—"}</td>
+                    <td>{employee.email || "—"}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        )}
+        {result && (
+          <div className="directory-pagination">
+            <span>Menampilkan {result.items.length ? (page - 1) * result.pagination.limit + 1 : 0}–{Math.min(page * result.pagination.limit, result.pagination.totalItems)} dari {result.pagination.totalItems} karyawan · Hanya data umum yang tersedia untuk Employee</span>
+            <div className="admin-pagination">
+              <button className="btn" disabled={page <= 1} onClick={() => setPage(page - 1)}>Sebelumnya</button>
+              <span>Halaman {page} dari {Math.max(result.pagination.totalPages, 1)}</span>
+              <button className="btn" disabled={page >= result.pagination.totalPages} onClick={() => setPage(page + 1)}>Berikutnya</button>
+            </div>
+          </div>
+        )}
+      </section>
+    </>
+  ) : <>
     <PageBanner eyebrow="PEOPLE" title="Employee Directory" description="Satu sumber data kepegawaian untuk profil karyawan dan layanan People Space." action={<div className="directory-banner-buttons">{canImport && <button className="btn" type="button" onClick={downloadEmployeeTemplate}>Unduh Template CSV</button>}{canImport && <button className="btn" type="button" onClick={()=>setImportOpen(true)}>Import CSV</button>}{canCreate && <button className="btn primary" type="button" onClick={() => router.push("/directory/new")}>＋ Add Employee</button>}</div>} />
     <div className="directory-summary" aria-label="Ringkasan karyawan">{([ ["Total karyawan", result?.summary.total, "Seluruh status"], ["Active", result?.summary.active, "Karyawan aktif"], ["Resigned", result?.summary.resigned, "Histori tetap tersimpan"], ["New joiner (90 hari)", result?.summary.newJoiners, "Berdasarkan join date"] ] as const).map(([label, value, foot]) => <section className="panel directory-summary-card" key={label}><span>{label}</span><strong>{value ?? "—"}</strong><small>{foot}</small></section>)}</div>
     <div className="panel directory-tabs-card"><nav className="directory-tabs" aria-label="Employee Directory views"><button type="button" className={activeTab === "directory" ? "active" : ""} aria-current={activeTab === "directory" ? "page" : undefined} onClick={() => setActiveTab("directory")}>Directory</button><button type="button" className={activeTab === "organization" ? "active" : ""} aria-current={activeTab === "organization" ? "page" : undefined} onClick={() => setActiveTab("organization")}>Organization Chart</button></nav></div>
