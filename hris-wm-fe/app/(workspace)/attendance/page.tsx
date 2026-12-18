@@ -1,11 +1,13 @@
 "use client";
 
+import Link from "next/link";
 import type { ReactNode } from "react";
 import { useCallback, useEffect, useRef, useState } from "react";
 import jsQR from "jsqr";
 import { api, type User } from "@/lib/api";
 import { QRGraphic } from "@/components/attendance-qr";
-import { AdminIcon, EmptyState } from "@/components/admin-ui";
+import { useIsMobile } from "@/lib/use-is-mobile";
+import { AdminIcon, EmptyState, LoadingState } from "@/components/admin-ui";
 import { useToast } from "@/components/toast";
 import { PageHeading } from "@/components/workspace";
 import { ShiftPlanner } from "./shift-planner";
@@ -315,19 +317,21 @@ export default function AttendancePage() {
   const [qrBranchName, setQrBranchName] = useState("");
   const [qrLoading, setQrLoading] = useState(false);
   const [scanning, setScanning] = useState(false);
+  const [clockFlow, setClockFlow] = useState<null | "scan" | "verify" | "success">(null);
+  const [clockActionType, setClockActionType] = useState<"IN" | "OUT">("IN");
+  const [scanMessage, setScanMessage] = useState("");
+  const [successRecord, setSuccessRecord] = useState<{ type: "IN" | "OUT"; timeWIB: string; workDate: string; branchName: string; distanceM: number; radiusM: number } | null>(null);
   const [clockPreview, setClockPreview] = useState<ClockPreview | null>(null);
-  const [manualQr, setManualQr] = useState("");
-  const [showManualQr, setShowManualQr] = useState(false);
   const videoRef = useRef<HTMLVideoElement | null>(null);
-  const fileInputRef = useRef<HTMLInputElement | null>(null);
   const streamRef = useRef<MediaStream | null>(null);
   const clockKeys = useRef<Record<string, string>>({});
   const [correction, setCorrection] = useState({ workDate: dayNow(), type: "IN" as "IN" | "OUT" | "BOTH", requestedTime: "09:00", requestedOutTime: "17:00", reason: "" });
+  const isMobile = useIsMobile();
   const can = (permission: string) => !!user?.permissions.includes(permission);
   const isAdmin = !!user?.roles.some(role => ["admin", "superadmin"].includes(role.toLowerCase()));
   const isHR = !!user?.roles.some(role => ["hr", "hr_staff"].includes(role.toLowerCase()));
   const personalAccess = !!user && (!isAdmin || isHR);
-  const managementAccess = isAdmin || isHR;
+  const managementAccess = !isMobile && (isAdmin || isHR);
 
   const load = useCallback(async () => {
     setMeError("");
@@ -380,7 +384,15 @@ export default function AttendancePage() {
     if (can("attendance.manage")) api<{ id: string; name: string; branchId?: string; joinDate?: string }[]>("attendance/employees").then(result => setEmployees(Array.isArray(result) ? result : [])).catch(cause => toast(cause.message, "error"));
     return () => { active = false; };
   }, [user, managementAccess, toast]);
-  useEffect(() => { if (isAdmin && !isHR) { setGroup("management"); setTab("requests"); } }, [isAdmin, isHR]);
+  useEffect(() => {
+    if (isMobile && personalAccess && group === "management") {
+      setGroup("personal");
+      setTab("mine");
+    } else if (!isMobile && isAdmin && !isHR) {
+      setGroup("management");
+      setTab("requests");
+    }
+  }, [isMobile, isAdmin, isHR, personalAccess, group]);
   useEffect(() => {
     if (!qrBranch || !locations.some(item => item.branchId === qrBranch) || !can("attendance.qr.view")) { setQrLoading(false); return; }
     setQrLoading(true);
@@ -454,8 +466,23 @@ export default function AttendancePage() {
   async function previewScannedQr(scannedQr: string, actionType: "IN" | "OUT") {
     const trimmed = scannedQr.trim();
     if (!trimmed) { const msg = "Scan QR cabang terlebih dahulu."; setError(msg); toast(msg, "error"); return; }
-    if (!trimmed.startsWith("WMATT:")) { const msg = "QR tidak dikenali. Pastikan memindai QR presensi cabang yang valid."; setError(msg); toast(msg, "error"); return; }
-    if (!navigator.geolocation) { const msg = "GPS tidak tersedia di perangkat ini."; setError(msg); toast(msg, "error"); return; }
+    if (!trimmed.startsWith("WMATT:")) {
+      const msg = "QR tidak dikenali. Pastikan memindai QR presensi cabang yang valid.";
+      setError(msg);
+      setClockPreview(null);
+      setClockFlow("verify");
+      return;
+    }
+    if (!navigator.geolocation) {
+      const msg = "GPS tidak tersedia di perangkat ini.";
+      setError(msg);
+      setClockPreview(null);
+      setClockFlow("verify");
+      return;
+    }
+    setClockActionType(actionType);
+    setClockPreview(null);
+    setClockFlow("verify");
     setBusy(true); setError(""); setMessage("Mengambil lokasi dan memvalidasi cabang...");
     navigator.geolocation.getCurrentPosition(async position => {
       try {
@@ -468,17 +495,15 @@ export default function AttendancePage() {
         });
         setClockPreview({ ...preview, type: actionType, qrValue: trimmed, latitude: position.coords.latitude, longitude: position.coords.longitude, accuracyM: position.coords.accuracy });
         setMessage("");
-        setShowManualQr(false);
       } catch (cause) {
         setClockPreview(null);
         const msg = (cause as Error).message;
         setError(msg);
-        toast(msg, "error");
         setMessage("");
       } finally {
         setBusy(false);
       }
-    }, cause => { const msg = `Gagal mengambil lokasi: ${cause.message}`; setError(msg); toast(msg, "error"); setMessage(""); setBusy(false); }, { enableHighAccuracy: true, timeout: 15000, maximumAge: 0 });
+    }, cause => { const msg = `Gagal mengambil lokasi: ${cause.message}`; setError(msg); setMessage(""); setBusy(false); }, { enableHighAccuracy: true, timeout: 15000, maximumAge: 0 });
   }
   async function confirmClock() {
     if (!clockPreview) return;
@@ -498,8 +523,17 @@ export default function AttendancePage() {
       const suffix = clockPreview.type === "IN" && result?.late ? " (Terlambat > 5 menit)" : clockPreview.type === "OUT" && result?.earlyOut ? " (Pulang awal)" : "";
       const successMsg = `Clock ${clockPreview.type === "IN" ? "In" : "Out"} berhasil${suffix}.`;
       toast(successMsg, "success");
+      const nowWIB = new Intl.DateTimeFormat("id-ID", { timeZone: "Asia/Jakarta", hour: "2-digit", minute: "2-digit", second: "2-digit", hourCycle: "h23" }).format(new Date());
+      setSuccessRecord({
+        type: clockPreview.type,
+        timeWIB: nowWIB,
+        workDate: clockPreview.workDate,
+        branchName: clockPreview.branchName,
+        distanceM: clockPreview.distanceM,
+        radiusM: clockPreview.radiusM,
+      });
+      setClockFlow("success");
       setQr("");
-      setManualQr("");
       setClockPreview(null);
       await load();
     } catch (cause) {
@@ -538,14 +572,18 @@ export default function AttendancePage() {
   }
   function stopScan() { streamRef.current?.getTracks().forEach(track => track.stop()); streamRef.current = null; setScanning(false); }
   async function startScan(actionType: "IN" | "OUT") {
+    setClockActionType(actionType);
+    setClockFlow("scan");
+    setError("");
+    setMessage("");
+    setClockPreview(null);
+    setScanMessage("Memulai kamera…");
     if (!navigator.mediaDevices?.getUserMedia) {
-      setShowManualQr(true);
-      const msg = "Kamera tidak tersedia di browser ini. Pilih gambar QR atau masukkan kode QR secara manual.";
-      setError(msg);
-      toast(msg, "error");
+      const msg = "Kamera tidak tersedia di browser ini. Gunakan perangkat dengan kamera dan akses HTTPS/localhost.";
+      setScanMessage(msg);
       return;
     }
-    setError(""); setMessage(""); setClockPreview(null); setScanning(true);
+    setScanning(true);
     try {
       const stream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: "environment" }, audio: false });
       streamRef.current = stream;
@@ -553,6 +591,7 @@ export default function AttendancePage() {
       const video = videoRef.current;
       if (!video) { stopScan(); return; }
       video.srcObject = stream; await video.play();
+      setScanMessage("Arahkan kamera ke QR branch.");
       const Detector = getBarcodeDetector();
       const detector = Detector ? new Detector({ formats: ["qr_code"] }) : undefined;
       const canvas = document.createElement("canvas");
@@ -565,29 +604,7 @@ export default function AttendancePage() {
         }
         await new Promise(resolve => setTimeout(resolve, 350));
       }
-    } catch (cause) { stopScan(); const msg = (cause as Error).message; setError(msg); toast(msg, "error"); }
-  }
-  async function scanFromImage(file: File | undefined, actionType: "IN" | "OUT") {
-    if (!file) return;
-    setError(""); setMessage(""); setClockPreview(null);
-    try {
-      const bitmap = await createImageBitmap(file);
-      const Detector = getBarcodeDetector();
-      const detector = Detector ? new Detector({ formats: ["qr_code"] }) : undefined;
-      const raw = await decodeQrSource(bitmap, bitmap.width, bitmap.height, document.createElement("canvas"), detector, "attemptBoth");
-      bitmap.close();
-      if (!raw) {
-        const msg = "QR tidak terbaca dari gambar tersebut. Pastikan gambar jelas dan coba lagi.";
-        setError(msg);
-        toast(msg, "error");
-        return;
-      }
-      await previewScannedQr(raw, actionType);
-    } catch (cause) {
-      const msg = (cause as Error).message || "Gagal membaca QR dari gambar.";
-      setError(msg);
-      toast(msg, "error");
-    }
+    } catch (cause) { stopScan(); const msg = (cause as Error).message || "Kamera tidak tersedia."; setScanMessage(msg); }
   }
   useEffect(() => () => streamRef.current?.getTracks().forEach(track => track.stop()), []);
   useEffect(() => {
@@ -625,11 +642,31 @@ export default function AttendancePage() {
   const isOvernightOpen = !!yesterdayShift && !yesterdayShift.off && yesterdayShift.end < yesterdayShift.start && yesterdayEvents.some(item => item.type === "IN") && !yesterdayEvents.some(item => item.type === "OUT") && (!todayShift || todayShift.off || timeNowWIB() < todayShift.start);
   const actionType: "IN" | "OUT" = isOvernightOpen ? "OUT" : hasIn ? "OUT" : "IN";
   const canClock = !busy && (isOvernightOpen || (!hasOut && !!todayShift && !todayShift.off));
+  if (!user) {
+    return (
+      <main className="attendance-page">
+        <PageHeading eyebrow="PRESENSI" title="Attendance" description="Jadwal, presensi, dan koreksi kehadiran." />
+        <LoadingState label="Memuat presensi…" />
+      </main>
+    );
+  }
+  if (isMobile && !personalAccess) {
+    return (
+      <main className="attendance-page">
+        <PageHeading eyebrow="PRESENSI" title="Attendance" description="Jadwal, presensi, dan koreksi kehadiran." />
+        <section className="desktop-only-notice" role="status">
+          <h2>Tersedia di Desktop</h2>
+          <p>Manajemen presensi hanya tersedia di tampilan desktop. Akun ini tidak memiliki akses presensi personal.</p>
+          <Link className="btn primary" href="/home">Kembali ke Home</Link>
+        </section>
+      </main>
+    );
+  }
   return <main className="attendance-page">
     <PageHeading eyebrow="PRESENSI" title="Attendance" description="Jadwal, presensi, dan koreksi kehadiran." />
-    {user && <nav className="master-tabs attendance-groups" aria-label="Attendance sections">
-      {personalAccess && <button className={group === "personal" ? "active" : ""} aria-pressed={group === "personal"} onClick={() => { if (group !== "personal") { setGroup("personal"); setTab("mine"); } }}>Personal</button>}
-      {managementAccess && <button className={group === "management" ? "active" : ""} aria-pressed={group === "management"} onClick={() => { if (group !== "management") { setGroup("management"); setTab("requests"); } }}>Management</button>}
+    {user && personalAccess && managementAccess && <nav className="master-tabs attendance-groups" aria-label="Attendance sections">
+      <button className={group === "personal" ? "active" : ""} aria-pressed={group === "personal"} onClick={() => { if (group !== "personal") { setGroup("personal"); setTab("mine"); } }}>Personal</button>
+      <button className={group === "management" ? "active" : ""} aria-pressed={group === "management"} onClick={() => { if (group !== "management") { setGroup("management"); setTab("requests"); } }}>Management</button>
     </nav>}
     <nav className="master-tabs attendance-tabs" aria-label={group === "personal" ? "Personal attendance" : "Attendance management"}>
       {group === "personal" && personalAccess && <><button className={tab === "mine" ? "active" : ""} aria-pressed={tab === "mine"} onClick={() => setTab("mine")}>My Attendance</button><button className={tab === "myRequests" ? "active" : ""} aria-pressed={tab === "myRequests"} onClick={() => setTab("myRequests")}>My Request</button><button className={tab === "myshift" ? "active" : ""} aria-pressed={tab === "myshift"} onClick={() => setTab("myshift")}>My Shift</button></>}
@@ -643,26 +680,84 @@ export default function AttendancePage() {
           <div><span>Clock Out</span><b>{todayOutEvent ? formatTime(todayOutEvent.at) : "--:--"}</b><small>{hasOut ? (todayOutEvent?.earlyOut ? "Recorded · Early Out" : "Recorded · Complete") : "Not recorded"}</small></div>
         </div>
         <div className="attendance-assigned-branch"><span className="attendance-location-mark" aria-hidden="true">⌖</span><div><small>Assigned Branch &amp; Shift</small><b>{todayShift?.branchName ?? "Belum ada jadwal cabang"}</b><small>Shift: {todayShift ? (todayShift.off ? "OFF" : `${todayShift.start}–${todayShift.end} WIB`) : "Belum dijadwalkan"} · Radius: {todayShift?.radiusM ? `${todayShift.radiusM} m` : "Belum dikonfigurasi"}</small></div></div>
-        {scanning && <div className="attendance-scan-box"><video ref={videoRef} className="attendance-video" playsInline muted aria-label="Kamera pemindai QR"/><button type="button" className="btn" onClick={stopScan}>Tutup Kamera</button></div>}
-        {clockPreview && <div className="attendance-preview-card" role="region" aria-label="Konfirmasi presensi">
-          <div><strong>Branch QR: {clockPreview.branchName}</strong><small>Shift {clockPreview.workDate}: {clockPreview.shiftStart}–{clockPreview.shiftEnd} WIB</small>{clockPreview.type === "OUT" && clockPreview.clockInAt && <small> · Clock In terkait: {formatTime(clockPreview.clockInAt)} WIB</small>}</div>
-          <p className={clockPreview.locationValid ? "attendance-success" : "attendance-alert"}>{clockPreview.message} (Jarak {clockPreview.distanceM} m / batas {clockPreview.radiusM} m)</p>
-          <div className="attendance-clock-actions">
-            <button type="button" className="btn primary" disabled={busy || !clockPreview.eligible} onClick={() => void confirmClock()}>{busy ? "Menyimpan…" : `Confirm Clock ${clockPreview.type === "IN" ? "In" : "Out"}`}</button>
-            <button type="button" className="btn" disabled={busy} onClick={() => { setClockPreview(null); setError(""); }}>Scan Ulang</button>
-          </div>
-        </div>}
-        {showManualQr && !clockPreview && <form className="attendance-manual-qr" onSubmit={event => { event.preventDefault(); void previewScannedQr(manualQr, actionType); }}><label>Kode QR Cabang<input placeholder="WMATT:..." value={manualQr} onChange={event => setManualQr(event.target.value)} required /></label><button type="submit" className="btn" disabled={busy}>Validasi QR</button></form>}
-        <input ref={fileInputRef} type="file" accept="image/*" hidden onChange={event => { const file = event.target.files?.[0]; event.target.value = ""; void scanFromImage(file, actionType); }} />
         <div className="attendance-clock-actions">
-          <button type="button" className="btn primary" disabled={!canClock} onClick={() => { setError(""); setMessage(""); void startScan(actionType); }}>{busy ? "Memproses…" : !isOvernightOpen && hasOut ? "Presensi selesai" : actionType === "OUT" ? "Scan QR (Clock Out)" : "Scan QR (Clock In)"}</button>
-          <button type="button" className="btn" disabled={!canClock} onClick={() => { setError(""); setMessage(""); fileInputRef.current?.click(); }}>Scan dari Gambar</button>
+          <button type="button" className="btn primary" disabled={!canClock} onClick={() => void startScan(actionType)}>
+            <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+              {!isOvernightOpen && hasOut ? <path d="m5 12 4 4L19 6" /> : <path d="M8 3H3v5m13-5h5v5M3 16v5h5m13-5v5h-5M3 12h18" />}
+            </svg>
+            <span>{busy ? "Memproses…" : !isOvernightOpen && hasOut ? "Attendance Completed" : actionType === "OUT" ? "Clock Out" : "Clock In"}</span>
+          </button>
         </div>
-        <small className="attendance-clock-hint">Scan QR branch atau pilih gambar QR untuk validasi lokasi sebelum konfirmasi clock.</small>
-      </section><section className="attendance-request-banner"><div className="attendance-request-copy"><span className="attendance-request-icon"><AdminIcon name="calendar" /></span><div><h2>Attendance Request</h2><p>Ajukan permintaan kehadiran seperti cuti, izin, atau penyesuaian.</p></div></div>{can("attendance.correct") && <button type="button" className="btn" onClick={() => { setError(""); setRequestOpen(true); }}>+ <span>Request Attendance</span></button>}</section><AttendanceHistoryCalendar month={month} setMonth={setMonth} shifts={me?.shifts ?? []} events={me?.events ?? []} corrections={me?.corrections ?? []} loading={meLoading} error={meError} onRetry={() => void load()} canRequest={can("attendance.correct")} onRequestCorrection={(workDate, type) => { setError(""); setCorrection(prev => ({ ...prev, workDate, type })); setRequestOpen(true); }} onViewRequests={() => setTab("myRequests")} /></div>}
+        <small className="attendance-clock-hint">Scan QR branch dengan kamera untuk validasi lokasi sebelum konfirmasi clock.</small>
+      </section><section className="attendance-request-banner"><div className="attendance-request-copy"><div><h2>Attendance Request</h2><p>Ajukan permintaan kehadiran seperti cuti, izin, atau penyesuaian.</p></div></div>{can("attendance.correct") && <button type="button" className="btn" onClick={() => { setError(""); setRequestOpen(true); }}>+ <span>Request Attendance</span></button>}</section><AttendanceHistoryCalendar month={month} setMonth={setMonth} shifts={me?.shifts ?? []} events={me?.events ?? []} corrections={me?.corrections ?? []} loading={meLoading} error={meError} onRetry={() => void load()} canRequest={can("attendance.correct")} onRequestCorrection={(workDate, type) => { setError(""); setCorrection(prev => ({ ...prev, workDate, type })); setRequestOpen(true); }} onViewRequests={() => setTab("myRequests")} /></div>}
     {personalAccess && tab === "myshift" && <section className="panel attendance-history-calendar"><div className="attendance-history-heading"><div><h2>My Shift</h2><p>Lihat jadwal shift Anda di kalender.</p></div><div className="attendance-history-controls"><label aria-label="Bulan"><input type="month" value={shiftMonth} onChange={event => event.target.value && setShiftMonth(event.target.value)} /></label><span className="attendance-timezone">WIB</span></div></div><ShiftCalendar month={shiftMonth} shifts={ownShifts} /></section>}
-    {personalAccess && tab === "myRequests" && can("attendance.correct") && <section className="attendance-request-banner"><div className="attendance-request-copy"><span className="attendance-request-icon"><AdminIcon name="calendar" /></span><div><h2>Attendance Request</h2><p>Ajukan permintaan kehadiran seperti cuti, izin, atau penyesuaian.</p></div></div><button type="button" className="btn" onClick={() => { setError(""); setRequestOpen(true); }}>＋ <span>Request Attendance</span></button></section>}
-    {(personalAccess && tab === "myRequests" || managementAccess && tab === "requests") && <>
+    {personalAccess && tab === "myRequests" && (() => {
+      const allMine = me?.corrections ?? [];
+      const filteredMine = allMine.filter(item => requestStatus === "all" || item.status === requestStatus);
+      const pendingMine = allMine.filter(item => item.status === "Pending").length;
+      return (
+        <section className="panel a79-list" key="myRequests">
+          <div className="a79-head">
+            <div>
+              <h2>My Requests</h2>
+              <small className="muted">Pantau status pengajuan presensi ke HR. · {pendingMine} Pending</small>
+            </div>
+            {can("attendance.correct") && (
+              <button type="button" className="btn primary" onClick={() => { setError(""); setRequestOpen(true); }}>
+                + Request Attendance
+              </button>
+            )}
+          </div>
+          <div className="a79-filter">
+            <select aria-label="Request status" value={requestStatus} onChange={event => setRequestStatus(event.target.value)}>
+              <option value="all">All statuses</option>
+              <option value="Pending">Pending</option>
+              <option value="Approved">Approved</option>
+              <option value="Rejected">Rejected</option>
+              <option value="Cancelled">Cancelled</option>
+            </select>
+          </div>
+          <div className="a79-table-desktop">
+            <AttendanceTable
+              rows={filteredMine}
+              query=""
+              searchText={item => [item.workDate, item.reason, item.status].join(" ")}
+              empty="Belum ada pengajuan."
+              head={<thead><tr><th>Attendance Date</th><th>Request</th><th>Reason</th><th>Status</th><th>Action</th></tr></thead>}
+              renderRow={item => (
+                <tr key={item.id}>
+                  <td>{item.workDate}</td>
+                  <td>{item.type === "IN" ? "Clock In" : "Clock Out"} · {item.requestedTime} WIB</td>
+                  <td>{item.reason}</td>
+                  <td><span className={`a86-status ${item.status === "Approved" ? "a94-complete" : item.status === "Rejected" ? "a94-rejected" : item.status === "Cancelled" ? "a94-none" : "a94-pending"}`}>{item.status}</span></td>
+                  <td><button type="button" className="btn sm" onClick={() => void openHistoryModal(item)}>View</button></td>
+                </tr>
+              )}
+            />
+          </div>
+          <div className="a79-request-mobile">
+            {filteredMine.length === 0 ? (
+              <p className="muted">Belum ada pengajuan.</p>
+            ) : (
+              filteredMine.map(item => (
+                <article className="a79-entry" key={item.id}>
+                  <div className="a79-entry-body">
+                    <b>{item.workDate}</b>
+                    <small>{item.type === "IN" ? "Clock In" : "Clock Out"} {item.requestedTime} WIB</small>
+                    <small>{item.reason}</small>
+                    <span className={`a86-status ${item.status === "Approved" ? "a94-complete" : item.status === "Rejected" ? "a94-rejected" : item.status === "Cancelled" ? "a94-none" : "a94-pending"}`}>
+                      {item.status}
+                    </span>
+                  </div>
+                  <button type="button" className="btn sm" onClick={() => void openHistoryModal(item)}>View</button>
+                </article>
+              ))
+            )}
+          </div>
+        </section>
+      );
+    })()}
+    {managementAccess && tab === "requests" && <>
       <div className="panel ps-filter-card">
         <input className="ps-search-input" aria-label="Cari request attendance" placeholder="Cari karyawan, tanggal, alasan..." value={requestQuery} onChange={event => setRequestQuery(event.target.value)} />
         <select aria-label="Filter status attendance request" value={requestStatus} onChange={event => setRequestStatus(event.target.value)}>
@@ -712,5 +807,170 @@ export default function AttendancePage() {
     {requestOpen && personalAccess && can("attendance.correct") && <div className="admin-modal-backdrop attendance-request-backdrop" role="presentation" onMouseDown={event => { if (event.target === event.currentTarget && !busy) setRequestOpen(false); }}><section className="admin-modal attendance-request-modal" role="dialog" aria-modal="true" aria-labelledby="attendance-request-title" onMouseDown={event => event.stopPropagation()}><div className="admin-modal-head"><div><h2 id="attendance-request-title">Request Attendance</h2><p>Pengajuan akan masuk ke HR untuk ditinjau.</p></div><button type="button" className="admin-icon-button" aria-label="Tutup form" disabled={busy} onClick={() => setRequestOpen(false)}>×</button></div><form className="attendance-request-form" onSubmit={event => { event.preventDefault(); const entries = correction.type === "BOTH" ? [{ type: "IN", requestedTime: correction.requestedTime }, { type: "OUT", requestedTime: correction.requestedOutTime }] : [{ type: correction.type, requestedTime: correction.type === "OUT" ? correction.requestedOutTime : correction.requestedTime }]; const currentTime = new Intl.DateTimeFormat("en-GB", { timeZone: "Asia/Jakarta", hour: "2-digit", minute: "2-digit", hourCycle: "h23" }).format(new Date()); if (correction.workDate === today && entries.some(entry => entry.requestedTime > currentTime)) { toast("Jam presensi tidak boleh melewati waktu sekarang.", "error"); return; } if (correction.type === "BOTH" && correction.requestedOutTime <= correction.requestedTime) { toast("Jam Clock Out harus setelah Clock In.", "error"); return; } if (correction.type === "OUT" && requestInActual && correction.requestedOutTime <= requestInActual) { toast("Jam Clock Out harus setelah Clock In aktual.", "error"); return; } if (correction.type === "IN" && requestOutActual && correction.requestedTime >= requestOutActual) { toast("Jam Clock In harus sebelum Clock Out aktual.", "error"); return; } setError(""); void act(async () => { if (correction.type === "BOTH") { await api("attendance/corrections/batch", "POST", { workDate: correction.workDate, reason: correction.reason, entries }); return; } await api("attendance/corrections", "POST", { workDate: correction.workDate, ...entries[0], reason: correction.reason }); }, correction.type === "BOTH" ? "Pengajuan Clock In dan Clock Out dikirim ke HR." : "Koreksi dikirim ke HR.").then(ok => { if (ok) { setRequestOpen(false); setCorrection({ workDate: today, type: "IN", requestedTime: "09:00", requestedOutTime: "17:00", reason: "" }); } }); }}><div className="attendance-request-grid"><label className="attendance-full-field">Assigned Branch<input value={requestShift?.branchName ?? "Mengikuti cabang pada tanggal pengajuan"} readOnly /></label><label>Attendance Date<input type="date" max={today} value={correction.workDate} onChange={event => setCorrection({ ...correction, workDate: event.target.value })} required /></label><label>Request Type<select value={correction.type} onChange={event => setCorrection({ ...correction, type: event.target.value as "IN" | "OUT" | "BOTH" })}><option value="IN">Clock In</option><option value="OUT">Clock Out</option><option value="BOTH">Clock In &amp; Clock Out</option></select></label>{correction.type !== "OUT" && <label className={correction.type === "IN" ? "attendance-full-field" : ""}>Clock In Time (WIB)<input type="time" value={correction.requestedTime} onChange={event => setCorrection({ ...correction, requestedTime: event.target.value })} required /></label>}{correction.type !== "IN" && <label className={correction.type === "OUT" ? "attendance-full-field" : ""}>Clock Out Time (WIB)<input type="time" value={correction.requestedOutTime} onChange={event => setCorrection({ ...correction, requestedOutTime: event.target.value })} required /></label>}<label className="attendance-full-field">Reason<textarea value={correction.reason} onChange={event => setCorrection({ ...correction, reason: event.target.value })} minLength={10} maxLength={1000} placeholder="Jelaskan kenapa presensi normal tidak dapat dilakukan..." required /></label></div><div className="attendance-request-preview"><strong>Ringkasan Perubahan ({correction.workDate})</strong><div><span>Record Aktual</span><span>In: {requestInActual || "Belum ada"} · Out: {requestOutActual || "Belum ada"}</span></div><div><span>Usulan Baru</span><span>{correction.type === "IN" ? `Clock In → ${correction.requestedTime} WIB` : correction.type === "OUT" ? `Clock Out → ${correction.requestedOutTime} WIB` : `In → ${correction.requestedTime} WIB · Out → ${correction.requestedOutTime} WIB`}</span></div></div><p className="attendance-request-note">Pengajuan tidak langsung mencatat presensi. HR akan memeriksa alasan dan waktu yang diajukan.</p><div className="admin-modal-actions"><button className="btn" type="button" disabled={busy} onClick={() => setRequestOpen(false)}>Batal</button><button className="btn primary" type="submit" disabled={busy}>{busy ? "Mengirim…" : "Kirim Request"}</button></div></form></section></div>}
     {reviewItem && managementAccess && <div className="admin-modal-backdrop attendance-request-backdrop" role="presentation" onMouseDown={event => { if (event.target === event.currentTarget && !busy) setReviewItem(null); }}><section className="admin-modal attendance-request-modal" role="dialog" aria-modal="true" aria-labelledby="attendance-review-title" onMouseDown={event => event.stopPropagation()}><div className="admin-modal-head"><div><h2 id="attendance-review-title">Review Attendance Request</h2><p>{reviewItem.employeeName} · {reviewItem.workDate}</p></div><button type="button" className="admin-icon-button" aria-label="Tutup modal review" disabled={busy} onClick={() => setReviewItem(null)}>×</button></div><form className="attendance-request-form" onSubmit={event => { event.preventDefault(); const decision = (event.nativeEvent as SubmitEvent).submitter?.getAttribute("value"); if (!decision) return; void act(() => api("attendance/corrections/" + reviewItem.id + "/decision", "POST", { decision, note: reviewNote.trim(), version: reviewItem.version }), "Keputusan tersimpan.").then(ok => { if (ok) { setReviewItem(null); setReviewNote(""); } }); }}><div className="attendance-request-preview"><div><span>Request</span><strong>{reviewItem.type} · {reviewItem.requestedTime} WIB</strong></div><div><span>Alasan Karyawan</span><span>{reviewItem.reason}</span></div></div><label className="attendance-full-field">Catatan HR<textarea value={reviewNote} onChange={event => setReviewNote(event.target.value)} minLength={5} maxLength={1000} placeholder="Tulis catatan keputusan HR (minimal 5 karakter)..." required /></label><div className="admin-modal-actions"><button className="btn" type="button" disabled={busy} onClick={() => setReviewItem(null)}>Batal</button><button className="btn" type="submit" name="decision" value="Rejected" disabled={busy}>Tolak</button><button className="btn primary" type="submit" name="decision" value="Approved" disabled={busy}>{busy ? "Menyimpan…" : "Setujui"}</button></div></form></section></div>}
     {historyModal && <div className="admin-modal-backdrop attendance-request-backdrop" role="presentation" onMouseDown={event => { if (event.target === event.currentTarget) setHistoryModal(null); }}><section className="admin-modal attendance-request-modal" role="dialog" aria-modal="true" aria-labelledby="attendance-history-modal-title" onMouseDown={event => event.stopPropagation()}><div className="admin-modal-head"><div><h2 id="attendance-history-modal-title">Riwayat Attendance Request</h2><p>{historyModal.item.workDate} · {historyModal.item.type} · {historyModal.item.requestedTime} WIB</p></div><button type="button" className="admin-icon-button" aria-label="Tutup riwayat" onClick={() => setHistoryModal(null)}>×</button></div>{historyModal.loading ? <p className="muted" role="status">Memuat riwayat...</p> : historyModal.error ? <p className="attendance-alert" role="alert">{historyModal.error}</p> : historyModal.events.length === 0 ? <p className="muted">Belum ada riwayat perubahan.</p> : <div className="history-list">{historyModal.events.map(event => <div key={event.id}><strong>{event.toStatus}</strong><span>{event.note}</span><small>{event.actor} · {formatTime(event.createdAt)} WIB</small></div>)}</div>}<div className="admin-modal-actions"><button className="btn" type="button" onClick={() => setHistoryModal(null)}>Tutup</button></div></section></div>}
+    {clockFlow && (
+      <div className={`a77-overlay${clockFlow === "scan" ? " dark" : ""}`}>
+        <section
+          className="a77-flow"
+          role="dialog"
+          aria-modal="true"
+          aria-label={clockFlow === "scan" ? "Scan QR Code" : clockFlow === "verify" ? "Attendance Verification" : "Attendance Success"}
+        >
+          <header>
+            <button
+              type="button"
+              className="a77-icon-btn"
+              aria-label="Back"
+              disabled={busy}
+              onClick={() => {
+                stopScan();
+                if (clockFlow === "verify") {
+                  setClockPreview(null);
+                  setError("");
+                  setClockFlow("scan");
+                } else {
+                  setClockFlow(null);
+                }
+              }}
+            >
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                <path d="m12 19-7-7 7-7m-7 7h15" />
+              </svg>
+            </button>
+            <b>{clockFlow === "scan" ? "Scan QR Code" : clockFlow === "verify" ? "Attendance Verification" : "Attendance Success"}</b>
+            <span />
+          </header>
+
+          {clockFlow === "scan" && (
+            <div className="a77-scanner-body">
+              <h2>{clockActionType === "IN" ? "Clock In Verification" : "Clock Out Verification"}</h2>
+              <p>Posisikan QR branch di dalam bingkai.</p>
+              <div className="a77-camera">
+                <video ref={videoRef} playsInline muted hidden={!scanning} aria-label="Kamera pemindai QR" />
+                {!scanning && (
+                  <div className="a77-camera-placeholder">
+                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                      <path d="M8 3H3v5m13-5h5v5M3 16v5h5m13-5v5h-5M3 12h18" />
+                    </svg>
+                    <span>Camera preview</span>
+                  </div>
+                )}
+                <div className="a77-frame"><i /><i /><i /><i /><em /></div>
+              </div>
+              <p role="status">{scanMessage || "Arahkan kamera ke QR branch."}</p>
+              <div className="a77-camera-actions">
+                <button type="button" className="a77-camera-retry" onClick={() => void startScan(clockActionType)}>
+                  Enable / Retry Camera
+                </button>
+              </div>
+            </div>
+          )}
+
+          {clockFlow === "verify" && (() => {
+            const passed = !busy && !!clockPreview && clockPreview.locationValid && clockPreview.eligible;
+            const errMsg = !busy ? (error || (clockPreview && !passed ? clockPreview.message : "")) : "";
+            return (
+              <div className="a77-result">
+                <div className={`a77-result-icon ${busy ? "waiting" : passed ? "pass" : "fail"}`}>
+                  {busy ? (
+                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                      <circle cx="12" cy="12" r="9" /><path d="M12 7v5l4 2" />
+                    </svg>
+                  ) : passed ? (
+                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                      <path d="m5 12 4 4L19 6" />
+                    </svg>
+                  ) : (
+                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                      <circle cx="12" cy="12" r="9" /><path d="M12 7v6m0 4h.01" />
+                    </svg>
+                  )}
+                </div>
+                <h2>{busy ? "Verifying Location…" : passed ? "Verification Passed" : "Verification Failed"}</h2>
+                <p>{busy ? "Sistem mengambil lokasi perangkat secara otomatis." : "QR and location verification"}</p>
+                <div className="a77-ver-list">
+                  <div className="a77-ver-row">
+                    <span className={clockPreview ? "a77-green" : "a77-muted"}>
+                      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                        {clockPreview ? <path d="m5 12 4 4L19 6" /> : <><circle cx="12" cy="12" r="9" /><path d="M12 7v6m0 4h.01" /></>}
+                      </svg>
+                    </span>
+                    <div><b>QR Code</b><small>{busy ? "Checking…" : clockPreview ? "Valid QR" : (errMsg || "QR tidak valid")}</small></div>
+                  </div>
+                  <div className="a77-ver-row">
+                    <span className={clockPreview ? "a77-green" : "a77-muted"}>
+                      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                        {clockPreview ? <path d="m5 12 4 4L19 6" /> : <><circle cx="12" cy="12" r="9" /><path d="M12 7v6m0 4h.01" /></>}
+                      </svg>
+                    </span>
+                    <div><b>Branch</b><small>{clockPreview?.branchName || "—"}</small></div>
+                  </div>
+                  <div className="a77-ver-row">
+                    <span className={clockPreview ? "a77-green" : "a77-muted"}>
+                      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                        {clockPreview ? <path d="m5 12 4 4L19 6" /> : <><circle cx="12" cy="12" r="9" /><path d="M12 7v6m0 4h.01" /></>}
+                      </svg>
+                    </span>
+                    <div><b>Current Location</b><small>{busy ? "Retrieving GPS…" : clockPreview ? `${clockPreview.distanceM} m from branch · GPS ±${Math.round(clockPreview.accuracyM)} m` : "Location not verified"}</small></div>
+                  </div>
+                  <div className="a77-ver-row">
+                    <span className={passed ? "a77-green" : "a77-muted"}>
+                      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                        {passed ? <path d="m5 12 4 4L19 6" /> : <><circle cx="12" cy="12" r="9" /><path d="M12 7v6m0 4h.01" /></>}
+                      </svg>
+                    </span>
+                    <div><b>Geofence</b><small>{busy ? "Checking…" : clockPreview ? (clockPreview.locationValid ? `Within ${clockPreview.radiusM} m radius` : `Outside ${clockPreview.radiusM} m radius`) : "Not verified"}</small></div>
+                  </div>
+                </div>
+                {errMsg && <div className="a77-error" role="alert">{errMsg}</div>}
+                {busy ? (
+                  <button type="button" className="btn a77-main-btn" onClick={() => { setClockPreview(null); setError(""); setClockFlow("scan"); }}>
+                    Cancel
+                  </button>
+                ) : passed ? (
+                  <button type="button" className="btn primary a77-main-btn" disabled={busy} onClick={() => void confirmClock()}>
+                    Confirm {clockActionType === "IN" ? "Clock In" : "Clock Out"}
+                  </button>
+                ) : (
+                  <button type="button" className="btn primary a77-main-btn" onClick={() => void startScan(clockActionType)}>
+                    Try Again
+                  </button>
+                )}
+              </div>
+            );
+          })()}
+
+          {clockFlow === "success" && successRecord && (
+            <div className="a77-result">
+              <div className="a77-result-icon pass">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                  <path d="m5 12 4 4L19 6" />
+                </svg>
+              </div>
+              <h2>{successRecord.type === "IN" ? "Clock In Successful!" : "Clock Out Successful!"}</h2>
+              <p>Presensi berhasil dicatat.</p>
+              <strong className="a77-success-time">{successRecord.timeWIB}</strong>
+              <p>{successRecord.workDate} · {successRecord.branchName}</p>
+              <div className="a77-ver-list">
+                <div className="a77-ver-row">
+                  <span className="a77-green">
+                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="m5 12 4 4L19 6" /></svg>
+                  </span>
+                  <div><b>QR Verification</b><small>Passed</small></div>
+                </div>
+                <div className="a77-ver-row">
+                  <span className="a77-green">
+                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M20 10c0 6-8 11-8 11S4 16 4 10a8 8 0 0 1 16 0Z" /><circle cx="12" cy="10" r="2.5" /></svg>
+                  </span>
+                  <div><b>Location Verification</b><small>{successRecord.distanceM} m · Radius {successRecord.radiusM} m</small></div>
+                </div>
+              </div>
+              <button type="button" className="btn primary a77-main-btn" onClick={() => setClockFlow(null)}>
+                Done
+              </button>
+            </div>
+          )}
+        </section>
+      </div>
+    )}
   </main>;
 }

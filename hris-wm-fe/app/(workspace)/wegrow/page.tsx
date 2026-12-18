@@ -3,6 +3,7 @@ import Link from "next/link";
 import { useCallback, useEffect, useState } from "react";
 import { api, type User } from "@/lib/api";
 import { WeGrowStatusBadge } from "@/components/wegrow-status-badge";
+import { useIsMobile } from "@/lib/use-is-mobile";
 
 type Activity = {
   id: string;
@@ -201,6 +202,7 @@ export default function WeGrowPage() {
   const activePeriod = summary?.period ?? null;
   const canSubmitPeriod = activePeriod ? activePeriod.canSubmit : false;
   const eligibleActivities = activities.filter(isClaimable);
+  const isMobile = useIsMobile();
   const canHRWeGrow = Boolean(
     user?.roles?.includes("superadmin") ||
     user?.permissions?.some((p) =>
@@ -747,7 +749,7 @@ export default function WeGrowPage() {
         </div>
       )}
 
-      {canHRWeGrow && (
+      {canHRWeGrow && !isMobile && (
         <div className="wg-workspace-tabs" role="tablist" aria-label="WeGrow workspace">
           <Link href="/wegrow" role="tab" aria-selected="true" className="active">
             My WeGrow

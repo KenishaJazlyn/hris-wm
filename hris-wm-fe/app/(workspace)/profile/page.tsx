@@ -48,7 +48,7 @@ export default function ProfilePage() {
           Akun {data?.account?.email ? `(${data.account.email})` : ""} belum terhubung ke data karyawan di Employee Directory.
         </EmptyState>
       ) : (
-        <EmployeeProfileView employee={data.employee} mode="self" />
+        <EmployeeProfileView employee={data.employee} account={data.account} mode="self" />
       )}
     </>
   );

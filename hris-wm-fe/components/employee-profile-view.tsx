@@ -1,9 +1,12 @@
 "use client";
 
 import Link from "next/link";
+import { useRouter } from "next/navigation";
 import type { ReactNode } from "react";
 import { useMemo, useState } from "react";
 import { AdminIcon, EmptyState } from "@/components/admin-ui";
+import { api } from "@/lib/api";
+import { useIsMobile } from "@/lib/use-is-mobile";
 
 export type RecordKey = "family" | "emergency" | "formal" | "informal" | "experience" | "additional";
 export type ProfileRecord = Record<string, string>;
@@ -102,6 +105,7 @@ function historySummary(details: unknown) {
 
 export function EmployeeProfileView({
   employee,
+  account,
   mode,
   permissions = [],
   busy = false,
@@ -110,6 +114,7 @@ export function EmployeeProfileView({
   onRemoveRecord,
 }: {
   employee: EmployeeProfile;
+  account?: { email?: string; roles?: string[] };
   mode: "self" | "directory";
   permissions?: string[];
   busy?: boolean;
@@ -117,9 +122,21 @@ export function EmployeeProfileView({
   onOpenRecord?: (section: RecordKey, index?: number) => void;
   onRemoveRecord?: (section: RecordKey, index: number) => void;
 }) {
+  const router = useRouter();
+  const isMobile = useIsMobile();
   const [section, setSection] = useState<MainSection>("personal");
   const [personalTab, setPersonalTab] = useState<"basic" | "family" | "emergency">("basic");
   const [educationTab, setEducationTab] = useState<"formal" | "informal" | "experience">("formal");
+  const [mobileDetailOpen, setMobileDetailOpen] = useState(false);
+  const [signingOut, setSigningOut] = useState(false);
+
+  async function handleSignOut() {
+    if (signingOut) return;
+    setSigningOut(true);
+    try { await api("auth/logout", "POST", {}); } catch { /* ignore */ }
+    router.replace("/login");
+    router.refresh();
+  }
 
   const allowed = (permission: string) => permissions.includes("user.manage") || permissions.includes(`directory.employees.${permission}`);
   const isSelf = mode === "self";
@@ -138,7 +155,7 @@ export function EmployeeProfileView({
     ...(isSelf || canEdit || canViewPersonal ? [{ key: "employment" as const, label: "Employment", icon: "assign" as const }] : []),
     ...(canViewPersonal ? [{ key: "education" as const, label: "Education & Experience", icon: "pages" as const }, { key: "additional" as const, label: "Additional Info", icon: "categories" as const }] : []),
     ...(canViewPayroll ? [{ key: "payroll" as const, label: "Payroll Information", icon: "settings" as const }] : []),
-    ...(isSelf || canEdit ? [{ key: "wegrow" as const, label: "We Grow", icon: "sprout" as const }, ...(!isSelf ? [{ key: "account" as const, label: "Account Access", icon: "assign" as const }] : []), { key: "history" as const, label: "History", icon: "clock" as const }] : []),
+    ...(isSelf || canEdit ? [{ key: "wegrow" as const, label: "We Grow", icon: "sprout" as const }, { key: "account" as const, label: "Account Access", icon: "assign" as const }, { key: "history" as const, label: "History", icon: "clock" as const }] : []),
   ];
 
   const canLinkManager = !isSelf && !!employee.managerId && !!employee.managerName;
@@ -192,7 +209,81 @@ export function EmployeeProfileView({
     <div className="employee-detail-page employee-profile-page">
       {topBar}
       {hasPrivateAccess ? (
-        <div className="employee-profile-layout">
+        <div className={`employee-profile-layout${isSelf ? ` v83-self-profile ${mobileDetailOpen ? "v84-detail-open" : "v84-menu-open"}` : ""}`}>
+          {isSelf && (
+            <div className="v84-profile-menu">
+              <section className="v84-profile-summary">
+                <span className="employee-profile-avatar">{initials(employee.fullName) ?? <AdminIcon name="users" />}</span>
+                <div className="v84-summary-text">
+                  <h2>{employee.fullName}</h2>
+                  <p>{employee.position || "Posisi belum ditentukan"} · {employee.branchName || "—"}</p>
+                  <small>{employee.employeeCode}</small>
+                  <span className={`employee-profile-status ${active ? "is-active" : ""}`}>{employee.employmentStatus}</span>
+                </div>
+              </section>
+              {navItems.some(item => ["personal", "employment", "education", "additional"].includes(item.key)) && (
+                <section className="v84-menu-section">
+                  <h2>General Information</h2>
+                  <div className="v84-menu-list">
+                    {navItems.filter(item => ["personal", "employment", "education", "additional"].includes(item.key)).map(item => (
+                      <button
+                        key={item.key}
+                        type="button"
+                        className="v84-profile-link"
+                        onClick={() => {
+                          setSection(item.key);
+                          setPersonalTab("basic");
+                          setEducationTab("formal");
+                          setMobileDetailOpen(true);
+                          window.scrollTo(0, 0);
+                        }}
+                      >
+                        <AdminIcon name={item.icon} />
+                        <span>{item.label}</span>
+                        <svg className="v84-chevron" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" aria-hidden="true"><path d="m9 18 6-6-6-6" /></svg>
+                      </button>
+                    ))}
+                  </div>
+                </section>
+              )}
+              {navItems.some(item => ["payroll", "wegrow", "account", "history"].includes(item.key)) && (
+                <section className="v84-menu-section">
+                  <h2>Other Information</h2>
+                  <div className="v84-menu-list">
+                    {navItems.filter(item => ["payroll", "wegrow", "account", "history"].includes(item.key)).map(item => (
+                      <button
+                        key={item.key}
+                        type="button"
+                        className="v84-profile-link"
+                        onClick={() => {
+                          setSection(item.key);
+                          setMobileDetailOpen(true);
+                          window.scrollTo(0, 0);
+                        }}
+                      >
+                        <AdminIcon name={item.icon} />
+                        <span>{item.label}</span>
+                        <svg className="v84-chevron" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" aria-hidden="true"><path d="m9 18 6-6-6-6" /></svg>
+                      </button>
+                    ))}
+                  </div>
+                </section>
+              )}
+              <section className="v84-menu-section">
+                <div className="v84-menu-list">
+                  <button
+                    type="button"
+                    className="v84-profile-link v91-signout"
+                    disabled={signingOut}
+                    onClick={() => void handleSignOut()}
+                  >
+                    <AdminIcon name="logout" />
+                    <span>{signingOut ? "Signing out…" : "Sign out"}</span>
+                  </button>
+                </div>
+              </section>
+            </div>
+          )}
           <aside className="panel employee-profile-sidebar">
             <div className="employee-profile-identity">
               <span className="employee-profile-avatar">{initials(employee.fullName) ?? <AdminIcon name="users" />}</span>
@@ -214,6 +305,19 @@ export function EmployeeProfileView({
             </div>
           </aside>
           <main className="panel employee-profile-main">
+            {isSelf && (
+              <button
+                type="button"
+                className="v84-profile-back"
+                onClick={() => {
+                  setMobileDetailOpen(false);
+                  window.scrollTo(0, 0);
+                }}
+              >
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="m12 19-7-7 7-7M5 12h14" /></svg>
+                My Profile
+              </button>
+            )}
             {section === "personal" && (
               <>
                 <h1>Personal</h1>
@@ -276,10 +380,20 @@ export function EmployeeProfileView({
                 </div>
               </>
             )}
-            {section === "account" && !isSelf && (
+            {section === "account" && (
               <>
                 <h1>Account Access</h1>
-                {employee.accountAccess ? (
+                {isSelf ? (
+                  profileSection("Account Information", {
+                    "Employee ID": employee.employeeCode,
+                    "Corporate Email": account?.email || employee.email,
+                    "Account Status": employee.accountAccess?.status || "Active",
+                    "Assigned Roles":
+                      (account?.roles ?? employee.accountAccess?.roles ?? [])
+                        .map((r) => r.split(/[_\s-]+/).filter(Boolean).map((p) => p[0].toUpperCase() + p.slice(1)).join(" "))
+                        .join(", ") || "Employee",
+                  })
+                ) : employee.accountAccess ? (
                   <>
                     {profileSection("Account Information", { accountId: employee.accountAccess.id, accountStatus: employee.accountAccess.status, activationStatus: employee.accountAccess.activationStatus, companyEmail: employee.email, systemManaged: employee.accountAccess.systemManaged })}
                     <section className="employee-profile-data"><h2>Assigned Roles</h2><div className="employee-profile-role-list">{employee.accountAccess.roles.length ? employee.accountAccess.roles.map(role => <span className="chip" key={role}>{role}</span>) : <p>Belum ada role.</p>}</div></section>
@@ -306,6 +420,15 @@ export function EmployeeProfileView({
             )}
           </main>
         </div>
+      ) : isMobile ? (
+        <section className="panel employee-public-profile">
+          <h1>{employee.fullName}</h1>
+          <div className="wg64-public-facts">
+            <div className="wg64-fact"><small>Divisi</small><b>{display(employee.department)}</b></div>
+            <div className="wg64-fact"><small>Email</small><b>{display(employee.email)}</b></div>
+          </div>
+          <p className="wg64-public-note">Informasi karyawan lainnya hanya tersedia bagi HR / Administrator berwenang.</p>
+        </section>
       ) : (
         <section className="panel employee-public-profile">
           <div className="employee-public-heading"><span className="employee-profile-avatar">{initials(employee.fullName) ?? <AdminIcon name="users" />}</span><div><h1>{employee.fullName}</h1><p>{employee.position || "Posisi belum ditentukan"}</p></div></div>

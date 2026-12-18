@@ -6,6 +6,7 @@ import { useEffect, useState } from "react";
 import { AdminIcon } from "@/components/admin-ui";
 import { WMBrand } from "@/components/wm-brand";
 import { api, type Notification, type User } from "@/lib/api";
+import { useIsMobile } from "@/lib/use-is-mobile";
 
 const serviceLinks = [
   { slug: "manpower", label: "Manpower Request", icon: "pages" },
@@ -52,6 +53,7 @@ export function Workspace({ children }: { children: React.ReactNode }) {
   const router = useRouter();
   const pathname = usePathname();
   const reviewView = useSearchParams().get("view") === "review";
+  const isMobile = useIsMobile();
 
   useEffect(() => {
     try { setCollapsed(window.localStorage.getItem("wm-sidebar-collapsed") === "true"); }
@@ -158,8 +160,12 @@ export function Workspace({ children }: { children: React.ReactNode }) {
       ? "People Space"
       : pathname === "/profile"
         ? "My Profile"
-        : pathname === "/attendance"
-          ? "Attendance"
+        : pathname.startsWith("/directory")
+          ? "Employee Directory"
+          : pathname.startsWith("/manpower")
+            ? "Manpower Request"
+            : pathname === "/attendance"
+              ? "Attendance"
           : pathname.startsWith("/admin/shift-configuration")
             ? "Shift Configuration"
         : pathname === "/my-requests"
@@ -242,6 +248,15 @@ export function Workspace({ children }: { children: React.ReactNode }) {
         ? (can("wegrow.read_verification_queue") || can("wegrow.verify") || can("wegrow.configure") ? null : "wegrow.read_verification_queue")
         : null;
   const unauthorized = (pathname === "/manpower/new" && (!(user.roles ?? []).includes("line_manager") || !can("manpower.create"))) || (requiredPermission !== null && !can(requiredPermission));
+  const isAdminAccount = roles.includes("superadmin");
+  const isDesktopOnlyOnMobile =
+    isMobile &&
+    (pathname.startsWith("/admin") ||
+      pathname.startsWith("/wegrow/review") ||
+      pathname === "/directory/new" ||
+      /^\/directory\/[^/]+\/edit$/.test(pathname) ||
+      ((pathname.startsWith("/manpower") || pathname === "/services/manpower") &&
+        (reviewView || !roles.includes("line_manager"))));
   const firstName = user.name.trim().split(/\s+/)[0] || "User";
   const mobileGreeting = primaryRole === "superadmin" ? "Welcome, Superadmin" : `Hi, ${firstName}!`;
   const isHomeRoute = pathname === "/home";
@@ -299,6 +314,7 @@ export function Workspace({ children }: { children: React.ReactNode }) {
                 <span aria-hidden="true">/</span>
                 <strong>{activeLabel}</strong>
               </div>
+              <span className="v99-page-title">{activeLabel}</span>
             </div>
             <div className="admin-topbar-actions">
               <div className="admin-notifications">
@@ -388,14 +404,47 @@ export function Workspace({ children }: { children: React.ReactNode }) {
           </header>
           <main id="admin-content" className="admin-main" tabIndex={-1}>
             <div className="admin-page" key={pathname}>
-              {unauthorized ? <UnauthorizedPage /> : children}
+              {unauthorized ? <UnauthorizedPage /> : isDesktopOnlyOnMobile ? <DesktopOnlyPage /> : children}
             </div>
           </main>
         </div>
       </div>
-      <nav className="mobile-bottom-nav" aria-label="Navigasi utama">
-        {navigation.filter((item) => primaryRole === "superadmin" || primaryRole === "hr_staff" || primaryRole === "line_manager" ? ["/directory", "/manpower", "/attendance", "/wegrow"].includes(item.href) : ["/directory", "/profile", "/attendance", "/wegrow"].includes(item.href)).map((item) => <Link key={item.href} href={item.href} aria-current={isActive(item.href) ? "page" : undefined}><AdminIcon name={item.icon} /><span>{item.label}</span></Link>)}
-      </nav>
+      {isAdminAccount ? (
+        <nav className="mobile-bottom-nav is-admin-nav" aria-label="Navigasi utama">
+          <Link href="/home" aria-current={pathname === "/home" ? "page" : undefined}>
+            <AdminIcon name="home" />
+            <span>Home</span>
+          </Link>
+          <button
+            type="button"
+            className={mobile || pathname !== "/home" ? "is-active" : undefined}
+            aria-expanded={mobile}
+            onClick={() => setMobile(true)}
+          >
+            <AdminIcon name="menu" />
+            <span>Menu</span>
+          </button>
+        </nav>
+      ) : (
+        <nav className="mobile-bottom-nav" aria-label="Navigasi utama">
+          <Link href="/home" aria-current={pathname === "/home" ? "page" : undefined}>
+            <AdminIcon name="home" />
+            <span>Home</span>
+          </Link>
+          <Link href="/attendance" aria-current={isActive("/attendance") ? "page" : undefined}>
+            <AdminIcon name="clock" />
+            <span>Attendance</span>
+          </Link>
+          <Link href="/wegrow" aria-current={isActive("/wegrow") ? "page" : undefined}>
+            <AdminIcon name="sprout" />
+            <span>WeGrow</span>
+          </Link>
+          <Link href="/profile" aria-current={isActive("/profile") ? "page" : undefined}>
+            <AdminIcon name="person" />
+            <span>Profile</span>
+          </Link>
+        </nav>
+      )}
       {mobile && (
         <>
           <button
@@ -418,6 +467,21 @@ export function Workspace({ children }: { children: React.ReactNode }) {
         </>
       )}
     </div>
+  );
+}
+
+export function DesktopOnlyPage() {
+  return (
+    <section className="desktop-only-notice" role="status">
+      <h2>Tersedia di Desktop</h2>
+      <p>
+        Halaman manajemen dan administrasi ini hanya tersedia pada tampilan
+        desktop.
+      </p>
+      <Link className="btn primary" href="/home">
+        Kembali ke Home
+      </Link>
+    </section>
   );
 }
 

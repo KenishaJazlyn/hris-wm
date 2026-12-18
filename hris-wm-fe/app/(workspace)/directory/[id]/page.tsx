@@ -148,7 +148,7 @@ export default function EmployeeDetailPage() {
         topBar={
           <div className="employee-profile-top">
             <Link className="btn" href="/directory">← Kembali ke Directory</Link>
-            <div className="employee-detail-actions">
+            <div className="employee-detail-actions directory-admin-only">
               {canEdit && <Link className="btn primary" href={`/directory/${employee.id}/edit`}>Edit Employee</Link>}
               {active && !pendingTransfer && allowed("transfer_branch") && <button className="btn" type="button" onClick={() => setAction("transfer")}>Transfer Branch</button>}
               {active && !employee.resignDate && allowed("resign") && <button className="btn danger" type="button" onClick={() => setAction("resign")}>Update Status</button>}

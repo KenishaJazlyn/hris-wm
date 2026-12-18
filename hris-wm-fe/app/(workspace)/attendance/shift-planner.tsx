@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { AdminIcon, ConfirmationModal, EmptyState } from "@/components/admin-ui";
+import { ConfirmationModal, EmptyState } from "@/components/admin-ui";
 import { useToast } from "@/components/toast";
 import { api } from "@/lib/api";
 import type { Shift, ShiftPeriod } from "./page";
@@ -17,6 +17,17 @@ type Props = {
   act: (operation: () => Promise<unknown>, success: string) => Promise<boolean>;
 };
 const csvCell = (value: string) => '"' + value.replaceAll('"', '""') + '"';
+const SHIFT_PALETTE = [
+  { bg: "#e4f4eb", fg: "#236a4c", border: "#bfe3cf" },
+  { bg: "#e9e5fa", fg: "#5941a0", border: "#d3cbf3" },
+  { bg: "#e4effc", fg: "#1f5aa6", border: "#c4d9f5" },
+  { bg: "#fff1dc", fg: "#9a5a12", border: "#f5d9ad" },
+  { bg: "#fde7ee", fg: "#a23a5c", border: "#f5c6d5" },
+  { bg: "#e0f5f5", fg: "#1d6f72", border: "#b8e3e4" },
+  { bg: "#f3ecdf", fg: "#7a5a2c", border: "#e3d3b6" },
+  { bg: "#eceffe", fg: "#3f4fb0", border: "#cfd5f8" },
+];
+const OFF_COLOR = { bg: "#e9edf3", fg: "#58677c", border: "#d6dde7" };
 
 function parseCSV(raw: string) {
   const input = raw.replace(/^\uFEFF/, "").trim();
@@ -81,6 +92,16 @@ export function ShiftPlanner({ month, setMonth, branches, employees, shifts, per
   const lookup = (employee: Employee, date: string) => byDate.get(employee.id + "|" + date);
   const shiftType = (shift?: Shift) => shift && types.find(type => shift.off ? type.off : !type.off && type.start === shift.start && type.end === shift.end);
   const editable = (employee: Employee, date: string) => canEdit && !busy && date >= today && (!employee.joinDate || date >= employee.joinDate) && !!employee.branchId;
+  const colorFor = (type?: ShiftType) => {
+    if (!type) return undefined;
+    if (type.off) return OFF_COLOR;
+    const index = types.filter(item => !item.off).findIndex(item => item.code === type.code);
+    return SHIFT_PALETTE[(index < 0 ? 0 : index) % SHIFT_PALETTE.length];
+  };
+  const colorStyle = (type?: ShiftType): React.CSSProperties | undefined => {
+    const color = colorFor(type);
+    return color ? { background: color.bg, color: color.fg, borderColor: color.border } : undefined;
+  };
 
   function download() {
     const lines = [header, ...scoped.map(employee => [employee.id, /^[=+\-@]/.test(employee.name) ? "'" + employee.name : employee.name, ...dates.map(date => date >= today && (!employee.joinDate || date >= employee.joinDate) ? shiftType(lookup(employee, date))?.code ?? "" : "")]), ["# Legend", ...types.map(type => `${type.code}=${type.name}${type.off ? " (Off)" : ` (${type.start}-${type.end})`}`)]];
@@ -144,9 +165,10 @@ export function ShiftPlanner({ month, setMonth, branches, employees, shifts, per
     const label = type?.code ?? (existing ? existing.start + "–" + existing.end : "–");
     const title = employee.name + " · " + date + " · " + (type?.name ?? label);
     const content = <>{showDay && <b>{Number(date.slice(-2))}</b>}<span>{label}</span></>;
+    const style = colorStyle(type);
     return editable(employee, date)
-      ? <button type="button" className="attendance-shift-cell" aria-label={title} title={title} onClick={() => setEdit({ employee, date, code: type?.code ?? "" })}>{content}</button>
-      : <div className="attendance-shift-cell is-readonly" title={title}>{content}</div>;
+      ? <button type="button" className={`attendance-shift-cell${type ? " has-shift" : ""}`} style={style} aria-label={title} title={title} onClick={() => setEdit({ employee, date, code: type?.code ?? "" })}>{content}</button>
+      : <div className={`attendance-shift-cell is-readonly${type ? " has-shift" : ""}`} style={style} title={title}>{content}</div>;
   }
 
   return <section className="panel attendance-planner">
@@ -154,7 +176,7 @@ export function ShiftPlanner({ month, setMonth, branches, employees, shifts, per
     <div className="attendance-actions attendance-filters">
       <label>Period<input type="month" value={month} onChange={event => event.target.value && setMonth(event.target.value)} /></label>
       <label>Branch<select value={branch} onChange={event => { setBranch(event.target.value); setEmployeeId(""); setPage(1); }}><option value="">All branches</option>{monthly.map(item => <option key={item.id} value={item.id}>{item.name}</option>)}</select></label>
-      <label className="ga-search"><AdminIcon name="search" /><input placeholder="Cari karyawan..." aria-label="Cari karyawan" value={query} onChange={event => { setQuery(event.target.value); setPage(1); }} /></label>
+      <label className="ga-search">Search<input placeholder="Cari karyawan..." aria-label="Cari karyawan" value={query} onChange={event => { setQuery(event.target.value); setPage(1); }} /></label>
     </div>
     {canEdit && <div className="attendance-actions">
       <button className="btn" disabled={!scoped.length || !types.length || busy} onClick={download}>Download Template</button>
@@ -164,7 +186,7 @@ export function ShiftPlanner({ month, setMonth, branches, employees, shifts, per
     {canEdit && !scoped.length && <p className="muted" role="status">{!monthly.length ? "Belum ada cabang aktif dengan Monthly Schedule." : "Belum ada employee aktif pada periode tersebut."}</p>}
     {periods.some(item => item.month.startsWith(month) && item.status === "Published" && item.version > item.publishedVersion && (!branch || item.branchId === branch)) && <p className="attendance-alert" role="status">Ada revisi draft. My Shift dan attendance tetap memakai versi published sebelumnya sampai re-publish.</p>}
     <p className="muted">Pilih All branches untuk mengunduh atau mengunggah CSV seluruh cabang Monthly Schedule. Isi kode shift pada tanggal yang ingin disimpan; kosongkan tanggal lainnya. Klik tanggal untuk mengubah draft.</p>
-    <div className="attendance-legend">{types.map(type => <span key={type.code}><b>{type.code}</b> {type.name}{type.off ? "" : " " + type.start + "–" + type.end}</span>)}</div>
+    <div className="attendance-legend">{types.map(type => <span key={type.code}><b className="attendance-legend-code" style={colorStyle(type)}>{type.code}</b> {type.name}{type.off ? "" : " " + type.start + "–" + type.end}</span>)}</div>
     {(error || actionError) && !upload && !edit && <p className="form-error" role="alert">{error || actionError}</p>}
     {visible.length ? <>
       <div className="table-scroll attendance-matrix"><table><thead><tr><th>Employee</th>{dates.map(date => <th key={date}>{Number(date.slice(-2))}<small>{new Intl.DateTimeFormat("id-ID", { weekday: "short", timeZone: "UTC" }).format(new Date(date))}</small></th>)}</tr></thead>

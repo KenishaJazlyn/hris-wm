@@ -265,7 +265,6 @@ export default function ManpowerPage() {
                     <th>Urgency</th>
                     <th>Status</th>
                     <th>Submitted</th>
-                    <th>Action</th>
                   </tr>
                 </thead>
                 <tbody>
@@ -311,15 +310,6 @@ export default function ManpowerPage() {
                         {x.submittedAt
                           ? new Date(x.submittedAt).toLocaleDateString("id-ID")
                           : "-"}
-                      </td>
-                      <td>
-                        <a
-                          className="btn sm"
-                          href={`/manpower/${x.id}${reviewView ? "?view=review" : ""}`}
-                          onClick={(event) => event.stopPropagation()}
-                        >
-                          {reviewView && x.approvalStatus === "Not Reviewed Yet" ? "Review" : "Detail"}
-                        </a>
                       </td>
                     </tr>
                   ))}
