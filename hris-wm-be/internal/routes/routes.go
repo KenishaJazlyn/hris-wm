@@ -1127,10 +1127,21 @@ func manpowerRecruitment(c *gin.Context, a *auth.Service, id string) {
 		writeError(c, err)
 		return
 	}
+	notifyStatus := to
+	if p.Action == "continue" {
+		notifyStatus = "Resumed"
+	}
+	if m.OwnerID != "" && notifyStatus != "" {
+		if _, err = tx.ExecContext(c, `INSERT INTO notifications(id,user_id,notification_type,title,body,target_path) VALUES($1,$2,'manpower_update','Status manpower request diperbarui',$3,$4)`, ksuid.New().String(), m.OwnerID, notificationBody("Manpower Request", m.RequestNumber+" untuk posisi "+m.Position, notifyStatus, u.Name, p.Reason), "/manpower/"+m.ID); err != nil {
+			writeError(c, err)
+			return
+		}
+	}
 	if err = tx.Commit(); err != nil {
 		writeError(c, err)
 		return
 	}
+	broadcastNotification()
 	m, _ = scanManpower(c, a, id)
 	ok(c, m)
 }
