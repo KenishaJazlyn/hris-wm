@@ -798,13 +798,13 @@ func attendanceCreateCorrection(c *gin.Context, a *auth.Service) {
 		return
 	}
 	var duplicate bool
-	err = a.DB.QueryRowContext(c, `SELECT EXISTS(SELECT 1 FROM attendance_events WHERE employee_id=$1 AND work_date=$2 AND event_type=$3) OR EXISTS(SELECT 1 FROM attendance_corrections WHERE employee_id=$1 AND work_date=$2 AND event_type=$3 AND status IN ('Pending','Approved'))`, u.ID, p.WorkDate, p.Type).Scan(&duplicate)
+	err = a.DB.QueryRowContext(c, `SELECT EXISTS(SELECT 1 FROM attendance_corrections WHERE employee_id=$1 AND work_date=$2 AND event_type=$3 AND status IN ('Pending','Approved'))`, u.ID, p.WorkDate, p.Type).Scan(&duplicate)
 	if err != nil {
 		writeError(c, err)
 		return
 	}
 	if duplicate {
-		fail(c, 409, "Presensi atau koreksi untuk jenis ini sudah ada.")
+		fail(c, 409, "Koreksi untuk jenis ini sudah diajukan atau disetujui.")
 		return
 	}
 	oppositeType := "OUT"
@@ -922,13 +922,13 @@ func attendanceCreateCorrectionsBatch(c *gin.Context, a *auth.Service) {
 	}
 	for _, entry := range p.Entries {
 		var duplicate bool
-		err = tx.QueryRowContext(c, `SELECT EXISTS(SELECT 1 FROM attendance_events WHERE employee_id=$1 AND work_date=$2 AND event_type=$3) OR EXISTS(SELECT 1 FROM attendance_corrections WHERE employee_id=$1 AND work_date=$2 AND event_type=$3 AND status IN ('Pending','Approved'))`, u.ID, p.WorkDate, entry.Type).Scan(&duplicate)
+		err = tx.QueryRowContext(c, `SELECT EXISTS(SELECT 1 FROM attendance_corrections WHERE employee_id=$1 AND work_date=$2 AND event_type=$3 AND status IN ('Pending','Approved'))`, u.ID, p.WorkDate, entry.Type).Scan(&duplicate)
 		if err != nil {
 			writeError(c, err)
 			return
 		}
 		if duplicate {
-			fail(c, 409, "Presensi atau koreksi untuk Clock In/Out sudah ada.")
+			fail(c, 409, "Koreksi untuk Clock In/Out sudah diajukan atau disetujui.")
 			return
 		}
 	}

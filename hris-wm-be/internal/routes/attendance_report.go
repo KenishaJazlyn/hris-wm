@@ -119,11 +119,11 @@ func attendanceReport(c *gin.Context, a *auth.Service) {
 	}
 	rows, err := a.DB.QueryContext(c, `SELECT s.employee_id,u.name,s.work_date::text,s.branch_id,b.name,
  COALESCE(to_char(s.start_time,'HH24:MI'),''),COALESCE(to_char(s.end_time,'HH24:MI'),''),s.is_off,
- COALESCE((SELECT to_char(e.occurred_at AT TIME ZONE 'Asia/Jakarta','HH24:MI') FROM attendance_events e WHERE e.employee_id=s.employee_id AND e.work_date=s.work_date AND e.event_type='IN' LIMIT 1),
-          (SELECT to_char(x.requested_time,'HH24:MI') FROM attendance_corrections x WHERE x.employee_id=s.employee_id AND x.work_date=s.work_date AND x.event_type='IN' AND x.status='Approved' LIMIT 1),''),
- COALESCE((SELECT to_char(e.occurred_at AT TIME ZONE 'Asia/Jakarta','HH24:MI') FROM attendance_events e WHERE e.employee_id=s.employee_id AND e.work_date=s.work_date AND e.event_type='OUT' LIMIT 1),
-          (SELECT to_char(x.requested_time,'HH24:MI') FROM attendance_corrections x WHERE x.employee_id=s.employee_id AND x.work_date=s.work_date AND x.event_type='OUT' AND x.status='Approved' LIMIT 1),''),
- COALESCE((SELECT to_char(e.occurred_at AT TIME ZONE 'Asia/Jakarta','YYYY-MM-DD') FROM attendance_events e WHERE e.employee_id=s.employee_id AND e.work_date=s.work_date AND e.event_type='OUT' LIMIT 1),'')
+ COALESCE((SELECT to_char(x.requested_time,'HH24:MI') FROM attendance_corrections x WHERE x.employee_id=s.employee_id AND x.work_date=s.work_date AND x.event_type='IN' AND x.status='Approved' LIMIT 1),
+          (SELECT to_char(e.occurred_at AT TIME ZONE 'Asia/Jakarta','HH24:MI') FROM attendance_events e WHERE e.employee_id=s.employee_id AND e.work_date=s.work_date AND e.event_type='IN' LIMIT 1),''),
+ COALESCE((SELECT to_char(x.requested_time,'HH24:MI') FROM attendance_corrections x WHERE x.employee_id=s.employee_id AND x.work_date=s.work_date AND x.event_type='OUT' AND x.status='Approved' LIMIT 1),
+          (SELECT to_char(e.occurred_at AT TIME ZONE 'Asia/Jakarta','HH24:MI') FROM attendance_events e WHERE e.employee_id=s.employee_id AND e.work_date=s.work_date AND e.event_type='OUT' LIMIT 1),''),
+ CASE WHEN EXISTS(SELECT 1 FROM attendance_corrections x WHERE x.employee_id=s.employee_id AND x.work_date=s.work_date AND x.event_type='OUT' AND x.status='Approved') THEN '' ELSE COALESCE((SELECT to_char(e.occurred_at AT TIME ZONE 'Asia/Jakarta','YYYY-MM-DD') FROM attendance_events e WHERE e.employee_id=s.employee_id AND e.work_date=s.work_date AND e.event_type='OUT' LIMIT 1),'') END
  FROM attendance_effective_shifts s JOIN users u ON u.id=s.employee_id JOIN branches b ON b.id=s.branch_id
  WHERE s.work_date >= $1::date AND s.work_date < $2::date AND ($3='' OR s.branch_id=$3)
  ORDER BY s.work_date,u.name LIMIT 10000`, month+"-01", end, branch)

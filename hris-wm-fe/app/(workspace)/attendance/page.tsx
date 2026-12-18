@@ -95,8 +95,8 @@ function AttendanceHistoryCalendar({
     const pendingList = corrections.filter(item => item.workDate === day && item.status === "Pending");
     const hasIn = !!inEvent || !!approvedIn;
     const hasOut = !!outEvent || !!approvedOut;
-    const inTime = inEvent ? formatTime(inEvent.at) : approvedIn ? approvedIn.requestedTime : "";
-    const outTime = outEvent ? formatTime(outEvent.at) : approvedOut ? approvedOut.requestedTime : "";
+    const inTime = approvedIn ? approvedIn.requestedTime : inEvent ? formatTime(inEvent.at) : "";
+    const outTime = approvedOut ? approvedOut.requestedTime : outEvent ? formatTime(outEvent.at) : "";
 
     let completeness: "complete" | "incomplete" | "none" | "future" = "none";
     let visual: "complete" | "incomplete" | "pending" | "off" | "absent" | "none" | "future" = "none";
