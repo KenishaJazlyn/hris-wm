@@ -1,5 +1,55 @@
 "use client";
-import { useEffect,useState } from "react";
-import { api,type User } from "@/lib/api";
+
+import { useCallback, useEffect, useState } from "react";
+import { EmptyState, LoadingState } from "@/components/admin-ui";
+import { EmployeeProfileView, type EmployeeProfile } from "@/components/employee-profile-view";
 import { PageHeading } from "@/components/workspace";
-export default function ProfilePage(){const [user,setUser]=useState<User|null>(null);const [error,setError]=useState("");useEffect(()=>{api<User>("me").then(setUser).catch(e=>setError((e as Error).message));},[]);return <><PageHeading eyebrow="MY ACCOUNT" title="My Profile" description="Informasi akun yang digunakan untuk mengakses People Space."/>{error?<div className="state-panel error-panel">{error}</div>:!user?<div className="table-skeleton"/>:<section className="panel profile-panel"><div className="profile-heading"><span className="avatar large">{user.name.split(/\s+/).map(x=>x[0]).slice(0,2).join("").toUpperCase()}</span><div><h2>{user.name}</h2><p>{user.email}</p></div><span className="status-pill">{user.status}</span></div><div className="profile-fields"><div><small>Nama lengkap</small><strong>{user.name}</strong></div><div><small>Email perusahaan</small><strong>{user.email}</strong></div><div><small>Divisi</small><strong>{user.department||"Belum diatur"}</strong></div><div><small>Roles</small><strong>{user.roles.join(", ")}</strong></div></div><p className="muted profile-note">Perubahan profil dikelola oleh administrator.</p></section>}</>}
+import { api, type User } from "@/lib/api";
+
+type SelfProfileResponse = {
+  linked: boolean;
+  account: User;
+  employee: EmployeeProfile | null;
+};
+
+export default function ProfilePage() {
+  const [data, setData] = useState<SelfProfileResponse | null>(null);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState("");
+
+  const load = useCallback(async () => {
+    setLoading(true);
+    setError("");
+    try {
+      setData(await api<SelfProfileResponse>("me/profile"));
+    } catch (cause) {
+      setError((cause as Error).message);
+    } finally {
+      setLoading(false);
+    }
+  }, []);
+
+  useEffect(() => {
+    void load();
+  }, [load]);
+
+  return (
+    <>
+      <PageHeading eyebrow="MY ACCOUNT" title="My Profile" description="Data personal dan kepegawaian milik Anda (read-only)." />
+      {loading ? (
+        <LoadingState label="Memuat profil Anda…" />
+      ) : error ? (
+        <div className="state-panel error-panel" role="alert">
+          <p>{error}</p>
+          <button type="button" className="btn" onClick={() => void load()}>Coba Lagi</button>
+        </div>
+      ) : !data?.linked || !data.employee ? (
+        <EmptyState title="Profil karyawan belum terhubung">
+          Akun {data?.account?.email ? `(${data.account.email})` : ""} belum terhubung ke data karyawan di Employee Directory.
+        </EmptyState>
+      ) : (
+        <EmployeeProfileView employee={data.employee} mode="self" />
+      )}
+    </>
+  );
+}

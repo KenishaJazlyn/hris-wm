@@ -165,6 +165,7 @@ func New(a *auth.Service, origins []string) *gin.Engine {
 		}
 		ok(c, u)
 	})
+	secured.GET("/me/profile", func(c *gin.Context) { directorySelfProfile(c, a) })
 	secured.GET("/home", func(c *gin.Context) {
 		u, _ := current(c)
 		if !a.Can(u, "home.view") {

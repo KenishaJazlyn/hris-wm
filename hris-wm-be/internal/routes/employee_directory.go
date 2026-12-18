@@ -532,6 +532,59 @@ func directoryDetail(c *gin.Context, a *auth.Service) {
 	ok(c, e)
 }
 
+func directorySelfProfile(c *gin.Context, a *auth.Service) {
+	u, _ := current(c)
+	if !a.Can(u, "profile.read_self") {
+		fail(c, 403, "Akses tidak diizinkan.")
+		return
+	}
+	query := `SELECT ` + directoryColumns + ` FROM employee_directory d LEFT JOIN branches b ON b.id=d.branch_id WHERE d.linked_user_id=$1 AND d.deleted_at IS NULL`
+	e, err := scanDirectoryEmployee(a.DB.QueryRowContext(c, query, u.ID))
+	if err == sql.ErrNoRows {
+		ok(c, gin.H{"linked": false, "account": u, "employee": nil})
+		return
+	}
+	if err != nil {
+		writeError(c, err)
+		return
+	}
+	records, err := loadDirectoryProfileRecords(c, a.DB, e.ID)
+	if err != nil {
+		writeError(c, err)
+		return
+	}
+	e.Personal, err = mergeDirectoryProfileRecords(e.Personal, records)
+	if err != nil {
+		writeError(c, err)
+		return
+	}
+	if e.ManagerID != nil {
+		_ = a.DB.QueryRowContext(c, `SELECT full_name FROM employee_directory WHERE id=$1 AND deleted_at IS NULL`, *e.ManagerID).Scan(&e.ManagerName)
+	}
+	wgPeriod, err := loadWegrowPeriod(c, a.DB, wegrowNow(a))
+	if err != nil {
+		writeError(c, err)
+		return
+	}
+	e.WegrowPeriodStart = wgPeriod.StartDate
+	e.WegrowPeriodEnd = wgPeriod.EndDate
+	if err = a.DB.QueryRowContext(c, `SELECT COALESCE(SUM(c.approved_seeds),0),COALESCE(SUM(CASE WHEN s.submitted_at >= $2 AND s.submitted_at < $3 THEN c.approved_seeds ELSE 0 END),0) FROM wegrow_seed_credits c JOIN wegrow_submissions s ON s.id=c.submission_id JOIN employee_directory ed ON ed.linked_user_id=c.owner_id WHERE ed.id=$1 AND s.status='Approved · Points credited' AND (ed.join_date IS NULL OR (s.submitted_at AT TIME ZONE 'Asia/Jakarta')::date >= ed.join_date)`, e.ID, wgPeriod.StartAt, wgPeriod.EndExclusive).Scan(&e.TotalSeeds, &e.ActiveSeeds); err != nil {
+		writeError(c, err)
+		return
+	}
+	e.History, err = directoryHistory(c, a.DB, e.ID)
+	if err != nil {
+		writeError(c, err)
+		return
+	}
+	e.BranchTransfers, err = directoryTransfers(c, a.DB, e.ID)
+	if err != nil {
+		writeError(c, err)
+		return
+	}
+	ok(c, gin.H{"linked": true, "account": u, "employee": e})
+}
+
 func directoryHistory(ctx context.Context, db *sql.DB, employeeID string) ([]gin.H, error) {
 	rows, err := db.QueryContext(ctx, `SELECT e.action,e.details,e.created_at,COALESCE(u.name,'System') FROM employee_directory_events e LEFT JOIN users u ON u.id=e.actor_id WHERE e.employee_id=$1 ORDER BY e.created_at DESC LIMIT 100`, employeeID)
 	if err != nil {
