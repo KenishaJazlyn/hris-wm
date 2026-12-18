@@ -142,8 +142,16 @@ export default function DirectoryPage() {
     const destinationBranchId = String(form.get("destinationBranchId") || "");
     const effectiveDate = String(form.get("effectiveDate") || "");
     const reason = String(form.get("reason") || "").trim();
-    const nextStatus = String(form.get("status") || "");
-    if (!effectiveDate || (action.type === "transfer" && (!reason || !destinationBranchId || destinationBranchId === action.employee.branchId)) || (action.type === "resign" && !["Inactive", "Resigned"].includes(nextStatus))) return;
+    const nextStatus = String(form.get("status") || "Resigned");
+    if (!effectiveDate || !reason) {
+      toast("Lengkapi tanggal efektif dan alasan.");
+      return;
+    }
+    if (action.type === "transfer" && (!destinationBranchId || destinationBranchId === action.employee.branchId)) {
+      toast("Pilih cabang tujuan yang berbeda.");
+      return;
+    }
+    if (action.type === "resign" && !["Inactive", "Resigned"].includes(nextStatus)) return;
     setPending({ employee: action.employee, action: action.type, destinationBranchId, status: nextStatus, effectiveDate, reason });
   }
 
@@ -155,7 +163,7 @@ export default function DirectoryPage() {
       setPending(null);
       setAction(null);
       await load();
-      toast(pending.action === "transfer" ? "Transfer cabang tersimpan." : "Update status tersimpan.", "success");
+      toast(pending.action === "transfer" ? "Transfer cabang tersimpan." : "Resign tersimpan.", "success");
     } catch (error) { toast((error as Error).message); }
     finally { setBusy(false); }
   }
