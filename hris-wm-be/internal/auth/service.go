@@ -218,9 +218,9 @@ func (s *Service) Logout(ctx context.Context, raw string) error {
 	}
 	return nil
 }
-func (s *Service) CompleteFirstLogin(ctx context.Context, userID, currentPassword, newPassword string) error {
-	if len(newPassword) < 12 || len(newPassword) > 72 || strings.TrimSpace(newPassword) != newPassword || newPassword == currentPassword {
-		return APIError{400, "Password baru harus 12–72 karakter, tanpa spasi di tepi, dan berbeda dari password sementara."}
+func (s *Service) CompleteFirstLogin(ctx context.Context, userID, newPassword string) error {
+	if len(newPassword) < 12 || len(newPassword) > 72 || strings.TrimSpace(newPassword) != newPassword {
+		return APIError{400, "Password baru harus 12–72 karakter dan tanpa spasi di tepi."}
 	}
 	tx, err := s.DB.BeginTx(ctx, nil)
 	if err != nil {
@@ -233,8 +233,11 @@ func (s *Service) CompleteFirstLogin(ctx context.Context, userID, currentPasswor
 	if err = tx.QueryRowContext(ctx, `SELECT password_hash,must_change_password,temporary_expires_at FROM user_auth WHERE user_id=$1 FOR UPDATE`, userID).Scan(&encoded, &mustChange, &expires); err != nil {
 		return err
 	}
-	if !mustChange || !expires.Valid || !expires.Time.After(s.Now()) || bcrypt.CompareHashAndPassword([]byte(encoded), []byte(currentPassword)) != nil {
-		return APIError{400, "Password sementara tidak valid atau sudah kedaluwarsa."}
+	if !mustChange || !expires.Valid || !expires.Time.After(s.Now()) {
+		return APIError{400, "Sesi ganti password tidak valid atau password sementara sudah kedaluwarsa."}
+	}
+	if bcrypt.CompareHashAndPassword([]byte(encoded), []byte(newPassword)) == nil {
+		return APIError{400, "Password baru harus berbeda dari password sementara."}
 	}
 	hashed, err := bcrypt.GenerateFromPassword([]byte(newPassword), bcrypt.DefaultCost)
 	if err != nil {

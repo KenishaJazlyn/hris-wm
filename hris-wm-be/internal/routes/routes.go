@@ -145,13 +145,12 @@ func New(a *auth.Service, origins []string) *gin.Engine {
 	secured.POST("/auth/change-password", func(c *gin.Context) {
 		u, _ := current(c)
 		var p struct {
-			CurrentPassword string `json:"currentPassword"`
-			NewPassword     string `json:"newPassword"`
+			NewPassword string `json:"newPassword"`
 		}
 		if !bind(c, &p) {
 			return
 		}
-		if err := a.CompleteFirstLogin(c, u.ID, p.CurrentPassword, p.NewPassword); err != nil {
+		if err := a.CompleteFirstLogin(c, u.ID, p.NewPassword); err != nil {
 			writeError(c, err)
 			return
 		}

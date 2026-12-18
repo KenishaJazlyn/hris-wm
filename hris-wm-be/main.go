@@ -48,6 +48,7 @@ func main() {
 	workerCtx, stopWorker := context.WithCancel(context.Background())
 	defer stopWorker()
 	go routes.RunEmployeeTransitions(workerCtx, db)
+	go routes.RunAttendanceRetention(workerCtx, db)
 	addr := os.Getenv("APP_ADDR")
 	if addr == "" {
 		addr = "127.0.0.1:5202"
