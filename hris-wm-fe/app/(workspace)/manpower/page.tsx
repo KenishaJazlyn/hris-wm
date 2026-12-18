@@ -186,10 +186,6 @@ export default function ManpowerPage() {
         ))}
       </div>
 
-      <div className="ps-notice">
-        <b>Alur MVP:</b> Submit → Not Reviewed Yet → HR Accept (On Progress Hiring) / Reject → Success, Rejected, On Hold atau Closed. On Hold dapat dilanjutkan dengan Resume. Detail proses seleksi kandidat berada di fase produk selanjutnya.
-      </div>
-
       <div className="panel ps-filter-card">
         <input
           className="ps-search-input"

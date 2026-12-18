@@ -1969,3 +1969,167 @@
   outline: 2px solid #193b74;
   outline-offset: 1px;
 }
+
+/* ==========================================================================
+   Global Filter & Search Bar Specificity Overrides (beats cms-admin.css 0,4,1)
+   ========================================================================== */
+.admin.admin-ui.hris-admin :is(.ps-filter-card, .directory-filter-card) {
+  display: flex !important;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  padding: 14px 16px !important;
+  margin-bottom: 14px;
+}
+.admin.admin-ui.hris-admin :is(.ps-filter-card, .directory-filter-card) :is(.ps-search-input, .directory-search-input) {
+  flex: 1 1 220px !important;
+  min-width: 180px !important;
+  width: auto !important;
+  height: 38px !important;
+  min-height: 38px !important;
+  padding: 7px 12px !important;
+  font-size: 13px !important;
+  border-radius: 8px !important;
+}
+.admin.admin-ui.hris-admin :is(.ps-filter-card, .directory-filter-card) > :is(select, input[type="date"], input[type="month"]) {
+  flex: 0 1 auto !important;
+  width: auto !important;
+  min-width: 135px !important;
+  max-width: 240px;
+  height: 38px !important;
+  min-height: 38px !important;
+  padding: 7px 11px !important;
+  font-size: 13px !important;
+  border-radius: 8px !important;
+}
+.admin.admin-ui.hris-admin :is(.ps-filter-card, .directory-filter-card) .ps-date-field {
+  display: inline-flex !important;
+  flex-direction: row !important;
+  align-items: center !important;
+  gap: 6px !important;
+  width: auto !important;
+  flex: 0 0 auto !important;
+  font-size: 12px;
+  color: #526b89;
+  font-weight: 600;
+}
+.admin.admin-ui.hris-admin :is(.ps-filter-card, .directory-filter-card) .ps-date-field input[type="date"] {
+  width: 145px !important;
+  min-width: 135px !important;
+  height: 38px !important;
+  min-height: 38px !important;
+  padding: 7px 10px !important;
+  font-size: 13px !important;
+  border-radius: 8px !important;
+}
+.admin.admin-ui.hris-admin :is(.ps-filter-card, .directory-filter-card) .btn {
+  flex: 0 0 auto !important;
+  width: auto !important;
+  height: 38px !important;
+  min-height: 38px !important;
+  padding: 7px 12px !important;
+  font-size: 12px !important;
+  border-radius: 8px !important;
+  box-shadow: none !important;
+}
+
+/* WeGrow Filters */
+.admin.admin-ui.hris-admin .desktop-filters {
+  display: flex !important;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+.admin.admin-ui.hris-admin .desktop-filters select {
+  width: auto !important;
+  flex: 0 1 auto !important;
+  min-width: 165px !important;
+  height: 38px !important;
+  min-height: 38px !important;
+  padding: 7px 11px !important;
+  font-size: 13px !important;
+  border-radius: 8px !important;
+}
+.admin.admin-ui.hris-admin .home-section-heading select.field {
+  width: auto !important;
+  min-width: 180px !important;
+  height: 38px !important;
+  min-height: 38px !important;
+  padding: 7px 11px !important;
+  font-size: 13px !important;
+  border-radius: 8px !important;
+}
+.admin.admin-ui.hris-admin .wg-rank-search {
+  height: 38px !important;
+  min-height: 38px !important;
+  padding: 7px 12px !important;
+  font-size: 13px !important;
+  border-radius: 8px !important;
+}
+
+/* Attendance History & Shift Planner Filters */
+.admin.admin-ui.hris-admin .a86-filter {
+  display: flex !important;
+  flex-wrap: wrap;
+  align-items: end;
+  gap: 10px;
+  max-width: 560px;
+}
+.admin.admin-ui.hris-admin .a86-filter label {
+  flex: 1 1 180px;
+  min-width: 150px;
+}
+.admin.admin-ui.hris-admin .a86-filter :is(input, select) {
+  height: 38px !important;
+  min-height: 38px !important;
+  padding: 7px 11px !important;
+  font-size: 13px !important;
+  border-radius: 8px !important;
+}
+.admin.admin-ui.hris-admin .attendance-filters {
+  display: flex !important;
+  flex-wrap: wrap;
+  align-items: end;
+  gap: 10px;
+}
+.admin.admin-ui.hris-admin .attendance-filters label:not(.ga-search) {
+  flex: 0 1 190px;
+  width: auto !important;
+}
+.admin.admin-ui.hris-admin .attendance-filters label.ga-search {
+  flex: 1 1 220px;
+  min-width: 180px;
+}
+.admin.admin-ui.hris-admin .attendance-filters :is(input, select) {
+  height: 38px !important;
+  min-height: 38px !important;
+  border-radius: 8px !important;
+}
+
+/* Roles Search */
+.admin.admin-ui.hris-admin .roles-search {
+  height: 38px !important;
+  min-height: 38px !important;
+  padding: 7px 12px !important;
+  font-size: 13px !important;
+  border-radius: 8px !important;
+}
+
+@media (max-width: 760px) {
+  .admin.admin-ui.hris-admin :is(.ps-filter-card, .directory-filter-card) :is(.ps-search-input, .directory-search-input) {
+    flex: 1 1 100% !important;
+    width: 100% !important;
+  }
+  .admin.admin-ui.hris-admin :is(.ps-filter-card, .directory-filter-card) > :is(select, input[type="date"], input[type="month"]) {
+    flex: 1 1 calc(50% - 4px) !important;
+    min-width: 0 !important;
+    max-width: none !important;
+  }
+  .admin.admin-ui.hris-admin :is(.ps-filter-card, .directory-filter-card) .ps-date-field {
+    flex: 1 1 calc(50% - 4px) !important;
+  }
+  .admin.admin-ui.hris-admin :is(.ps-filter-card, .directory-filter-card) .ps-date-field input[type="date"] {
+    width: 100% !important;
+    min-width: 0 !important;
+  }
+}

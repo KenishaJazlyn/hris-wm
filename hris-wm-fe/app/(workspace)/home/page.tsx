@@ -14,12 +14,21 @@ type HomeData = {
 };
 
 type DirectoryCountResponse = {
-  total?: number;
+  summary?: { active?: number; total?: number };
+  pagination?: { totalItems?: number };
   items?: { id: string }[];
 };
 
 type ManpowerListResponse = {
-  items?: { id: string; status?: string }[];
+  items?: { id: string; approvalStatus?: string; recruitmentStatus?: string }[];
+  counts?: {
+    total?: number;
+    open?: number;
+    hold?: number;
+    closed?: number;
+    notReviewed?: number;
+    onProgress?: number;
+  };
 };
 
 export default function HomePage() {
@@ -44,34 +53,52 @@ export default function HomePage() {
 
       const perms = new Set(sessionUser.permissions ?? []);
       const canDirectory = perms.has("directory.employees.read");
-      const canManpower =
-        perms.has("manpower.read_own") ||
-        perms.has("manpower.read_queue") ||
-        perms.has("manpower.review");
+      const manpowerView = perms.has("manpower.review")
+        ? "all"
+        : perms.has("manpower.read_queue")
+          ? "review"
+          : (sessionUser.roles ?? []).includes("line_manager") &&
+              perms.has("manpower.read_own") &&
+              perms.has("manpower.create")
+            ? "own"
+            : null;
 
       const [dirRes, mpRes] = await Promise.all([
         canDirectory
-          ? api<DirectoryCountResponse>("directory/employees?status=Active&limit=1").catch(() => null)
+          ? api<DirectoryCountResponse>("directory/employees?status=Active&page=1").catch(() => null)
           : Promise.resolve(null),
-        canManpower
-          ? api<ManpowerListResponse>("manpower").catch(() => null)
+        manpowerView
+          ? api<ManpowerListResponse>(`manpower/requests?view=${manpowerView}&limit=100`).catch(() => null)
           : Promise.resolve(null),
       ]);
 
       if (dirRes) {
-        setActiveEmployees(typeof dirRes.total === "number" ? dirRes.total : (dirRes.items?.length ?? 0));
+        setActiveEmployees(
+          typeof dirRes.summary?.active === "number"
+            ? dirRes.summary.active
+            : typeof dirRes.pagination?.totalItems === "number"
+              ? dirRes.pagination.totalItems
+              : (dirRes.items?.length ?? 0),
+        );
       } else {
         setActiveEmployees(null);
       }
 
-      if (mpRes?.items) {
+      if (mpRes) {
+        const items = mpRes.items ?? [];
         setManpowerPending(
-          mpRes.items.filter((r) => r.status === "Not Reviewed Yet").length,
+          typeof mpRes.counts?.notReviewed === "number"
+            ? mpRes.counts.notReviewed
+            : items.filter((r) => r.approvalStatus === "Not Reviewed Yet").length,
         );
         setManpowerOngoing(
-          mpRes.items.filter(
-            (r) => r.status === "On Progress Hiring" || r.status === "On Hold",
-          ).length,
+          typeof mpRes.counts?.open === "number" && typeof mpRes.counts?.hold === "number"
+            ? (mpRes.counts.onProgress ?? mpRes.counts.open) + mpRes.counts.hold
+            : items.filter(
+                (r) =>
+                  r.approvalStatus === "On Progress Hiring" &&
+                  (r.recruitmentStatus === "On Progress Hiring" || r.recruitmentStatus === "On Hold"),
+              ).length,
         );
       } else {
         setManpowerPending(null);
