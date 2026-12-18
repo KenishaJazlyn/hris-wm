@@ -771,8 +771,15 @@ func attendanceCreateCorrection(c *gin.Context, a *auth.Service) {
 		return
 	}
 	p.Reason = strings.TrimSpace(p.Reason)
-	if !attendanceDate(p.WorkDate) || p.WorkDate > attendanceToday() || p.Type != "IN" && p.Type != "OUT" || !attendanceTime(p.RequestedTime) || len(p.Reason) < 10 || len(p.Reason) > 1000 {
+	nowWIB := time.Now().In(attendanceZone())
+	today := nowWIB.Format("2006-01-02")
+	currentHHMM := nowWIB.Format("15:04")
+	if !attendanceDate(p.WorkDate) || p.WorkDate > today || p.Type != "IN" && p.Type != "OUT" || !attendanceTime(p.RequestedTime) || len(p.Reason) < 10 || len(p.Reason) > 1000 {
 		fail(c, 400, "Data koreksi tidak valid.")
+		return
+	}
+	if p.WorkDate == today && p.RequestedTime > currentHHMM {
+		fail(c, 400, "Jam presensi tidak boleh melewati waktu sekarang.")
 		return
 	}
 	workDay, _ := time.Parse("2006-01-02", p.WorkDate)
@@ -799,6 +806,22 @@ func attendanceCreateCorrection(c *gin.Context, a *auth.Service) {
 	if duplicate {
 		fail(c, 409, "Presensi atau koreksi untuk jenis ini sudah ada.")
 		return
+	}
+	oppositeType := "OUT"
+	if p.Type == "OUT" {
+		oppositeType = "IN"
+	}
+	var oppositeTime string
+	_ = a.DB.QueryRowContext(c, `SELECT COALESCE((SELECT to_char(occurred_at AT TIME ZONE 'Asia/Jakarta','HH24:MI') FROM attendance_events WHERE employee_id=$1 AND work_date=$2 AND event_type=$3 LIMIT 1),(SELECT to_char(requested_time,'HH24:MI') FROM attendance_corrections WHERE employee_id=$1 AND work_date=$2 AND event_type=$3 AND status='Approved' LIMIT 1),'')`, u.ID, p.WorkDate, oppositeType).Scan(&oppositeTime)
+	if oppositeTime != "" {
+		if p.Type == "OUT" && p.RequestedTime <= oppositeTime {
+			fail(c, 400, "Jam Clock Out harus setelah Clock In.")
+			return
+		}
+		if p.Type == "IN" && p.RequestedTime >= oppositeTime {
+			fail(c, 400, "Jam Clock In harus sebelum Clock Out.")
+			return
+		}
 	}
 	id := ksuid.New().String()
 	tx, err := a.DB.BeginTx(c, nil)
@@ -865,8 +888,15 @@ func attendanceCreateCorrectionsBatch(c *gin.Context, a *auth.Service) {
 		return
 	}
 	p.Reason = strings.TrimSpace(p.Reason)
-	if !attendanceDate(p.WorkDate) || p.WorkDate > attendanceToday() || len(p.Reason) < 10 || len(p.Reason) > 1000 || len(p.Entries) != 2 || p.Entries[0].Type != "IN" || p.Entries[1].Type != "OUT" || !attendanceTime(p.Entries[0].RequestedTime) || !attendanceTime(p.Entries[1].RequestedTime) || p.Entries[1].RequestedTime <= p.Entries[0].RequestedTime {
+	nowWIB := time.Now().In(attendanceZone())
+	today := nowWIB.Format("2006-01-02")
+	currentHHMM := nowWIB.Format("15:04")
+	if !attendanceDate(p.WorkDate) || p.WorkDate > today || len(p.Reason) < 10 || len(p.Reason) > 1000 || len(p.Entries) != 2 || p.Entries[0].Type != "IN" || p.Entries[1].Type != "OUT" || !attendanceTime(p.Entries[0].RequestedTime) || !attendanceTime(p.Entries[1].RequestedTime) || p.Entries[1].RequestedTime <= p.Entries[0].RequestedTime {
 		fail(c, 400, "Data koreksi Clock In dan Clock Out tidak valid.")
+		return
+	}
+	if p.WorkDate == today && (p.Entries[0].RequestedTime > currentHHMM || p.Entries[1].RequestedTime > currentHHMM) {
+		fail(c, 400, "Jam presensi tidak boleh melewati waktu sekarang.")
 		return
 	}
 	workDay, _ := time.Parse("2006-01-02", p.WorkDate)

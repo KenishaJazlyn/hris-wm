@@ -285,3 +285,5 @@ button.attendance-shift-cell:hover { border-color: var(--primary); }
   .a86-dayhead strong { font-size:12px; }
   .a86-pair b { font-size:17px; }
 }
+.attendance-request-preview { display:grid; gap:6px; padding:10px 12px; border:1px solid var(--line); border-radius:8px; background:var(--paper); font-size:12px; }
+.attendance-request-preview > div { display:flex; justify-content:space-between; gap:10px; flex-wrap:wrap; color:var(--muted); }
