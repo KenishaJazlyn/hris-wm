@@ -85,10 +85,11 @@ func attendanceImportShifts(c *gin.Context, a *auth.Service) {
 			fail(c, 409, "Status periode tidak valid.")
 			return
 		}
+		effExprImport := effectiveBranchExpr("d", "day.work_date")
 		eligibleRows, queryErr := tx.QueryContext(c, `SELECT u.id,to_char(day.work_date,'YYYY-MM-DD')
 			FROM employee_directory d JOIN users u ON u.id=d.linked_user_id
-			CROSS JOIN LATERAL generate_series(GREATEST($2::date,$3::date,d.join_date), ($2::date + INTERVAL '1 month - 1 day')::date, INTERVAL '1 day') AS day(work_date)
-			WHERE d.branch_id=$1 AND u.status='Active' AND NOT u.system_managed AND d.employment_status='Active' AND d.deleted_at IS NULL`, branchID, monthStart, attendanceToday())
+			CROSS JOIN LATERAL generate_series(GREATEST($2::date,$3::date,d.join_date), LEAST(($2::date + INTERVAL '1 month - 1 day')::date, COALESCE(d.resignation_date - INTERVAL '1 day', ($2::date + INTERVAL '1 month - 1 day')::date))::date, INTERVAL '1 day') AS day(work_date)
+			WHERE `+effExprImport+`=$1 AND u.status='Active' AND NOT u.system_managed AND d.employment_status='Active' AND d.deleted_at IS NULL`, branchID, monthStart, attendanceToday())
 		if queryErr != nil {
 			writeError(c, queryErr)
 			return
@@ -118,7 +119,8 @@ func attendanceImportShifts(c *gin.Context, a *auth.Service) {
 		if branchID == "" {
 			branchID = e.BranchID
 		}
-		err = tx.QueryRowContext(c, `SELECT EXISTS(SELECT 1 FROM users u JOIN employee_directory d ON d.linked_user_id=u.id WHERE u.id=$1 AND u.status='Active' AND NOT u.system_managed AND d.employment_status='Active' AND d.deleted_at IS NULL AND d.branch_id=$2 AND (d.join_date IS NULL OR d.join_date <= $3::date))`, e.EmployeeID, branchID, e.WorkDate).Scan(&active)
+		effExprRow := effectiveBranchExpr("d", "$3")
+		err = tx.QueryRowContext(c, `SELECT EXISTS(SELECT 1 FROM users u JOIN employee_directory d ON d.linked_user_id=u.id WHERE u.id=$1 AND u.status='Active' AND NOT u.system_managed AND d.employment_status='Active' AND d.deleted_at IS NULL AND `+effExprRow+`=$2 AND (d.join_date IS NULL OR d.join_date <= $3::date) AND (d.resignation_date IS NULL OR d.resignation_date > $3::date))`, e.EmployeeID, branchID, e.WorkDate).Scan(&active)
 		if err == sql.ErrNoRows || !active {
 			fail(c, 400, "Ada karyawan yang tidak aktif atau tidak ditemukan.")
 			return

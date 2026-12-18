@@ -54,10 +54,11 @@ func attendancePublishPreview(c *gin.Context, a *auth.Service) {
 		return
 	}
 	var employees, eligibleDates, missing, invalid, changed, attended int
+	effExprPreview := effectiveBranchExpr("d", "day.work_date")
 	err = a.DB.QueryRowContext(c, `WITH eligible AS (
 	 SELECT u.id,day.work_date::date AS work_date FROM employee_directory d JOIN users u ON u.id=d.linked_user_id
-	 CROSS JOIN LATERAL generate_series(GREATEST($2::date,$3::date,COALESCE(d.join_date,$2::date)),($2::date+interval '1 month - 1 day')::date,interval '1 day') day(work_date)
-	 WHERE d.branch_id=$1 AND d.deleted_at IS NULL AND d.employment_status='Active' AND u.status='Active' AND NOT u.system_managed
+	 CROSS JOIN LATERAL generate_series(GREATEST($2::date,$3::date,COALESCE(d.join_date,$2::date)),LEAST(($2::date+interval '1 month - 1 day')::date, COALESCE(d.resignation_date - interval '1 day', ($2::date+interval '1 month - 1 day')::date))::date,interval '1 day') day(work_date)
+	 WHERE `+effExprPreview+`=$1 AND d.deleted_at IS NULL AND d.employment_status='Active' AND u.status='Active' AND NOT u.system_managed
 	), changed AS (
 	 SELECT s.employee_id,s.work_date FROM attendance_shifts s LEFT JOIN attendance_published_shifts old ON old.employee_id=s.employee_id AND old.work_date=s.work_date
 	 WHERE s.branch_id=$1 AND s.work_date>=$2::date AND s.work_date<($2::date+interval '1 month')
@@ -119,11 +120,12 @@ func attendancePublishPeriod(c *gin.Context, a *auth.Service) {
 		return
 	}
 	var missing int
+	effExprPublish := effectiveBranchExpr("d", "day.work_date")
 	err = tx.QueryRowContext(c, `SELECT count(*) FROM employee_directory d JOIN users u ON u.id=d.linked_user_id
- JOIN branches b ON b.id=d.branch_id AND b.status='Active' AND b.schedule_type='monthly'
  CROSS JOIN LATERAL generate_series(GREATEST($2::date, $3::date, COALESCE(d.join_date, $2::date)),
-   ($2::date + interval '1 month - 1 day')::date, interval '1 day') AS day(work_date)
- WHERE d.branch_id=$1 AND d.deleted_at IS NULL AND d.employment_status='Active' AND u.status='Active' AND NOT u.system_managed
+   LEAST(($2::date + interval '1 month - 1 day')::date, COALESCE(d.resignation_date - interval '1 day', ($2::date + interval '1 month - 1 day')::date))::date, interval '1 day') AS day(work_date)
+ WHERE `+effExprPublish+`=$1 AND d.deleted_at IS NULL AND d.employment_status='Active' AND u.status='Active' AND NOT u.system_managed
+ AND EXISTS (SELECT 1 FROM branches b WHERE b.id=$1 AND b.status='Active' AND b.schedule_type='monthly')
  AND NOT EXISTS (SELECT 1 FROM attendance_shifts s WHERE s.employee_id=u.id AND s.branch_id=$1 AND s.work_date=day.work_date::date)`, branch, month, attendanceToday()).Scan(&missing)
 	if err != nil {
 		writeError(c, err)

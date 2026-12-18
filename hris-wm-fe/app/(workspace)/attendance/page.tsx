@@ -292,8 +292,8 @@ export default function AttendancePage() {
   const [periods, setPeriods] = useState<ShiftPeriod[]>([]);
   const [reportBranch, setReportBranch] = useState("");
   const [reportEmployee, setReportEmployee] = useState("");
-  const [employees, setEmployees] = useState<{ id: string; employeeCode?: string; name: string; branchId?: string; joinDate?: string }[]>([]);
-  const [branches, setBranches] = useState<{ id: string; name: string; scheduleType?: string; status?: string }[]>([]);
+  const [employees, setEmployees] = useState<{ id: string; employeeCode?: string; name: string; branchId?: string; joinDate?: string; resignationDate?: string; transfers?: { fromBranchId: string; toBranchId: string; effectiveDate: string; status: string }[] }[]>([]);
+  const [branches, setBranches] = useState<{ id: string; code?: string; name: string; scheduleType?: string; status?: string }[]>([]);
   const [tab, setTab] = useState<"mine" | "myRequests" | "requests" | "logs" | "report" | "qr" | "myshift" | "schedule">("mine");
   const [group, setGroup] = useState<"personal" | "management">("personal");
   const [qrBranch, setQrBranch] = useState("");
@@ -386,8 +386,8 @@ export default function AttendancePage() {
   }, [managementAccess, user, tab, logDate, reportBranch, toast]);
   useEffect(() => { if (!managementAccess || !can("attendance.review")) return;
     let active = true;
-    api<{ id: string; name: string; scheduleType?: string; status?: string }[]>("branches").then(result => { if (active) setBranches(result); }).catch(cause => { if (active) toast(cause.message, "error"); });
-    api<{ id: string; employeeCode?: string; name: string; branchId?: string; joinDate?: string }[]>("attendance/employees").then(result => setEmployees(Array.isArray(result) ? result : [])).catch(cause => toast(cause.message, "error"));
+    api<{ id: string; code?: string; name: string; scheduleType?: string; status?: string }[]>("branches").then(result => { if (active) setBranches(result); }).catch(cause => { if (active) toast(cause.message, "error"); });
+    api<{ id: string; employeeCode?: string; name: string; branchId?: string; joinDate?: string; resignationDate?: string; transfers?: { fromBranchId: string; toBranchId: string; effectiveDate: string; status: string }[] }[]>("attendance/employees").then(result => setEmployees(Array.isArray(result) ? result : [])).catch(cause => toast(cause.message, "error"));
     return () => { active = false; };
   }, [user, managementAccess, toast]);
   useEffect(() => {

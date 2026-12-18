@@ -56,6 +56,7 @@ func registerAttendanceRoutes(r *gin.RouterGroup, a *auth.Service) {
 	r.GET("/attendance/me", attendanceAccess(a, "attendance.read_own", false), func(c *gin.Context) { attendanceMe(c, a) })
 	r.GET("/attendance/shifts", attendanceAccess(a, "attendance.review", true), func(c *gin.Context) { attendanceShifts(c, a) })
 	r.PUT("/attendance/shifts", attendanceAccess(a, "attendance.manage", true), func(c *gin.Context) { attendanceSaveShift(c, a) })
+	r.POST("/attendance/shifts/draft", attendanceAccess(a, "attendance.manage", true), func(c *gin.Context) { attendanceSaveDraft(c, a) })
 	r.POST("/attendance/shifts/import", attendanceAccess(a, "attendance.manage", true), func(c *gin.Context) { attendanceImportShifts(c, a) })
 	r.GET("/attendance/locations", attendanceAccess(a, "attendance.review", true), func(c *gin.Context) { attendanceLocations(c, a) })
 	r.GET("/attendance/locations/:branch/qr", attendanceAccess(a, "attendance.qr.view", true), func(c *gin.Context) { attendanceLocationQR(c, a) })
@@ -78,23 +79,51 @@ func registerAttendanceRoutes(r *gin.RouterGroup, a *auth.Service) {
 
 func attendanceEmployees(c *gin.Context, a *auth.Service) {
 	items := []gin.H{}
-	rows, err := a.DB.QueryContext(c, `SELECT u.id,COALESCE(NULLIF(d.employee_code,''),u.id),d.full_name,COALESCE(d.branch_id, ''),COALESCE(d.join_date::text, '') FROM employee_directory d JOIN users u ON u.id=d.linked_user_id WHERE u.status='Active' AND d.employment_status='Active' AND d.deleted_at IS NULL AND NOT u.system_managed ORDER BY d.full_name LIMIT 1000`)
+	rows, err := a.DB.QueryContext(c, `SELECT u.id,d.id,COALESCE(NULLIF(d.employee_code,''),u.id),d.full_name,COALESCE(d.branch_id, ''),COALESCE(d.join_date::text, ''),COALESCE(d.resignation_date::text, '') FROM employee_directory d JOIN users u ON u.id=d.linked_user_id WHERE u.status='Active' AND d.employment_status='Active' AND d.deleted_at IS NULL AND NOT u.system_managed ORDER BY d.full_name LIMIT 1000`)
 	if err != nil {
 		writeError(c, err)
 		return
 	}
 	defer rows.Close()
+	dirIDs := []string{}
+	itemByDir := map[string]gin.H{}
 	for rows.Next() {
-		var id, employeeCode, name, branchID, joinDate string
-		if rows.Scan(&id, &employeeCode, &name, &branchID, &joinDate) != nil {
+		var id, dirID, employeeCode, name, branchID, joinDate, resignDate string
+		if rows.Scan(&id, &dirID, &employeeCode, &name, &branchID, &joinDate, &resignDate) != nil {
 			fail(c, 500, "Gagal membaca karyawan.")
 			return
 		}
-		items = append(items, gin.H{"id": id, "employeeCode": employeeCode, "name": name, "branchId": branchID, "joinDate": joinDate})
+		entry := gin.H{
+			"id":              id,
+			"employeeCode":    employeeCode,
+			"name":            name,
+			"branchId":        branchID,
+			"joinDate":        joinDate,
+			"resignationDate": resignDate,
+			"transfers":       []branchTransferWindow{},
+		}
+		items = append(items, entry)
+		dirIDs = append(dirIDs, dirID)
+		itemByDir[dirID] = entry
 	}
 	if rows.Err() != nil {
 		fail(c, 500, "Gagal membaca karyawan.")
 		return
+	}
+	if len(dirIDs) > 0 {
+		tRows, tErr := a.DB.QueryContext(c, `SELECT employee_id, from_branch_id, to_branch_id, effective_date::text, status FROM employee_branch_transfers WHERE status IN ('Scheduled','Applied') ORDER BY effective_date ASC, created_at ASC`)
+		if tErr == nil {
+			defer tRows.Close()
+			for tRows.Next() {
+				var empDirID string
+				var w branchTransferWindow
+				if tRows.Scan(&empDirID, &w.FromBranchID, &w.ToBranchID, &w.EffectiveDate, &w.Status) == nil {
+					if entry, found := itemByDir[empDirID]; found {
+						entry["transfers"] = append(entry["transfers"].([]branchTransferWindow), w)
+					}
+				}
+			}
+		}
 	}
 	ok(c, items)
 }
@@ -322,17 +351,19 @@ func attendanceSaveShift(c *gin.Context, a *auth.Service) {
 		Start      string `json:"start"`
 		End        string `json:"end"`
 		Off        bool   `json:"off"`
+		Clear      bool   `json:"clear"`
 		Version    int    `json:"version"`
 	}
 	if !bind(c, &p) {
 		return
 	}
-	if !attendanceDate(p.WorkDate) || p.WorkDate < attendanceToday() || p.EmployeeID == "" || p.BranchID == "" || (!p.Off && (!attendanceTime(p.Start) || !attendanceTime(p.End) || p.End == p.Start)) {
+	if !attendanceDate(p.WorkDate) || p.WorkDate < attendanceToday() || p.EmployeeID == "" || p.BranchID == "" || (!p.Clear && !p.Off && (!attendanceTime(p.Start) || !attendanceTime(p.End) || p.End == p.Start)) {
 		fail(c, 400, "Data shift tidak valid atau tanggal sudah lewat.")
 		return
 	}
 	var exists bool
-	err := a.DB.QueryRowContext(c, `SELECT EXISTS(SELECT 1 FROM users u JOIN employee_directory d ON d.linked_user_id=u.id WHERE u.id=$1 AND u.status='Active' AND NOT u.system_managed AND d.employment_status='Active' AND d.deleted_at IS NULL AND d.branch_id=$2 AND (d.join_date IS NULL OR d.join_date <= $3::date)) AND EXISTS(SELECT 1 FROM branches WHERE id=$2 AND status='Active' AND schedule_type='monthly')`, p.EmployeeID, p.BranchID, p.WorkDate).Scan(&exists)
+	effExpr := effectiveBranchExpr("d", "$3")
+	err := a.DB.QueryRowContext(c, `SELECT EXISTS(SELECT 1 FROM users u JOIN employee_directory d ON d.linked_user_id=u.id WHERE u.id=$1 AND u.status='Active' AND NOT u.system_managed AND d.employment_status='Active' AND d.deleted_at IS NULL AND `+effExpr+`=$2 AND (d.join_date IS NULL OR d.join_date <= $3::date) AND (d.resignation_date IS NULL OR d.resignation_date > $3::date)) AND EXISTS(SELECT 1 FROM branches WHERE id=$2 AND status='Active' AND schedule_type='monthly')`, p.EmployeeID, p.BranchID, p.WorkDate).Scan(&exists)
 	if err != nil {
 		writeError(c, err)
 		return
@@ -368,6 +399,34 @@ func attendanceSaveShift(c *gin.Context, a *auth.Service) {
 	}
 	if periodStatus != "Draft" && periodStatus != "Published" {
 		fail(c, 409, "Status periode tidak valid.")
+		return
+	}
+	if p.Clear {
+		err = tx.QueryRowContext(c, `DELETE FROM attendance_shifts WHERE employee_id=$1 AND work_date=$2 AND branch_id=$3 AND source<>'fixed' AND version=$4 RETURNING id`, p.EmployeeID, p.WorkDate, p.BranchID, p.Version).Scan(&id)
+		if err == sql.ErrNoRows {
+			fail(c, 409, "Shift telah berubah atau belum ada draft. Muat ulang halaman.")
+			return
+		}
+		if err != nil {
+			writeError(c, err)
+			return
+		}
+		if _, err = tx.ExecContext(c, `UPDATE attendance_shift_periods SET version=version+1,updated_at=now() WHERE branch_id=$1 AND month_start=$2::date`, p.BranchID, monthStart); err != nil {
+			writeError(c, err)
+			return
+		}
+		var employeeName string
+		_ = tx.QueryRowContext(c, `SELECT name FROM users WHERE id=$1`, p.EmployeeID).Scan(&employeeName)
+		_, err = tx.ExecContext(c, `INSERT INTO audit_events(id,actor_id,action,module,target_type,target_id,summary) VALUES($1,$2,'attendance.shift_cleared','attendance','attendance_shift',$3,$4)`, ksuid.New().String(), u.ID, id, auditDisplaySummary(u.Name, "attendance.shift_cleared", "attendance_shift", id, p.WorkDate+" untuk "+employeeName+" dikosongkan ke Not assigned", nil, nil))
+		if err != nil {
+			writeError(c, err)
+			return
+		}
+		if err = tx.Commit(); err != nil {
+			writeError(c, err)
+			return
+		}
+		ok(c, gin.H{"id": id, "cleared": true})
 		return
 	}
 	err = tx.QueryRowContext(c, `INSERT INTO attendance_shifts(id,employee_id,work_date,branch_id,start_time,end_time,is_off,updated_by) VALUES($1,$2,$3,$4,$5,$6,$7,$8) ON CONFLICT(employee_id,work_date) DO UPDATE SET start_time=EXCLUDED.start_time,end_time=EXCLUDED.end_time,is_off=EXCLUDED.is_off,updated_by=EXCLUDED.updated_by,updated_at=now(),version=attendance_shifts.version+1 WHERE attendance_shifts.version=$9 AND attendance_shifts.branch_id=EXCLUDED.branch_id RETURNING id,version`, ksuid.New().String(), p.EmployeeID, p.WorkDate, p.BranchID, start, end, p.Off, u.ID, p.Version).Scan(&id, &version)
