@@ -17,6 +17,8 @@ type I = {
   division?: string;
   jobType?: string;
   position: string;
+  branchId?: string;
+  branchName?: string;
   headcount: number;
   urgency: string;
   recruitmentStage: string;
@@ -27,7 +29,7 @@ type I = {
 
 type R = {
   items: I[];
-  filterOptions: { years: number[]; months: number[] };
+  filterOptions: { years: number[]; months: number[]; branches?: { id: string; name: string }[] };
   counts: {
     total: number;
     open: number;
@@ -92,6 +94,7 @@ export default function ManpowerPage() {
     month: "",
     urgency: "",
     status: "",
+    branchId: "",
   });
   const [page, setPage] = useState(1);
   const [e, setE] = useState("");
@@ -133,6 +136,7 @@ export default function ManpowerPage() {
     filters.month,
     filters.urgency,
     filters.status,
+    filters.branchId,
     q,
     reviewView,
     canReview,
@@ -140,7 +144,7 @@ export default function ManpowerPage() {
   ]);
 
   const reset = () => {
-    setFilters({ year: "", month: "", urgency: "", status: "" });
+    setFilters({ year: "", month: "", urgency: "", status: "", branchId: "" });
     setQ("");
   };
 
@@ -160,7 +164,7 @@ export default function ManpowerPage() {
       <PageHeading
         eyebrow="MVP 2 · HIRING NEED INTAKE"
         title={reviewView ? "Manpower Review" : "Status Rekrutmen"}
-        description="Satu baris = satu kebutuhan posisi, bukan satu kandidat. Tanpa Candidate Pipeline, interview stages, maupun CV kandidat."
+        description=""
         action={
           !reviewView && canCreate ? (
             <Link href="/manpower/new" className="btn primary">
@@ -236,6 +240,18 @@ export default function ManpowerPage() {
             </option>
           ))}
         </select>
+        <select
+          aria-label="Filter cabang"
+          value={filters.branchId}
+          onChange={(x) => setFilters((current) => ({ ...current, branchId: x.target.value }))}
+        >
+          <option value="">Semua Cabang</option>
+          {(r?.filterOptions.branches ?? []).map((branch) => (
+            <option key={branch.id} value={branch.id}>
+              {branch.name}
+            </option>
+          ))}
+        </select>
         <button type="button" className="btn sm" onClick={reset}>
           Reset
         </button>
@@ -261,6 +277,7 @@ export default function ManpowerPage() {
                     <th>Request ID</th>
                     <th>Position Requested</th>
                     <th>Hiring Manager</th>
+                    <th>Branch</th>
                     <th>Headcount</th>
                     <th>Urgency</th>
                     <th>Status</th>
@@ -295,6 +312,7 @@ export default function ManpowerPage() {
                         )}
                       </td>
                       <td>{x.hiringManagerName || "-"}</td>
+                      <td>{x.branchName || "-"}</td>
                       <td><strong>{x.headcount || "-"}</strong></td>
                       <td>
                         <span className="mp-priority-badge" data-priority={x.urgency}>

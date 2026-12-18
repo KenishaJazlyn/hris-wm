@@ -66,14 +66,30 @@ const historyLabels: Record<string, string> = {
 };
 
 const fieldLabels: Record<string, string> = {
-  firstName: "First Name", lastName: "Last Name", phone: "Phone Number", personalEmail: "Personal Email", alternatePhone: "Alternative Phone Number",
-  birthPlace: "Place of Birth", birthday: "Birthdate", gender: "Gender", maritalStatus: "Marital Status", bloodType: "Blood Type", religion: "Religion", level: "Level",
-  nik: "NIK", passportNumber: "Passport Number", passportExpiry: "Passport Expiry", ktpProvince: "KTP Province", ktpRegency: "KTP City / Regency",
-  ktpDistrict: "KTP District", ktpVillage: "KTP Village", ktpStreet: "KTP Street Address", ktpPostal: "KTP Postal Code",
-  domicileProvince: "Domicile Province", domicileRegency: "Domicile City / Regency", domicileDistrict: "Domicile District",
-  domicileVillage: "Domicile Village", domicileStreet: "Domicile Street Address", domicilePostal: "Domicile Postal Code",
+  firstName: "Nama Depan", lastName: "Nama Belakang", phone: "No. Handphone", personalEmail: "Email Pribadi", alternatePhone: "No. HP Cadangan",
+  birthPlace: "Tempat Lahir", birthday: "Tanggal Lahir", gender: "Jenis Kelamin", maritalStatus: "Status Pernikahan", bloodType: "Golongan Darah", religion: "Agama",
+  nik: "NIK", passportNumber: "Nomor Paspor", passportExpiry: "Masa Berlaku Paspor",
+  ktpStreet: "Alamat KTP", ktpVillage: "Kelurahan KTP", ktpDistrict: "Kecamatan KTP", ktpRegency: "Kota / Kabupaten KTP", ktpProvince: "Provinsi KTP", ktpPostal: "Kode Pos KTP",
+  domicileStreet: "Alamat Domisili", domicileVillage: "Kelurahan Domisili", domicileDistrict: "Kecamatan Domisili", domicileRegency: "Kota / Kabupaten Domisili", domicileProvince: "Provinsi Domisili", domicilePostal: "Kode Pos Domisili",
+  employeeCode: "Employee ID", department: "Divisi", position: "Pekerjaan / Role", level: "Level", branch: "Cabang",
+  employmentType: "Status Pekerjaan", employmentStatus: "Status Karyawan", joinDate: "Tanggal Bergabung", contractEnd: "Tanggal Akhir Kontrak",
+  tenure: "Masa Kerja", managerName: "Jalur Persetujuan / Direct Report", email: "Email Perusahaan",
+  resignDate: "Resignation Date", resignReason: "Reason", resignStatus: "Status",
   bank: "Bank", bankAccount: "Nomor Rekening", npwp: "NPWP (NIK)", payrollStatus: "Status Payroll", bpjsTk: "BPJS Ketenagakerjaan (TK)", bpjsHealth: "BPJS Kesehatan",
 };
+
+const personalFieldOrder = ["firstName", "lastName", "phone", "personalEmail", "alternatePhone", "birthPlace", "birthday", "gender", "maritalStatus", "bloodType", "religion"];
+const identityFieldOrder = ["nik", "passportNumber", "passportExpiry", "ktpStreet", "ktpVillage", "ktpDistrict", "ktpRegency", "ktpProvince", "ktpPostal", "domicileStreet", "domicileVillage", "domicileDistrict", "domicileRegency", "domicileProvince", "domicilePostal"];
+const employmentFieldOrder = ["employeeCode", "department", "position", "level", "branch", "employmentType", "employmentStatus", "joinDate", "contractEnd", "tenure", "managerName", "email"];
+const payrollFieldOrder = ["bank", "bankAccount", "npwp", "payrollStatus", "bpjsTk", "bpjsHealth"];
+
+function tenureDaysLabel(joinDate: string | null | undefined) {
+  if (!joinDate) return "—";
+  const start = new Date(`${joinDate}T00:00:00+07:00`).getTime();
+  if (Number.isNaN(start)) return "—";
+  const days = Math.max(0, Math.floor((Date.now() - start) / 86400000));
+  return `${days} hari`;
+}
 
 export const pretty = (key: string) => fieldLabels[key] ?? key.replace(/([A-Z])/g, " $1").replace(/^./, s => s.toUpperCase());
 export const display = (value: unknown) => value === null || value === undefined || value === "" ? "—" : typeof value === "boolean" ? (value ? "Ya" : "Tidak") : String(value);
@@ -155,26 +171,33 @@ export function EmployeeProfileView({
     ...(isSelf || canEdit || canViewPersonal ? [{ key: "employment" as const, label: "Employment", icon: "assign" as const }] : []),
     ...(canViewPersonal ? [{ key: "education" as const, label: "Education & Experience", icon: "pages" as const }, { key: "additional" as const, label: "Additional Info", icon: "categories" as const }] : []),
     ...(canViewPayroll ? [{ key: "payroll" as const, label: "Payroll Information", icon: "settings" as const }] : []),
-    ...(isSelf || canEdit ? [{ key: "wegrow" as const, label: "We Grow", icon: "sprout" as const }, { key: "account" as const, label: "Account Access", icon: "assign" as const }, { key: "history" as const, label: "History", icon: "clock" as const }] : []),
+    ...(isSelf || canEdit ? [{ key: "wegrow" as const, label: "WeGrow", icon: "sprout" as const }, { key: "account" as const, label: "Account Access", icon: "assign" as const }, { key: "history" as const, label: "History", icon: "clock" as const }] : []),
   ];
 
   const canLinkManager = !isSelf && !!employee.managerId && !!employee.managerName;
   const managerValue = canLinkManager && employee.managerId
     ? <Link href={`/directory/${encodeURIComponent(employee.managerId)}`} aria-label={`Lihat profil ${employee.managerName}`}>{employee.managerName}</Link>
     : display(employee.managerName);
-  const fieldGrid = (values: Record<string, unknown>, omit: string[] = []) => (
-    <div className="employee-profile-fields">
-      {Object.entries(values)
-        .filter(([key]) => key !== "profileExtra" && key !== "domicileSame" && !omit.includes(key))
-        .map(([key, value]) => (
+  const fieldGrid = (values: Record<string, unknown>, omit: string[] = [], order: string[] = []) => {
+    const entries = Object.entries(values).filter(([key]) => key !== "profileExtra" && key !== "domicileSame" && !omit.includes(key));
+    if (order.length) {
+      const rank = new Map(order.map((k, idx) => [k, idx]));
+      entries.sort(([a], [b]) => (rank.get(a) ?? 999) - (rank.get(b) ?? 999));
+    }
+    return (
+      <div className="employee-profile-fields">
+        {entries.map(([key, value]) => (
           <div key={key}>
             <small>{pretty(key)}</small>
             <strong>{key === "managerName" ? managerValue : display(value)}</strong>
           </div>
         ))}
-    </div>
+      </div>
+    );
+  };
+  const profileSection = (title: string, values: Record<string, unknown>, omit: string[] = [], order: string[] = []) => (
+    <section className="employee-profile-data"><h2>{title}</h2>{fieldGrid(values, omit, order)}</section>
   );
-  const profileSection = (title: string, values: Record<string, unknown>) => <section className="employee-profile-data"><h2>{title}</h2>{fieldGrid(values)}</section>;
   const recordTable = (key: RecordKey) => {
     const schema = recordSchemas[key];
     const rows = records[key] ?? [];
@@ -325,15 +348,15 @@ export function EmployeeProfileView({
                   <button className={personalTab === "basic" ? "active" : ""} onClick={() => setPersonalTab("basic")}>Basic Info</button>
                   {canViewPersonal && (
                     <>
-                      <button className={personalTab === "family" ? "active" : ""} onClick={() => setPersonalTab("family")}>Family Members</button>
+                      <button className={personalTab === "family" ? "active" : ""} onClick={() => setPersonalTab("family")}>Family</button>
                       <button className={personalTab === "emergency" ? "active" : ""} onClick={() => setPersonalTab("emergency")}>Emergency Contact</button>
                     </>
                   )}
                 </div>
                 {personalTab === "basic" ? (
                   <>
-                    {canViewPersonal && profileSection("Personal Data", employee.personal ?? {})}
-                    {canViewIdentity && profileSection("Identity & Address", employee.identity ?? {})}
+                    {canViewPersonal && profileSection("Personal Data", employee.personal ?? {}, ["level"], personalFieldOrder)}
+                    {canViewIdentity && profileSection("Identity & Address", employee.identity ?? {}, [], identityFieldOrder)}
                   </>
                 ) : recordTable(personalTab)}
               </>
@@ -342,9 +365,23 @@ export function EmployeeProfileView({
               <>
                 <h1>Employment</h1>
                 {profileSection("Employment Data", {
-                  employeeCode: employee.employeeCode, department: employee.department, position: employee.position, branch: employee.branchName,
-                  employmentType: employee.employmentType, employmentStatus: employee.employmentStatus, joinDate: employee.joinDate, contractEnd: employee.contractEnd,
-                  managerName: employee.managerName, email: employee.email, resignDate: employee.resignDate, resignReason: employee.resignReason,
+                  employeeCode: employee.employeeCode,
+                  department: employee.department,
+                  position: employee.position,
+                  level: employee.personal?.level,
+                  branch: employee.branchName,
+                  employmentType: employee.employmentType,
+                  employmentStatus: employee.employmentStatus,
+                  joinDate: employee.joinDate,
+                  contractEnd: employee.contractEnd,
+                  tenure: tenureDaysLabel(employee.joinDate),
+                  managerName: employee.managerName,
+                  email: employee.email,
+                }, [], employmentFieldOrder)}
+                {employee.resignDate && profileSection("Resignation", {
+                  resignDate: employee.resignDate,
+                  resignReason: employee.resignReason,
+                  resignStatus: employee.employmentStatus === "Resigned" ? "Effective" : "Scheduled",
                 })}
                 {transfers.length > 0 && (
                   <section className="employee-profile-data">
@@ -370,10 +407,21 @@ export function EmployeeProfileView({
               </>
             )}
             {section === "additional" && <><h1>Additional Info</h1>{recordTable("additional")}</>}
-            {section === "payroll" && <><h1>Payroll Information</h1>{profileSection("Payroll Information", employee.payroll ?? {})}</>}
+            {section === "payroll" && (
+              <>
+                <h1>Payroll Information</h1>
+                <section className="employee-profile-data">
+                  <h2>Payroll Data</h2>
+                  <p className="muted" style={{ marginBottom: 14 }}>
+                    Informasi rekening, pajak, dan BPJS hanya dapat diakses oleh pihak yang mempunyai izin melihat data internal karyawan.
+                  </p>
+                  {fieldGrid(employee.payroll ?? {}, [], payrollFieldOrder)}
+                </section>
+              </>
+            )}
             {section === "wegrow" && (
               <>
-                <h1>We Grow</h1>
+                <h1>WeGrow</h1>
                 <div className="employee-profile-seed-cards">
                   <article><small>Total Seeds · Sejak bergabung</small><strong>{(employee.totalSeeds ?? 0).toLocaleString("id-ID", { maximumFractionDigits: 2 })}</strong><span>Approved sepanjang waktu</span></article>
                   <article><small>Active Seeds · Periode berjalan</small><strong>{(employee.activeSeeds ?? 0).toLocaleString("id-ID", { maximumFractionDigits: 2 })}</strong><span>{employee.wegrowPeriodStart && employee.wegrowPeriodEnd ? `${employee.wegrowPeriodStart} – ${employee.wegrowPeriodEnd} (23:59:59 WIB)` : "Periode aktif berjalan"}</span></article>

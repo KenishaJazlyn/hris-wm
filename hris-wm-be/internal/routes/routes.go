@@ -424,6 +424,7 @@ type manpowerRequest struct {
 	Division                string     `json:"division"`
 	Position                string     `json:"position"`
 	BranchID                *string    `json:"branchId"`
+	BranchName              string     `json:"branchName"`
 	Headcount               int        `json:"headcount"`
 	JobType                 string     `json:"jobType"`
 	Urgency                 string     `json:"urgency"`
@@ -442,7 +443,7 @@ type manpowerRequest struct {
 
 func scanManpower(c *gin.Context, a *auth.Service, id string) (manpowerRequest, error) {
 	var m manpowerRequest
-	err := a.DB.QueryRowContext(c, `SELECT m.id,m.request_number,m.owner_id,m.hiring_manager_id,u.name,m.google_meet_email,m.division,m.position,m.branch_id,m.headcount,m.job_type,m.urgency,m.reason,m.required_qualification,m.additional_qualification,m.responsibility,m.approval_status,m.recruitment_status,m.recruitment_stage,m.close_reason,m.version,m.submitted_at,m.updated_at FROM manpower_requests m JOIN users u ON u.id=m.hiring_manager_id WHERE m.id=$1`, id).Scan(&m.ID, &m.RequestNumber, &m.OwnerID, &m.HiringManagerID, &m.HiringManagerName, &m.GoogleMeetEmail, &m.Division, &m.Position, &m.BranchID, &m.Headcount, &m.JobType, &m.Urgency, &m.Reason, &m.RequiredQualification, &m.AdditionalQualification, &m.Responsibility, &m.ApprovalStatus, &m.RecruitmentStatus, &m.RecruitmentStage, &m.CloseReason, &m.Version, &m.SubmittedAt, &m.UpdatedAt)
+	err := a.DB.QueryRowContext(c, `SELECT m.id,m.request_number,m.owner_id,m.hiring_manager_id,u.name,m.google_meet_email,m.division,m.position,m.branch_id,COALESCE(b.name,''),m.headcount,m.job_type,m.urgency,m.reason,m.required_qualification,m.additional_qualification,m.responsibility,m.approval_status,m.recruitment_status,m.recruitment_stage,m.close_reason,m.version,m.submitted_at,m.updated_at FROM manpower_requests m JOIN users u ON u.id=m.hiring_manager_id LEFT JOIN branches b ON b.id=m.branch_id WHERE m.id=$1`, id).Scan(&m.ID, &m.RequestNumber, &m.OwnerID, &m.HiringManagerID, &m.HiringManagerName, &m.GoogleMeetEmail, &m.Division, &m.Position, &m.BranchID, &m.BranchName, &m.Headcount, &m.JobType, &m.Urgency, &m.Reason, &m.RequiredQualification, &m.AdditionalQualification, &m.Responsibility, &m.ApprovalStatus, &m.RecruitmentStatus, &m.RecruitmentStage, &m.CloseReason, &m.Version, &m.SubmittedAt, &m.UpdatedAt)
 	return m, err
 }
 func manpowerAllowed(a *auth.Service, u auth.User, m manpowerRequest, perm string) bool {
@@ -506,6 +507,7 @@ func listManpower(c *gin.Context, a *auth.Service) {
 	urgency := strings.TrimSpace(c.Query("urgency"))
 	stage := strings.TrimSpace(c.Query("stage"))
 	status := strings.TrimSpace(c.Query("status"))
+	branchId := strings.TrimSpace(c.Query("branchId"))
 	page, _ := strconv.Atoi(c.DefaultQuery("page", "1"))
 	if page < 1 {
 		page = 1
@@ -575,6 +577,34 @@ func listManpower(c *gin.Context, a *auth.Service) {
 	sort.Ints(years)
 	sort.Ints(months)
 	sort.Strings(stages)
+	type manpowerBranchOption struct {
+		ID   string `json:"id"`
+		Name string `json:"name"`
+	}
+	branches := []manpowerBranchOption{}
+	branchRows, branchErr := a.DB.QueryContext(c, `SELECT DISTINCT b.id, b.name FROM manpower_requests JOIN branches b ON b.id=manpower_requests.branch_id `+where+` ORDER BY b.name ASC`, args...)
+	if branchErr != nil {
+		writeError(c, branchErr)
+		return
+	}
+	for branchRows.Next() {
+		var item manpowerBranchOption
+		if err := branchRows.Scan(&item.ID, &item.Name); err != nil {
+			branchRows.Close()
+			writeError(c, err)
+			return
+		}
+		branches = append(branches, item)
+	}
+	if err := branchRows.Err(); err != nil {
+		branchRows.Close()
+		writeError(c, err)
+		return
+	}
+	branchRows.Close()
+	if branchId != "" {
+		add("branch_id=", branchId)
+	}
 	if year != "" {
 		add("EXTRACT(YEAR FROM submitted_at)::int=", year)
 	}
@@ -632,7 +662,7 @@ func listManpower(c *gin.Context, a *auth.Service) {
 		writeError(c, err)
 		return
 	}
-	ok(c, gin.H{"items": items, "counts": gin.H{"total": total, "open": counts.OnProgress, "hold": counts.Hold, "closed": counts.Closed, "notReviewed": counts.NotReviewed, "onProgress": counts.OnProgress, "success": counts.Success, "rejected": counts.Rejected}, "filterOptions": gin.H{"years": years, "months": months, "stages": stages}, "pagination": gin.H{"page": page, "limit": limit, "totalItems": total, "totalPages": (total + limit - 1) / limit}})
+	ok(c, gin.H{"items": items, "counts": gin.H{"total": total, "open": counts.OnProgress, "hold": counts.Hold, "closed": counts.Closed, "notReviewed": counts.NotReviewed, "onProgress": counts.OnProgress, "success": counts.Success, "rejected": counts.Rejected}, "filterOptions": gin.H{"years": years, "months": months, "stages": stages, "branches": branches}, "pagination": gin.H{"page": page, "limit": limit, "totalItems": total, "totalPages": (total + limit - 1) / limit}})
 }
 func getManpower(c *gin.Context, a *auth.Service, id string) {
 	u, _ := current(c)

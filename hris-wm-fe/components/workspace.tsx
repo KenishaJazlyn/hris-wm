@@ -109,6 +109,13 @@ export function Workspace({ children }: { children: React.ReactNode }) {
     try { await api(`notifications/${item.id}/read`, "POST", {}); }
     catch { await refreshNotifications(); }
   }
+  async function markAllNotificationsRead() {
+    if (unreadCount === 0) return;
+    const readAt = new Date().toISOString();
+    setNotifications((current) => current.map((notification) => (notification.readAt ? notification : { ...notification, readAt })));
+    try { await api("notifications/read-all", "POST", {}); }
+    catch { await refreshNotifications(); }
+  }
   useEffect(() => {
     if (user) refreshNotifications();
   }, [user]);
@@ -336,10 +343,20 @@ export function Workspace({ children }: { children: React.ReactNode }) {
                   className="admin-ui admin-notification-menu"
                 >
                   <div className="admin-notification-head">
-                    <strong>Notifikasi</strong>
-                    <span>
-                      {unreadCount} belum dibaca
-                    </span>
+                    <div>
+                      <strong>Notifikasi</strong>
+                      <span>
+                        {unreadCount ? ` · ${unreadCount} belum dibaca` : ""}
+                      </span>
+                    </div>
+                    <button
+                      type="button"
+                      className="admin-notification-mark-all"
+                      disabled={unreadCount === 0}
+                      onClick={() => void markAllNotificationsRead()}
+                    >
+                      Tandai semua dibaca
+                    </button>
                   </div>
                   {notifications.length === 0 ? (
                     <p className="admin-notification-empty">

@@ -762,7 +762,10 @@
 .hris-admin .admin-notification-trigger { position: relative; }
 .hris-admin .admin-notification-count { position: absolute; top: 1px; right: -3px; min-width: 17px; height: 17px; display: grid; place-items: center; box-sizing: border-box; padding: 0 4px; border: 2px solid var(--surface, #fff); border-radius: 999px; background: #d94f55; color: #fff; font-size: 9px; font-weight: 800; line-height: 1; }
 .hris-admin .admin-notification-menu { position: fixed; inset: 74px 24px auto auto; width: min(390px, calc(100vw - 32px)); max-height: min(520px, calc(100dvh - 96px)); padding: 0; border: 1px solid #e5e7eb; border-radius: 14px; box-shadow: 0 16px 40px rgba(15,23,42,.14); background: #fff; overflow: hidden auto; overscroll-behavior: contain; z-index: 20; }
-.hris-admin .admin-notification-head { display: flex; justify-content: space-between; align-items: center; padding: 16px 18px; border-bottom: 1px solid #eef0f3; }
+.hris-admin .admin-notification-head { display: flex; justify-content: space-between; align-items: center; gap: 10px; padding: 16px 18px; border-bottom: 1px solid #eef0f3; }
+.hris-admin .admin-notification-mark-all { border: 0; background: transparent; padding: 4px 6px; border-radius: 6px; color: #315fcf; font: inherit; font-size: 12px; font-weight: 600; cursor: pointer; white-space: nowrap; }
+.hris-admin .admin-notification-mark-all:hover:not(:disabled) { background: #eef3fc; }
+.hris-admin .admin-notification-mark-all:disabled { color: #98a2b3; cursor: default; }
 .hris-admin .admin-notification-head span, .hris-admin .admin-notification-item em { color: #7b8494; font-size: 12px; font-style: normal; }
 .hris-admin .admin-notification-empty { padding: 28px 18px; color: #7b8494; text-align: center; }
 .hris-admin .admin-notification-item { display: flex; align-items: center; gap: 10px; padding: 12px 14px; color: inherit; border-bottom: 1px solid #f0f1f3; }
