@@ -7,19 +7,19 @@ import (
 
 func TestIsClockInLate(t *testing.T) {
 	loc := attendanceZone()
-	onTime := time.Date(2026, 12, 18, 9, 5, 0, 0, loc)
+	onTime := time.Date(2026, 12, 18, 9, 0, 0, 0, loc)
 	if isClockInLate("2026-12-18", "09:00", onTime) {
-		t.Fatalf("expected 09:05:00 to be on time")
+		t.Fatalf("expected 09:00:00 to be on time")
 	}
-	justLate := time.Date(2026, 12, 18, 9, 5, 1, 0, loc)
+	justLate := time.Date(2026, 12, 18, 9, 0, 1, 0, loc)
 	if !isClockInLate("2026-12-18", "09:00", justLate) {
-		t.Fatalf("expected 09:05:01 to be late")
+		t.Fatalf("expected 09:00:01 to be late with 0m grace")
 	}
-	if isClockInLateHHMM("09:00", "09:05") {
-		t.Fatalf("expected 09:05 HHMM to be on time")
+	if isClockInLateHHMM("09:00", "09:00") {
+		t.Fatalf("expected 09:00 HHMM to be on time")
 	}
-	if !isClockInLateHHMM("09:00", "09:06") {
-		t.Fatalf("expected 09:06 HHMM to be late")
+	if !isClockInLateHHMM("09:00", "09:01") {
+		t.Fatalf("expected 09:01 HHMM to be late with 0m grace")
 	}
 }
 
@@ -84,5 +84,17 @@ func TestAttendanceDayStatus(t *testing.T) {
 				t.Fatalf("got %q, want %q", got, tt.want)
 			}
 		})
+	}
+}
+
+func TestAttendanceDayStatusForReport(t *testing.T) {
+	if got := attendanceDayStatusForReport(false, false, "2026-12-07", "2026-12-08", "09:00", ""); got != "Unscheduled" {
+		t.Fatalf("expected Unscheduled when no shift and has clock in, got %q", got)
+	}
+	if got := attendanceDayStatusForReport(true, true, "2026-12-07", "2026-12-08", "09:00", "17:00"); got != "Off" {
+		t.Fatalf("expected Off when shift is off even with attendance, got %q", got)
+	}
+	if got := attendanceDayStatusForReport(false, false, "2026-12-07", "2026-12-08", "", ""); got != "Pending" {
+		t.Fatalf("expected Pending when no shift and no attendance, got %q", got)
 	}
 }

@@ -53,3 +53,25 @@ export async function downloadEmployeeExport(search: string): Promise<number> {
   URL.revokeObjectURL(url);
   return count;
 }
+
+export async function downloadAttendanceReportExport(month: string, branchId: string, employeeId: string): Promise<number> {
+  const params = new URLSearchParams({ month });
+  if (branchId) params.set("branch", branchId);
+  if (employeeId) params.set("employee", employeeId);
+  const response = await fetch(`/api/hris/attendance/report/export?${params.toString()}`, { cache: "no-store" });
+  if (!response.ok) {
+    const body = await response.json().catch(() => ({ message: "Export gagal." })) as Envelope<unknown>;
+    throw Object.assign(new Error(body.message || "Export gagal."), { status: response.status });
+  }
+  const count = Number(response.headers.get("X-Export-Rows") || 0);
+  if (!count) return 0;
+  const blob = await response.blob();
+  if (!blob.size) throw new Error("File export kosong atau gagal dibuat.");
+  const url = URL.createObjectURL(blob);
+  const link = document.createElement("a");
+  link.href = url;
+  link.download = `attendance-summary-${month}.csv`;
+  link.click();
+  URL.revokeObjectURL(url);
+  return count;
+}

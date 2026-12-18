@@ -52,7 +52,7 @@ func registerAttendanceRoutes(r *gin.RouterGroup, a *auth.Service) {
 	r.GET("/attendance/shift-types", requirePermission(a, "system.shifts.view"), func(c *gin.Context) { attendanceShiftTypes(c, a) })
 	r.POST("/attendance/shift-types", requirePermission(a, "system.shifts.create"), func(c *gin.Context) { attendanceCreateShiftType(c, a) })
 	r.PATCH("/attendance/shift-types/:id", requirePermission(a, "system.shifts.edit"), func(c *gin.Context) { attendanceUpdateShiftType(c, a) })
-	r.GET("/attendance/employees", attendanceAccess(a, "attendance.manage", true), func(c *gin.Context) { attendanceEmployees(c, a) })
+	r.GET("/attendance/employees", attendanceAccess(a, "attendance.review", true), func(c *gin.Context) { attendanceEmployees(c, a) })
 	r.GET("/attendance/me", attendanceAccess(a, "attendance.read_own", false), func(c *gin.Context) { attendanceMe(c, a) })
 	r.GET("/attendance/shifts", attendanceAccess(a, "attendance.review", true), func(c *gin.Context) { attendanceShifts(c, a) })
 	r.PUT("/attendance/shifts", attendanceAccess(a, "attendance.manage", true), func(c *gin.Context) { attendanceSaveShift(c, a) })
@@ -68,6 +68,7 @@ func registerAttendanceRoutes(r *gin.RouterGroup, a *auth.Service) {
 	r.POST("/attendance/corrections/:id/decision", attendanceAccess(a, "attendance.review", true), func(c *gin.Context) { attendanceDecision(c, a) })
 	r.GET("/attendance/corrections/:id/events", func(c *gin.Context) { attendanceCorrectionHistory(c, a) })
 	r.GET("/attendance/report", attendanceAccess(a, "attendance.review", true), func(c *gin.Context) { attendanceReport(c, a) })
+	r.GET("/attendance/report/export", attendanceAccess(a, "attendance.export", true), func(c *gin.Context) { attendanceReportExport(c, a) })
 	r.GET("/attendance/logs", attendanceAccess(a, "attendance.review", true), func(c *gin.Context) { attendanceLogs(c, a) })
 	r.GET("/attendance/periods", attendanceAccess(a, "attendance.review", true), func(c *gin.Context) { attendancePeriods(c, a) })
 	r.GET("/attendance/periods/:id/publish-preview", attendanceAccess(a, "attendance.manage", true), func(c *gin.Context) { attendancePublishPreview(c, a) })
@@ -76,19 +77,19 @@ func registerAttendanceRoutes(r *gin.RouterGroup, a *auth.Service) {
 
 func attendanceEmployees(c *gin.Context, a *auth.Service) {
 	items := []gin.H{}
-	rows, err := a.DB.QueryContext(c, `SELECT u.id,d.full_name,COALESCE(d.branch_id, ''),COALESCE(d.join_date::text, '') FROM employee_directory d JOIN users u ON u.id=d.linked_user_id WHERE u.status='Active' AND d.employment_status='Active' AND d.deleted_at IS NULL AND NOT u.system_managed ORDER BY d.full_name LIMIT 1000`)
+	rows, err := a.DB.QueryContext(c, `SELECT u.id,COALESCE(NULLIF(d.employee_code,''),u.id),d.full_name,COALESCE(d.branch_id, ''),COALESCE(d.join_date::text, '') FROM employee_directory d JOIN users u ON u.id=d.linked_user_id WHERE u.status='Active' AND d.employment_status='Active' AND d.deleted_at IS NULL AND NOT u.system_managed ORDER BY d.full_name LIMIT 1000`)
 	if err != nil {
 		writeError(c, err)
 		return
 	}
 	defer rows.Close()
 	for rows.Next() {
-		var id, name, branchID, joinDate string
-		if rows.Scan(&id, &name, &branchID, &joinDate) != nil {
+		var id, employeeCode, name, branchID, joinDate string
+		if rows.Scan(&id, &employeeCode, &name, &branchID, &joinDate) != nil {
 			fail(c, 500, "Gagal membaca karyawan.")
 			return
 		}
-		items = append(items, gin.H{"id": id, "name": name, "branchId": branchID, "joinDate": joinDate})
+		items = append(items, gin.H{"id": id, "employeeCode": employeeCode, "name": name, "branchId": branchID, "joinDate": joinDate})
 	}
 	if rows.Err() != nil {
 		fail(c, 500, "Gagal membaca karyawan.")
@@ -116,7 +117,7 @@ func attendanceZone() *time.Location {
 	}
 	return z
 }
-const attendanceLateGraceMinutes = 5
+const attendanceLateGraceMinutes = 0
 
 func attendanceToday() string { return time.Now().In(attendanceZone()).Format("2006-01-02") }
 

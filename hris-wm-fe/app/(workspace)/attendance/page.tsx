@@ -4,7 +4,7 @@ import Link from "next/link";
 import type { ReactNode } from "react";
 import { useCallback, useEffect, useRef, useState } from "react";
 import jsQR from "jsqr";
-import { api, type User } from "@/lib/api";
+import { api, downloadAttendanceReportExport, type User } from "@/lib/api";
 import { QRGraphic } from "@/components/attendance-qr";
 import { useIsMobile } from "@/lib/use-is-mobile";
 import { AdminIcon, EmptyState, LoadingState } from "@/components/admin-ui";
@@ -18,7 +18,7 @@ type ClockEvent = { id: string; workDate: string; type: "IN" | "OUT"; at: string
 type ClockPreview = { type: "IN" | "OUT"; qrValue: string; latitude: number; longitude: number; accuracyM: number; branchId: string; branchName: string; workDate: string; shiftStart: string; shiftEnd: string; distanceM: number; radiusM: number; locationValid: boolean; eligible: boolean; clockInAt?: string | null; message: string };
 type Correction = { id: string; employeeId: string; employeeName: string; workDate: string; type: "IN" | "OUT"; requestedTime: string; reason: string; status: string; reviewNote: string; version: number };
 type Location = { branchId: string; branchName: string; latitude: number; longitude: number; radiusM: number };
-type ReportRow = { employeeId: string; employeeName: string; workDate: string; branchId: string; branchName: string; shiftStart: string; shiftEnd: string; off: boolean; clockIn: string; clockOut: string; status: string };
+type ReportRow = { employeeId: string; employeeName: string; workDate: string; branchId: string; branchName: string; shiftStart: string; shiftEnd: string; off: boolean; scheduled?: boolean; unscheduled?: boolean; clockIn: string; clockOut: string; status: string };
 type MonthlyEmployee = { employeeId: string; employeeName: string; branchId: string; branchName: string; workdays: number; present: number; late: number; earlyOut: number; absent: number; off: number; incomplete: number; unscheduled: number };
 type Report = { items: ReportRow[]; summary: Record<string, number>; monthlyEmployees: MonthlyEmployee[]; metricsAvailable: { late: boolean; earlyOut: boolean; unscheduled: boolean }; truncated: boolean };
 type AttendanceLog = { id: string; employeeId: string; employeeName: string; workDate: string; branchId: string; branchName: string; type: "IN" | "OUT"; at: string; distanceM: number; accuracyM: number };
@@ -244,7 +244,7 @@ function AttendanceHistoryCalendar({
               <div>
                 <small>Clock In</small>
                 <b>{item.inTime || "--:--"}</b>
-                <small>{item.approvedIn ? "HR Approved" : item.inEvent?.late ? "Late (>5m)" : item.inEvent ? "On Time" : !item.hasIn && item.hasOut ? "Missing Clock In" : "—"}</small>
+                <small>{item.approvedIn ? "HR Approved" : item.inEvent?.late ? "Late" : item.inEvent ? "On Time" : !item.hasIn && item.hasOut ? "Missing Clock In" : "—"}</small>
               </div>
               <div>
                 <small>Clock Out</small>
@@ -290,7 +290,8 @@ export default function AttendancePage() {
   const [logsTruncated, setLogsTruncated] = useState(false);
   const [periods, setPeriods] = useState<ShiftPeriod[]>([]);
   const [reportBranch, setReportBranch] = useState("");
-  const [employees, setEmployees] = useState<{ id: string; name: string; branchId?: string }[]>([]);
+  const [reportEmployee, setReportEmployee] = useState("");
+  const [employees, setEmployees] = useState<{ id: string; employeeCode?: string; name: string; branchId?: string; joinDate?: string }[]>([]);
   const [branches, setBranches] = useState<{ id: string; name: string; scheduleType?: string; status?: string }[]>([]);
   const [tab, setTab] = useState<"mine" | "myRequests" | "requests" | "logs" | "report" | "qr" | "myshift" | "schedule">("mine");
   const [group, setGroup] = useState<"personal" | "management">("personal");
@@ -364,11 +365,14 @@ export default function AttendancePage() {
     if (!managementAccess || !user?.permissions.includes("attendance.review") || (tab !== "logs" && tab !== "report")) return;
     let active = true;
     setReport(null);
-    api<Report>("attendance/report?month=" + reportMonth + "&branch=" + encodeURIComponent(reportBranch))
+    const params = new URLSearchParams({ month: reportMonth });
+    if (reportBranch) params.set("branch", reportBranch);
+    if (tab === "report" && reportEmployee) params.set("employee", reportEmployee);
+    api<Report>("attendance/report?" + params.toString())
       .then(result => { if (active) setReport(result); })
       .catch(cause => { if (active) toast(cause.message, "error"); });
     return () => { active = false; };
-  }, [managementAccess, user, tab, reportMonth, reportBranch, toast]);
+  }, [managementAccess, user, tab, reportMonth, reportBranch, reportEmployee, toast]);
   useEffect(() => {
     if (!managementAccess || !user?.permissions.includes("attendance.review") || tab !== "logs") return;
     let active = true;
@@ -381,7 +385,7 @@ export default function AttendancePage() {
   useEffect(() => { if (!managementAccess || !can("attendance.review")) return;
     let active = true;
     api<{ id: string; name: string; scheduleType?: string; status?: string }[]>("branches").then(result => { if (active) setBranches(result); }).catch(cause => { if (active) toast(cause.message, "error"); });
-    if (can("attendance.manage")) api<{ id: string; name: string; branchId?: string; joinDate?: string }[]>("attendance/employees").then(result => setEmployees(Array.isArray(result) ? result : [])).catch(cause => toast(cause.message, "error"));
+    api<{ id: string; employeeCode?: string; name: string; branchId?: string; joinDate?: string }[]>("attendance/employees").then(result => setEmployees(Array.isArray(result) ? result : [])).catch(cause => toast(cause.message, "error"));
     return () => { active = false; };
   }, [user, managementAccess, toast]);
   useEffect(() => {
@@ -434,13 +438,23 @@ export default function AttendancePage() {
     setBusy(false);
     return true;
   }
-  function exportReport() {
+  async function exportReport() {
     if (!report) return;
-    const safeCell = (value: string) => { const safe = /^[=+\-@]/.test(value) ? `'${value}` : value; return `"${safe.replaceAll('"', '""')}"`; };
-    const rows = [["Employee ID", "Employee", "Branch", "Workdays", "Present", "Late", "Early Out", "Absent", "Off", "Incomplete", "Unscheduled"], ...(report.monthlyEmployees ?? []).map(row => [row.employeeId, row.employeeName, row.branchName, String(row.workdays), String(row.present), report.metricsAvailable?.late ? String(row.late) : "Not configured", report.metricsAvailable?.earlyOut ? String(row.earlyOut) : "Not configured", String(row.absent), String(row.off), String(row.incomplete), report.metricsAvailable?.unscheduled ? String(row.unscheduled) : "Not configured"])];
-    const blob = new Blob(["\uFEFF", rows.map(row => row.map(safeCell).join(",")).join("\r\n")], { type: "text/csv;charset=utf-8" });
-    const url = URL.createObjectURL(blob); const link = document.createElement("a"); link.href = url; link.download = `attendance-summary-${month}.csv`; link.click(); URL.revokeObjectURL(url);
-    toast("Rekap presensi berhasil diunduh.", "success");
+    setBusy(true);
+    try {
+      const count = await downloadAttendanceReportExport(month, reportBranch, reportEmployee);
+      if (!count) {
+        toast("Tidak ada data untuk diunduh pada filter ini.", "error");
+        return;
+      }
+      toast("Rekap presensi berhasil diunduh.", "success");
+    } catch (cause) {
+      const msg = (cause as Error).message || "Gagal mengunduh CSV.";
+      setError(msg);
+      toast(msg, "error");
+    } finally {
+      setBusy(false);
+    }
   }
   async function downloadBranchQr() {
     const svg = document.querySelector<SVGSVGElement>("svg.attendance-qr");
@@ -520,7 +534,7 @@ export default function AttendancePage() {
         requestKey: clockKeys.current[key],
       });
       delete clockKeys.current[key];
-      const suffix = clockPreview.type === "IN" && result?.late ? " (Terlambat > 5 menit)" : clockPreview.type === "OUT" && result?.earlyOut ? " (Pulang awal)" : "";
+      const suffix = clockPreview.type === "IN" && result?.late ? " (Terlambat)" : clockPreview.type === "OUT" && result?.earlyOut ? " (Pulang awal)" : "";
       const successMsg = `Clock ${clockPreview.type === "IN" ? "In" : "Out"} berhasil${suffix}.`;
       toast(successMsg, "success");
       const nowWIB = new Intl.DateTimeFormat("id-ID", { timeZone: "Asia/Jakarta", hour: "2-digit", minute: "2-digit", second: "2-digit", hourCycle: "h23" }).format(new Date());
@@ -778,8 +792,9 @@ export default function AttendancePage() {
       <div className="panel ps-filter-card">
         <input className="ps-search-input" aria-label="Cari attendance report" placeholder="Cari karyawan atau cabang..." value={reportQuery} onChange={event => setReportQuery(event.target.value)} />
         <input aria-label="Filter bulan report" title="Bulan" type="month" value={month} max={monthNow()} onChange={event => event.target.value && setMonth(event.target.value)} />
-        <select aria-label="Filter cabang report" title="Cabang" value={reportBranch} onChange={event => setReportBranch(event.target.value)}><option value="">Semua cabang</option>{branches.map(branch => <option key={branch.id} value={branch.id}>{branch.name}</option>)}</select>
-        <button className="btn sm" type="button" onClick={exportReport} disabled={!report?.monthlyEmployees?.length && !report?.items?.length || report?.truncated}>Unduh CSV</button>
+        <select aria-label="Filter cabang report" title="Cabang" value={reportBranch} onChange={event => { setReportBranch(event.target.value); setReportEmployee(""); }}><option value="">Semua cabang</option>{branches.map(branch => <option key={branch.id} value={branch.id}>{branch.name}</option>)}</select>
+        <select aria-label="Filter karyawan report" title="Karyawan" value={reportEmployee} onChange={event => setReportEmployee(event.target.value)}><option value="">Semua karyawan</option>{employees.filter(emp => !reportBranch || emp.branchId === reportBranch).map(emp => <option key={emp.id} value={emp.id}>{emp.name}{emp.employeeCode ? ` (${emp.employeeCode})` : ""}</option>)}</select>
+        {can("attendance.export") && <button className="btn sm" type="button" onClick={() => void exportReport()} disabled={busy || (!report?.monthlyEmployees?.length && !report?.items?.length) || report?.truncated}>Unduh CSV</button>}
       </div>
       <section className="manpower-stats attendance-report-stats">{Object.entries(report?.summary ?? {}).map(([status, count]) => <div key={status}><small>{status}</small><strong>{count}</strong></div>)}</section>
       <section className="panel ps-table-card attendance-card attendance-management-card">
@@ -789,7 +804,7 @@ export default function AttendancePage() {
       <section className="panel ps-table-card attendance-card attendance-management-card" style={{ marginTop: 14 }}>
         <div className="ps-table-note"><strong>Attendance Report</strong> — Detail jadwal &amp; presensi harian.</div>
         {report?.truncated && <p className="attendance-alert" style={{ margin: "12px 16px 0" }}>Hasil mencapai batas 10.000 baris; ringkasan dan ekspor dapat belum mencakup semua data. Saring berdasarkan cabang.</p>}
-        <AttendanceTable key={reportMonth + reportBranch + reportQuery} query={reportQuery} rows={report?.items ?? []} searchText={row => [row.employeeName,row.branchName,row.workDate,row.status].join(" ")} empty="Belum ada jadwal pada filter ini." head={<thead><tr><th>Tanggal</th><th>Karyawan</th><th>Cabang</th><th>Shift</th><th>IN</th><th>OUT</th><th>Status</th></tr></thead>} renderRow={row => <tr key={`${row.employeeId}-${row.workDate}`}><td>{row.workDate}</td><td>{row.employeeName}</td><td>{row.branchName}</td><td>{row.off ? "OFF" : `${row.shiftStart}-${row.shiftEnd}`}</td><td>{row.clockIn || "-"}</td><td>{row.clockOut || "-"}</td><td>{row.status}</td></tr>} />
+        <AttendanceTable key={reportMonth + reportBranch + reportEmployee + reportQuery} query={reportQuery} rows={report?.items ?? []} searchText={row => [row.employeeId,row.employeeName,row.branchName,row.workDate,row.status].join(" ")} empty="Belum ada jadwal pada filter ini." head={<thead><tr><th>Tanggal</th><th>Karyawan</th><th>Cabang</th><th>Shift</th><th>IN</th><th>OUT</th><th>Status</th></tr></thead>} renderRow={row => <tr key={`${row.employeeId}-${row.workDate}`}><td>{row.workDate}</td><td>{row.employeeName}</td><td>{row.branchName}</td><td>{row.off ? "OFF" : row.shiftStart && row.shiftEnd ? `${row.shiftStart}-${row.shiftEnd}` : "Unscheduled"}</td><td>{row.clockIn || "-"}</td><td>{row.clockOut || "-"}</td><td>{row.status}</td></tr>} />
       </section>
     </>}
     {managementAccess && tab === "qr" && <section className="panel attendance-branch-qr"><div className="list-toolbar"><h2>Branch QR</h2></div>{!can("attendance.qr.view") ? <EmptyState title="Akses QR tidak tersedia">Anda tidak memiliki izin untuk menampilkan QR cabang.</EmptyState> : <><label>Branch<select value={qrBranch} onChange={event => { setError(""); setQrIssued(""); setQrBranch(event.target.value); }}><option value="">Pilih cabang</option>{branches.map(branch => <option key={branch.id} value={branch.id}>{branch.name}</option>)}</select></label>{qrLoading && <p className="muted" role="status">Memuat QR...</p>}{qrBranch && !locations.some(location => location.branchId === qrBranch) && <EmptyState title="Lokasi/QR belum dikonfigurasi">Atur lokasi cabang melalui Master Data oleh admin.</EmptyState>}{qrIssued && <div className="attendance-qr-panel"><h3>{qrBranchName}</h3><QRGraphic value={qrIssued} /><button className="btn primary" type="button" onClick={() => void downloadBranchQr()}>Download QR (PNG)</button></div>}</>}</section>}
