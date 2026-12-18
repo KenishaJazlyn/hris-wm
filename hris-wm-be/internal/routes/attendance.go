@@ -66,6 +66,7 @@ func registerAttendanceRoutes(r *gin.RouterGroup, a *auth.Service) {
 	r.GET("/attendance/corrections", attendanceAccess(a, "attendance.review", true), func(c *gin.Context) { attendanceCorrections(c, a, true) })
 	r.POST("/attendance/corrections", attendanceAccess(a, "attendance.correct", false), func(c *gin.Context) { attendanceCreateCorrection(c, a) })
 	r.POST("/attendance/corrections/:id/decision", attendanceAccess(a, "attendance.review", true), func(c *gin.Context) { attendanceDecision(c, a) })
+	r.POST("/attendance/corrections/:id/cancel", attendanceAccess(a, "attendance.correct", false), func(c *gin.Context) { attendanceCancelCorrection(c, a) })
 	r.GET("/attendance/corrections/:id/events", func(c *gin.Context) { attendanceCorrectionHistory(c, a) })
 	r.GET("/attendance/report", attendanceAccess(a, "attendance.review", true), func(c *gin.Context) { attendanceReport(c, a) })
 	r.GET("/attendance/report/export", attendanceAccess(a, "attendance.export", true), func(c *gin.Context) { attendanceReportExport(c, a) })
@@ -225,7 +226,13 @@ func attendanceMe(c *gin.Context, a *auth.Service) {
 func attendanceCorrections(c *gin.Context, a *auth.Service, review bool, extra ...gin.H) {
 	u, _ := current(c)
 	items := []gin.H{}
-	query := `SELECT x.id,x.employee_id,usr.name,x.work_date::text,x.event_type,to_char(x.requested_time,'HH24:MI'),x.reason,x.status,x.version,COALESCE(x.review_note,''),x.created_at FROM attendance_corrections x JOIN users usr ON usr.id=x.employee_id `
+	query := `SELECT x.id,x.employee_id,usr.name,COALESCE(b.name,''),x.work_date::text,x.event_type,to_char(x.requested_time,'HH24:MI'),x.reason,x.status,x.version,COALESCE(x.review_note,''),COALESCE(rev.name,''),x.reviewed_at,x.created_at
+ FROM attendance_corrections x
+ JOIN users usr ON usr.id=x.employee_id
+ LEFT JOIN users rev ON rev.id=x.reviewer_id
+ LEFT JOIN attendance_effective_shifts s ON s.employee_id=x.employee_id AND s.work_date=x.work_date
+ LEFT JOIN employee_directory d ON d.linked_user_id=x.employee_id AND d.deleted_at IS NULL
+ LEFT JOIN branches b ON b.id=COALESCE(s.branch_id,d.branch_id)`
 	args := []any{}
 	if review {
 		query += ` ORDER BY CASE x.status WHEN 'Pending' THEN 0 ELSE 1 END,x.created_at DESC LIMIT 200`
@@ -240,14 +247,19 @@ func attendanceCorrections(c *gin.Context, a *auth.Service, review bool, extra .
 	}
 	defer rows.Close()
 	for rows.Next() {
-		var id, employee, name, date, typ, requested, reason, status, note string
+		var id, employee, name, branchName, date, typ, requested, reason, status, note, reviewerName string
 		var version int
+		var reviewedAt sql.NullTime
 		var created time.Time
-		if rows.Scan(&id, &employee, &name, &date, &typ, &requested, &reason, &status, &version, &note, &created) != nil {
+		if rows.Scan(&id, &employee, &name, &branchName, &date, &typ, &requested, &reason, &status, &version, &note, &reviewerName, &reviewedAt, &created) != nil {
 			fail(c, 500, "Gagal membaca koreksi.")
 			return
 		}
-		items = append(items, gin.H{"id": id, "employeeId": employee, "employeeName": name, "workDate": date, "type": typ, "requestedTime": requested, "reason": reason, "status": status, "version": version, "reviewNote": note, "createdAt": created})
+		var reviewedAtVal any
+		if reviewedAt.Valid {
+			reviewedAtVal = reviewedAt.Time
+		}
+		items = append(items, gin.H{"id": id, "employeeId": employee, "employeeName": name, "branchName": branchName, "workDate": date, "type": typ, "requestedTime": requested, "reason": reason, "status": status, "version": version, "reviewNote": note, "reviewerName": reviewerName, "reviewedAt": reviewedAtVal, "createdAt": created})
 	}
 	if rows.Err() != nil {
 		fail(c, 500, "Gagal membaca koreksi.")
@@ -1028,4 +1040,93 @@ func attendanceDecision(c *gin.Context, a *auth.Service) {
 	}
 	broadcastNotification()
 	ok(c, gin.H{"status": p.Decision})
+}
+
+func attendanceCancelCorrection(c *gin.Context, a *auth.Service) {
+	u, _ := current(c)
+	if u.Status != "Active" {
+		fail(c, 403, "Akun tidak aktif.")
+		return
+	}
+	var p struct {
+		Version int    `json:"version"`
+		Note    string `json:"note"`
+	}
+	if !bind(c, &p) {
+		return
+	}
+	if p.Version < 1 {
+		fail(c, 400, "Versi pengajuan tidak valid.")
+		return
+	}
+	note := strings.TrimSpace(p.Note)
+	if note == "" {
+		note = "Dibatalkan oleh pemohon."
+	}
+	if len(note) > 1000 {
+		fail(c, 400, "Catatan pembatalan terlalu panjang.")
+		return
+	}
+	id := c.Param("id")
+	tx, err := a.DB.BeginTx(c, nil)
+	if err != nil {
+		writeError(c, err)
+		return
+	}
+	defer tx.Rollback()
+
+	var ownerID, currentStatus string
+	err = tx.QueryRowContext(c, `SELECT employee_id,status FROM attendance_corrections WHERE id=$1 FOR UPDATE`, id).Scan(&ownerID, &currentStatus)
+	if err == sql.ErrNoRows {
+		fail(c, 404, "Pengajuan koreksi tidak ditemukan.")
+		return
+	}
+	if err != nil {
+		writeError(c, err)
+		return
+	}
+	if ownerID != u.ID {
+		fail(c, 403, "Anda tidak memiliki izin untuk membatalkan pengajuan ini.")
+		return
+	}
+	if currentStatus != "Pending" {
+		fail(c, http.StatusConflict, "Pengajuan sudah berstatus "+currentStatus+" dan tidak dapat dibatalkan.")
+		return
+	}
+
+	var workDate, eventType string
+	err = tx.QueryRowContext(c, `UPDATE attendance_corrections SET status='Cancelled',version=version+1 WHERE id=$1 AND employee_id=$2 AND status='Pending' AND version=$3 RETURNING work_date::text,event_type`, id, u.ID, p.Version).Scan(&workDate, &eventType)
+	if err == sql.ErrNoRows {
+		fail(c, http.StatusConflict, "Pengajuan telah berubah atau diproses. Muat ulang halaman.")
+		return
+	}
+	if err != nil {
+		writeError(c, err)
+		return
+	}
+
+	_, err = tx.ExecContext(c, `INSERT INTO attendance_correction_events(id,correction_id,actor_id,action,from_status,to_status,note) VALUES(md5($1||':cancelled'),$1,$2,'Cancelled','Pending','Cancelled',$3) ON CONFLICT DO NOTHING`, id, u.ID, note)
+	if err != nil {
+		writeError(c, err)
+		return
+	}
+	_, err = tx.ExecContext(c, `INSERT INTO notifications(id,user_id,notification_type,title,body,target_path)
+ SELECT md5($1||':cancel:'||usr.id),usr.id,'attendance_review','Koreksi presensi dibatalkan',$2,'/attendance' FROM users usr
+ JOIN user_roles ur ON ur.user_id=usr.id JOIN role_permissions rp ON rp.role_id=ur.role_id JOIN permissions perm ON perm.id=rp.permission_id
+ WHERE usr.status='Active' AND usr.id<>$3 AND perm.permission_key='attendance.review' GROUP BY usr.id ON CONFLICT DO NOTHING`, id, u.Name+" membatalkan koreksi "+eventType+" untuk tanggal "+workDate+".", u.ID)
+	if err != nil {
+		writeError(c, err)
+		return
+	}
+	_, err = tx.ExecContext(c, `INSERT INTO audit_events(id,actor_id,action,module,target_type,target_id,summary) VALUES(md5($1||':cancel_audit'),$2,'attendance.correction_cancelled','attendance','attendance_correction',$1,$3) ON CONFLICT DO NOTHING`, id, u.ID, auditDisplaySummary(u.Name, "attendance.correction_cancelled", "attendance_correction", id, eventType+" tanggal "+workDate+" Cancelled", nil, nil))
+	if err != nil {
+		writeError(c, err)
+		return
+	}
+	if err = tx.Commit(); err != nil {
+		writeError(c, err)
+		return
+	}
+	broadcastNotification()
+	ok(c, gin.H{"id": id, "status": "Cancelled"})
 }
