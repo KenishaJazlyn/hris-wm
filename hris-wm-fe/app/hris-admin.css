@@ -108,7 +108,7 @@
 .hris-admin .cms-mobile-drawer nav a[aria-current="page"] { color: var(--color-link); background: var(--color-paper-2); font-weight: 750; }
 .hris-admin .cms-mobile-drawer .admin-nav-dot { margin-left: auto; width: 5px; height: 5px; border-radius: 50%; background: currentColor; }
 .hris-admin .cms-mobile-close { align-self: flex-end; }
-.hris-admin .admin-user-search { display:flex; gap:8px; align-items:center; }
+.hris-admin .admin-user-search { display:flex; flex-wrap:wrap; gap:8px; align-items:center; }
 .hris-admin .master-tabs { display:flex; gap:4px; margin-bottom:16px; border-bottom:1px solid var(--line); }
 .hris-admin .master-tabs button { padding:10px 16px; border:0; border-bottom:3px solid transparent; color:var(--muted); background:transparent; cursor:pointer; font-weight:650; }
 .hris-admin .master-tabs button.active { color:var(--primary); border-bottom-color:var(--primary); }
@@ -195,7 +195,13 @@
 .hris-admin .panel { min-width:0; max-width:100%; }
 .hris-admin .table-scroll { width:100%; max-width:100%; min-width:0; box-sizing:border-box; overflow-x:auto; }
 .hris-admin .table-pagination { position:relative; margin-top:0; padding:16px 0 0; border-top:0; background:var(--surface); }
-@media (max-width:600px) { .hris-admin .admin-pagination { justify-content:center; } .hris-admin .admin-pagination .btn { flex:1 1 auto; } }
+@media (max-width:680px) {
+  .hris-admin .directory-pagination { flex-direction:column; align-items:stretch; gap:10px; }
+  .hris-admin .directory-pagination .admin-pagination { width:100%; }
+  .hris-admin .admin-pagination { justify-content:space-between; gap:8px; }
+  .hris-admin .admin-pagination > span { order:-1; flex:1 1 100%; text-align:center; }
+  .hris-admin .admin-pagination .btn { flex:1 1 calc(50% - 4px); min-width:0; }
+}
 .hris-admin .service-badge { display:inline-flex; align-items:center; white-space:nowrap; padding:5px 9px; border-radius:7px; font-size:11px; font-weight:700; background:#e9f1ff; color:#315f9d; }
 .hris-admin .service-badge[data-tone="violet"] { background:#f0eaff; color:#69469b; }
 .hris-admin .service-badge[data-tone="teal"] { background:#e3f5f1; color:#206e64; }
@@ -393,7 +399,13 @@
 @media (max-width: 600px) {
   .hris-admin .admin-dashboard-intro > .btn { justify-self: start; }
 }
-@media (max-width: 680px) { .hris-admin .admin-user-search { width:100%; } .hris-admin .admin-user-search input { min-width:0; flex:1; } }
+@media (max-width: 760px) {
+  .hris-admin .list-toolbar { flex-direction:column; align-items:stretch; gap:12px; }
+  .hris-admin .admin-user-search { width:100%; flex-wrap:wrap; }
+  .hris-admin .admin-user-search input { min-width:0; flex:1 1 100%; width:100%; }
+  .hris-admin .admin-user-search select { flex:1 1 calc(50% - 4px); min-width:0; min-height:38px; padding:7px 9px; border:1px solid var(--line); border-radius:8px; background:var(--paper); }
+  .hris-admin .admin-user-search .btn { flex:1 1 auto; }
+}
 @media (max-width: 680px) { .hris-admin .manpower-stats { grid-template-columns:repeat(2,1fr); } }
 @media (max-width: 680px) { .hris-admin .ga-form-grid { grid-template-columns:1fr; } .hris-admin .ga-form-grid .full { grid-column:auto; } .hris-admin .ga-toolbar { align-items:stretch; flex-wrap:wrap; } .hris-admin .ga-toolbar h2,.hris-admin .ga-toolbar p { white-space:normal; } .hris-admin .ga-toolbar .ga-search { flex:1 1 100%; width:100%; } .hris-admin .ga-tabs { gap:12px; overflow:auto; } }
 @media (max-width: 680px) { .hris-admin .wegrow-summary-grid { grid-template-columns:1fr; } }
@@ -974,9 +986,9 @@
 .mobile-bottom-nav { display:none; }
 @media (max-width:680px) {
   .hris-admin .mobile-bottom-nav { position:fixed; z-index:20; right:0; bottom:0; left:0; display:grid; grid-template-columns:repeat(4,minmax(0,1fr)); gap:6px; padding:8px 12px calc(8px + env(safe-area-inset-bottom)); border-top:1px solid #e3e8ef; background:#fff; box-shadow:0 -4px 16px #14213d0d; }
-  .hris-admin .mobile-bottom-nav a { display:flex; align-items:center; justify-content:center; flex-direction:column; gap:4px; min-width:0; min-height:54px; border-radius:13px; color:#7a89a1; text-decoration:none; font-size:11px; }
+  .hris-admin .mobile-bottom-nav a { display:flex; align-items:center; justify-content:flex-start; flex-direction:column; gap:4px; min-width:0; min-height:54px; padding:7px 4px 6px; border-radius:13px; color:#7a89a1; text-decoration:none; font-size:10.5px; line-height:1.15; text-align:center; }
   .hris-admin .mobile-bottom-nav a[aria-current="page"] { color:#173d78; background:#e8f2fc; font-weight:700; }
-  .hris-admin .mobile-bottom-nav .admin-icon { width:21px; height:21px; }
+  .hris-admin .mobile-bottom-nav .admin-icon { width:21px; height:21px; flex:0 0 auto; }
   .hris-admin .admin-main { padding-bottom:calc(82px + env(safe-area-inset-bottom)); }
   .hris-admin .admin-mobile-trigger { display:none !important; }
 }

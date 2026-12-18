@@ -127,9 +127,10 @@ button.attendance-shift-cell:hover { border-color: var(--primary); }
   .attendance-management-card .attendance-management-controls .attendance-management-search { flex:0 0 170px; width:170px; }
   .attendance-management-card .attendance-management-controls input, .attendance-management-card .attendance-management-controls select { flex:0 0 135px; }
   .attendance-report-stats { grid-template-columns:repeat(2,minmax(0,1fr)); }
-  .attendance-request-list .list-toolbar { align-items:stretch; }
-  .attendance-request-list .manpower-toolbar { width:100%; }
-  .attendance-request-list .manpower-toolbar input { flex:1 1 120px; width:auto; }
+  .attendance-request-list .list-toolbar { flex-direction:column; align-items:stretch; gap:10px; }
+  .attendance-request-list .manpower-toolbar { width:100%; flex-wrap:wrap; }
+  .attendance-request-list .manpower-toolbar input { flex:1 1 100%; width:100%; min-width:0; }
+  .attendance-request-list .manpower-toolbar .btn { flex:1 1 calc(50% - 4px); }
   .attendance-request-banner { align-items:flex-start; flex-direction:column; }
   .attendance-history-heading { align-items:flex-start; flex-direction:column; }
   .attendance-history-controls { width:100%; flex-wrap:wrap; }
