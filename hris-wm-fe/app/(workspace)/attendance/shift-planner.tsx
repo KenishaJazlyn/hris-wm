@@ -2,6 +2,7 @@
 
 import { useEffect, useState } from "react";
 import { AdminIcon, ConfirmationModal, EmptyState } from "@/components/admin-ui";
+import { useToast } from "@/components/toast";
 import { api } from "@/lib/api";
 import type { Shift, ShiftPeriod } from "./page";
 
@@ -38,6 +39,7 @@ function parseCSV(raw: string) {
 }
 
 export function ShiftPlanner({ month, setMonth, branches, employees, shifts, periods, busy, actionError, canEdit, today, act }: Props) {
+  const toast = useToast();
   const [branch, setBranch] = useState("");
   const [employeeId, setEmployeeId] = useState("");
   const [query, setQuery] = useState("");
@@ -55,7 +57,7 @@ export function ShiftPlanner({ month, setMonth, branches, employees, shifts, per
   useEffect(() => {
     if (canEdit) api<{ items: ShiftType[] }>("attendance/shift-types")
       .then(result => setTypes(result.items ?? []))
-      .catch(cause => setError(cause.message));
+      .catch(cause => { setError(cause.message); toast(cause.message, "error"); });
   }, [canEdit]);
 
   const monthly = branches.filter(item => item.scheduleType === "monthly" && (!item.status || item.status === "Active"));
@@ -123,7 +125,7 @@ export function ShiftPlanner({ month, setMonth, branches, employees, shifts, per
       setPreviewIssues(issues);
       if (!entries.length && !issues.length) throw Error("Tidak ada shift untuk disimpan.");
       setPreview(entries);
-    } catch (cause) { setError((cause as Error).message); }
+    } catch (cause) { const msg = (cause as Error).message; setError(msg); toast(msg, "error"); }
     finally { setReading(false); }
   }
 
@@ -132,7 +134,7 @@ export function ShiftPlanner({ month, setMonth, branches, employees, shifts, per
     try {
       const summaries = await Promise.all(draftPeriods.map(period => api<PublishPreview>(`attendance/periods/${period.id}/publish-preview`)));
       setPublishPreview(summaries); setConfirmPublish(true);
-    } catch (cause) { setError((cause as Error).message); }
+    } catch (cause) { const msg = (cause as Error).message; setError(msg); toast(msg, "error"); }
     finally { setPreviewBusy(false); }
   }
 
