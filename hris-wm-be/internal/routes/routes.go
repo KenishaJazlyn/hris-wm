@@ -1943,6 +1943,10 @@ func auditActionLabel(action string) string {
 		return "Mengajukan koreksi"
 	case "attendance.correction_decided":
 		return "Memutuskan koreksi"
+	case "wegrow.submitted":
+		return "Mengajukan aktivitas"
+	case "wegrow.resubmitted":
+		return "Mengirim ulang aktivitas"
 	case "wegrow.approved":
 		return "Menyetujui aktivitas"
 	case "wegrow.rejected":
@@ -2675,6 +2679,12 @@ func wegrowCreateSubmission(c *gin.Context, a *auth.Service) {
 		return
 	}
 	_, err = tx.ExecContext(c, `INSERT INTO wegrow_events(id,submission_id,actor_id,action,to_status) VALUES($1,$2,$3,'submitted','Pending verification')`, ksuid.New().String(), id, u.ID)
+	if err != nil {
+		writeError(c, err)
+		return
+	}
+	_, err = tx.ExecContext(c, `INSERT INTO audit_events(id,actor_id,action,module,target_type,target_id,summary) VALUES($1,$2,'wegrow.submitted','wegrow','wegrow_submission',$3,$4)`,
+		ksuid.New().String(), u.ID, id, fmt.Sprintf("%s mengajukan aktivitas WeGrow %q.", u.Name, activity))
 	if err != nil {
 		writeError(c, err)
 		return
