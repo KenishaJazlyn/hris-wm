@@ -230,3 +230,57 @@ button.attendance-shift-cell:hover { border-color: var(--primary); }
 .attendance-manual-qr { display:grid; gap:8px; }
 .attendance-manual-qr label { display:grid; gap:4px; font-size:12px; font-weight:600; }
 .attendance-manual-qr input { min-height:42px; padding:8px 11px; border:1px solid var(--line); border-radius:8px; font:inherit; }
+
+.a86-history { min-width:0; }
+.a86-filter { display:grid; grid-template-columns:1fr 1fr; gap:10px; margin:14px 0; }
+.a86-filter label { font-size:11px; font-weight:650; color:var(--muted); min-width:0; }
+.a86-filter input, .a86-filter select { display:block; box-sizing:border-box; width:100%; min-height:38px; padding:7px 10px; border:1px solid var(--line); border-radius:8px; background:var(--surface,#fff); color:inherit; font:inherit; font-size:13px; }
+.a86-counts { display:flex; flex-wrap:wrap; gap:6px 17px; font-size:12px; color:var(--muted); padding:0 0 12px; margin-bottom:12px; border-bottom:1px solid var(--line); }
+.a86-counts b { color:var(--ink); }
+.a87-map-head { display:flex; align-items:center; justify-content:space-between; margin-bottom:8px; }
+.a87-legend { display:flex; flex-wrap:wrap; gap:6px 14px; margin-bottom:10px; font-size:11px; color:var(--muted); }
+.a87-legend span { display:inline-flex; align-items:center; gap:5px; }
+.a87-dot { display:inline-block; width:8px; height:8px; border-radius:999px; }
+.a87-dot.complete { background:#245c39; }
+.a87-dot.incomplete { background:#c26a19; }
+.a87-dot.pending { background:#315fcf; }
+.a87-dot.absent { background:#b33b2e; }
+.a87-dot.none { background:#9aa3b2; }
+.attendance-history-day.is-complete { background:#edf5ef; color:#18452a; }
+.attendance-history-day.is-incomplete { background:#fff3e6; color:#8f4a0c; }
+.attendance-history-day.is-absent { background:#fdeeed; color:#8d3527; }
+.attendance-history-day.is-off, .attendance-history-day.is-none { background:#f2f3f5; color:var(--muted); }
+.attendance-history-day.is-future { background:transparent; border:1px dashed var(--line); color:var(--muted); }
+.attendance-history-day.is-dimmed { opacity:.38; }
+.a86-days { margin-top:12px; }
+.a86-day { padding:15px 0; border-bottom:1px solid var(--line); min-width:0; }
+.a86-day.is-highlight { padding:15px 10px; border-radius:10px; background:color-mix(in srgb,var(--primary) 6%,white); }
+.a86-dayhead { display:flex; align-items:flex-start; justify-content:space-between; gap:8px; flex-wrap:wrap; }
+.a86-dayhead strong { display:block; font-size:13px; }
+.a86-branch-line { display:block; color:var(--muted); font-size:11px; margin-top:2px; }
+.a86-badge { padding:4px 9px; border-radius:999px; font-size:11px; font-weight:600; background:#f2f3f5; color:var(--ink); }
+.a86-badge.is-complete { background:#edf5ef; color:#245c39; }
+.a86-badge.is-incomplete { background:#fff3e6; color:#8f4a0c; }
+.a86-badge.is-pending { background:#edf3ff; color:#315fcf; }
+.a86-badge.is-absent { background:#fdeeed; color:#8d3527; }
+.a86-pair { display:grid; grid-template-columns:1fr 1fr; margin-top:12px; gap:12px; }
+.a86-pair > div { min-width:0; }
+.a86-pair > div + div { border-left:1px solid var(--line); padding-left:14px; }
+.a86-pair small, .a86-records small { display:block; color:var(--muted); font-size:11px; }
+.a86-pair b { display:block; margin-top:3px; font-size:19px; font-variant-numeric:tabular-nums; font-weight:650; color:#163765; }
+.a86-foot { display:flex; justify-content:space-between; gap:8px; align-items:center; flex-wrap:wrap; margin-top:10px; }
+.a86-link { padding:4px 0; border:0; background:none; color:var(--primary); font:inherit; font-size:12px; font-weight:600; cursor:pointer; text-decoration:underline; min-height:30px; }
+.a86-records { margin-top:8px; font-size:12px; color:var(--muted); }
+.a86-records summary { cursor:pointer; padding:5px 0; }
+.a86-records > div { padding:6px 0; overflow-wrap:anywhere; }
+.a86-records b { color:var(--ink); font-weight:600; }
+.a86-note { font-size:11px; color:var(--muted); line-height:1.5; margin:12px 0 0; }
+.a86-state { display:flex; align-items:center; justify-content:space-between; gap:12px; margin-top:12px; padding:12px; border-radius:8px; }
+@media (max-width:760px) {
+  .hris-admin .attendance-page .attendance-history-calendar.a86-history { padding:16px !important; }
+  .a86-filter { gap:8px; }
+  .a86-filter input, .a86-filter select { padding:8px; font-size:12px; }
+  .a86-counts { font-size:11px; gap:5px 12px; }
+  .a86-dayhead strong { font-size:12px; }
+  .a86-pair b { font-size:17px; }
+}

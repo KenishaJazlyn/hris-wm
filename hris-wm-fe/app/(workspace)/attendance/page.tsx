@@ -49,26 +49,225 @@ function ShiftCalendar({ month, shifts }: { month: string; shifts: Shift[] }) {
   return <div className="attendance-calendar-panel attendance-shift-calendar"><h3>Calendar</h3><div className="attendance-calendar-weekdays">{["MON", "TUE", "WED", "THU", "FRI", "SAT", "SUN"].map(day => <span key={day}>{day}</span>)}</div><div className="attendance-history-grid">{Array.from({ length: offset }, (_, index) => <span key={`blank-${index}`} />)}{Array.from({ length: count }, (_, index) => { const date = `${month}-${String(index + 1).padStart(2, "0")}`; const item = byDate.get(date); return <button type="button" key={date} className={`attendance-history-day ${item?.off ? "is-missing" : item ? "is-recorded" : ""} ${selected === date ? "is-selected" : ""}`} onClick={() => setSelected(selected === date ? "" : date)} aria-pressed={selected === date} title={item ? `${item.branchName ?? ""} ${item.off ? "OFF" : `${item.start}–${item.end}`}` : "Belum dijadwalkan"}><b>{index + 1}</b>{item && <small>{item.off ? "OFF" : `${item.start}–${item.end}`}</small>}</button>; })}</div>{selected && <div className="attendance-selected-day"><b>{selected}</b><span>{byDate.get(selected) ? byDate.get(selected)!.off ? "Off" : `Shift ${byDate.get(selected)!.start}–${byDate.get(selected)!.end}` : "Belum dijadwalkan"}</span>{byDate.get(selected)?.branchName && <span>{byDate.get(selected)?.branchName}</span>}</div>}</div>;
 }
 
-function AttendanceHistoryCalendar({ month, setMonth, shifts, events, corrections }: { month: string; setMonth: (month: string) => void; shifts: Shift[]; events: ClockEvent[]; corrections: Correction[] }) {
-  const [filter, setFilter] = useState("all");
+function AttendanceHistoryCalendar({
+  month,
+  setMonth,
+  shifts,
+  events,
+  corrections,
+  loading,
+  error,
+  onRetry,
+  canRequest,
+  onRequestCorrection,
+  onViewRequests,
+}: {
+  month: string;
+  setMonth: (month: string) => void;
+  shifts: Shift[];
+  events: ClockEvent[];
+  corrections: Correction[];
+  loading: boolean;
+  error: string;
+  onRetry: () => void;
+  canRequest: boolean;
+  onRequestCorrection: (workDate: string, type: "IN" | "OUT" | "BOTH") => void;
+  onViewRequests: () => void;
+}) {
+  const [filter, setFilter] = useState<"all" | "complete" | "incomplete" | "none">("all");
   const [selected, setSelected] = useState("");
+  const today = dayNow();
   const year = Number(month.slice(0, 4));
   const monthIndex = Number(month.slice(5, 7)) - 1;
   const count = new Date(year, monthIndex + 1, 0).getDate();
   const offset = (new Date(Date.UTC(year, monthIndex, 1)).getUTCDay() + 6) % 7;
   const byDate = new Map(shifts.map(item => [item.workDate, item]));
-  const eventDates = new Set(events.map(item => item.workDate));
-  const correctionDates = new Set(corrections.filter(item => item.status === "Pending").map(item => item.workDate));
+
   const records = Array.from({ length: count }, (_, index) => {
     const day = `${month}-${String(index + 1).padStart(2, "0")}`;
+    const isFuture = day > today;
     const shift = byDate.get(day);
-    const hasAttendance = eventDates.has(day) || corrections.some(item => item.workDate === day && item.status === "Approved");
-    const status = correctionDates.has(day) ? "pending" : hasAttendance ? "recorded" : shift ? "missing" : "none";
-    return { day, shift, status };
-  }).filter(item => filter === "all" || item.status === filter);
-  return <section className="panel attendance-history-calendar">
-    <div className="attendance-history-heading"><div><h2>Attendance History</h2><p>Lihat riwayat kehadiran Anda dan kalender.</p></div><div className="attendance-history-controls"><label aria-label="Bulan"><input type="month" value={month} max={monthNow()} onChange={event => event.target.value && setMonth(event.target.value)} /></label><label><span className="sr-only">Filter riwayat</span><select value={filter} onChange={event => setFilter(event.target.value)}><option value="all">All records</option><option value="recorded">Recorded</option><option value="pending">Pending</option><option value="missing">No attendance</option><option value="none">No shift</option></select></label><span className="attendance-timezone">WIB</span></div></div>
-    <div className="attendance-calendar-panel"><h3>Calendar</h3><div className="attendance-calendar-weekdays">{["MON", "TUE", "WED", "THU", "FRI", "SAT", "SUN"].map(day => <span key={day}>{day}</span>)}</div><div className="attendance-history-grid">{Array.from({ length: offset }, (_, index) => <span key={`empty-${index}`} />)}{records.map(item => <button type="button" key={item.day} className={`attendance-history-day is-${item.status} ${selected === item.day ? "is-selected" : ""}`} onClick={() => setSelected(selected === item.day ? "" : item.day)} aria-pressed={selected === item.day} title={item.shift ? item.shift.off ? "Off" : `${item.shift.start}–${item.shift.end}` : "Tidak ada shift"}><b>{Number(item.day.slice(-2))}</b>{item.shift && <small>{item.shift.off ? "OFF" : `${item.shift.start}–${item.shift.end}`}</small>}</button>)}</div>{selected && <div className="attendance-selected-day"><b>{selected}</b><span>{byDate.get(selected) ? byDate.get(selected)!.off ? "Off" : `Shift ${byDate.get(selected)!.start}–${byDate.get(selected)!.end}` : "Tidak ada jadwal shift"}</span><span>{events.filter(item => item.workDate === selected).map(item => `${item.type === "IN" ? "Clock In" : "Clock Out"} ${formatTime(item.at)}`).join(" · ") || "Belum ada catatan presensi"}</span></div>}</div>
+    const dayEvents = events.filter(item => item.workDate === day);
+    const inEvent = dayEvents.find(item => item.type === "IN");
+    const outEvent = dayEvents.find(item => item.type === "OUT");
+    const approvedIn = corrections.find(item => item.workDate === day && item.status === "Approved" && item.type === "IN");
+    const approvedOut = corrections.find(item => item.workDate === day && item.status === "Approved" && item.type === "OUT");
+    const pendingList = corrections.filter(item => item.workDate === day && item.status === "Pending");
+    const hasIn = !!inEvent || !!approvedIn;
+    const hasOut = !!outEvent || !!approvedOut;
+    const inTime = inEvent ? formatTime(inEvent.at) : approvedIn ? approvedIn.requestedTime : "";
+    const outTime = outEvent ? formatTime(outEvent.at) : approvedOut ? approvedOut.requestedTime : "";
+
+    let completeness: "complete" | "incomplete" | "none" | "future" = "none";
+    let visual: "complete" | "incomplete" | "pending" | "off" | "absent" | "none" | "future" = "none";
+    let display = "Unscheduled";
+
+    if (isFuture) {
+      completeness = "future";
+      visual = "future";
+      display = shift ? (shift.off ? "Off" : "Scheduled") : "Upcoming";
+    } else if (hasIn && hasOut) {
+      completeness = "complete";
+      visual = "complete";
+      display = "Complete";
+    } else if (hasIn && !hasOut) {
+      completeness = "incomplete";
+      visual = "incomplete";
+      display = "Missing Clock Out";
+    } else if (!hasIn && hasOut) {
+      completeness = "incomplete";
+      visual = "incomplete";
+      display = "Missing Clock In";
+    } else if (pendingList.length > 0) {
+      completeness = "incomplete";
+      visual = "pending";
+      display = "Pending HR";
+    } else if (shift?.off) {
+      completeness = "none";
+      visual = "off";
+      display = "Off";
+    } else if (shift) {
+      completeness = "none";
+      if (day === today) {
+        visual = "pending";
+        display = "Belum Clock";
+      } else {
+        visual = "absent";
+        display = "Absent";
+      }
+    }
+
+    return {
+      day,
+      isFuture,
+      shift,
+      dayEvents,
+      inEvent,
+      outEvent,
+      approvedIn,
+      approvedOut,
+      pendingList,
+      hasIn,
+      hasOut,
+      inTime,
+      outTime,
+      completeness,
+      visual,
+      display,
+    };
+  });
+
+  const pastOrToday = records.filter(item => !item.isFuture);
+  const completeCount = pastOrToday.filter(item => item.completeness === "complete").length;
+  const incompleteCount = pastOrToday.filter(item => item.completeness === "incomplete").length;
+  const noneCount = pastOrToday.filter(item => item.completeness === "none").length;
+  const pendingCount = pastOrToday.filter(item => item.pendingList.length > 0).length;
+  const filteredDays = pastOrToday
+    .filter(item => filter === "all" || item.completeness === filter)
+    .slice()
+    .reverse();
+
+  function jumpToDay(day: string) {
+    setSelected(day);
+    const target = document.getElementById(`a86-day-${day}`);
+    target?.scrollIntoView({ behavior: "smooth", block: "nearest" });
+  }
+
+  return <section className="panel attendance-history-calendar a86-history">
+    <div className="attendance-history-heading">
+      <div><h2>Attendance History</h2><p>Lihat riwayat kehadiran dan kelengkapan presensi Anda.</p></div>
+      <span className="attendance-timezone">WIB</span>
+    </div>
+    <div className="a86-filter">
+      <label>Period<input type="month" aria-label="Bulan riwayat" value={month} max={monthNow()} onChange={event => event.target.value && setMonth(event.target.value)} /></label>
+      <label>Completeness<select aria-label="Filter kelengkapan" value={filter} onChange={event => setFilter(event.target.value as "all" | "complete" | "incomplete" | "none")}>
+        <option value="all">All records</option>
+        <option value="complete">Complete</option>
+        <option value="incomplete">Incomplete</option>
+        <option value="none">No Record</option>
+      </select></label>
+    </div>
+    <div className="a86-counts">
+      <span><b>{completeCount}</b> Complete</span>
+      <span><b>{incompleteCount}</b> Incomplete</span>
+      <span><b>{noneCount}</b> No Record</span>
+      {pendingCount > 0 && <span><b>{pendingCount}</b> Pending HR</span>}
+    </div>
+    <div className="attendance-calendar-panel a87-map">
+      <div className="a87-map-head"><h3>Calendar</h3></div>
+      <div className="a87-legend">
+        <span><i className="a87-dot complete" />Complete</span>
+        <span><i className="a87-dot incomplete" />Incomplete</span>
+        <span><i className="a87-dot pending" />Pending / Today</span>
+        <span><i className="a87-dot absent" />Absent</span>
+        <span><i className="a87-dot none" />No Record / Off</span>
+      </div>
+      <div className="attendance-calendar-weekdays">{["MON", "TUE", "WED", "THU", "FRI", "SAT", "SUN"].map(day => <span key={day}>{day}</span>)}</div>
+      <div className="attendance-history-grid">
+        {Array.from({ length: offset }, (_, index) => <span key={`empty-${index}`} />)}
+        {records.map(item => {
+          const dimmed = !item.isFuture && filter !== "all" && item.completeness !== filter;
+          const title = item.shift ? (item.shift.off ? "Off" : `${item.shift.start}–${item.shift.end}`) : item.display;
+          return <button type="button" key={item.day} className={`attendance-history-day is-${item.visual} ${selected === item.day ? "is-selected" : ""} ${dimmed ? "is-dimmed" : ""}`} onClick={() => jumpToDay(item.day)} aria-pressed={selected === item.day} title={`${item.day} · ${item.display} (${title})`}>
+            <b>{Number(item.day.slice(-2))}</b>
+            {item.shift && <small>{item.shift.off ? "OFF" : `${item.shift.start}–${item.shift.end}`}</small>}
+          </button>;
+        })}
+      </div>
+    </div>
+    {loading ? (
+      <div className="a86-state" role="status"><p>Memuat riwayat presensi...</p></div>
+    ) : error ? (
+      <div className="attendance-alert a86-state" role="alert">
+        <p>{error}</p>
+        <button type="button" className="btn" onClick={onRetry}>Coba Lagi</button>
+      </div>
+    ) : filteredDays.length === 0 ? (
+      <EmptyState title="Tidak ada data presensi">Belum ada tanggal presensi yang sesuai dengan filter ini.</EmptyState>
+    ) : (
+      <div className="a86-days">
+        {filteredDays.map(item => {
+          const when = new Intl.DateTimeFormat("id-ID", { timeZone: "Asia/Jakarta", weekday: "short", day: "numeric", month: "short", year: "numeric" }).format(new Date(`${item.day}T12:00:00+07:00`));
+          const requestKind: "IN" | "OUT" | "BOTH" = item.hasIn && !item.hasOut ? "OUT" : !item.hasIn && item.hasOut ? "IN" : "BOTH";
+          const requestable = canRequest && !item.shift?.off && (!item.hasIn || !item.hasOut) && item.pendingList.length === 0;
+          return <article key={item.day} id={`a86-day-${item.day}`} className={`a86-day ${selected === item.day ? "is-highlight" : ""}`}>
+            <div className="a86-dayhead">
+              <div>
+                <strong>{when}{item.day === today ? " · Today" : ""}</strong>
+                <small className="a86-branch-line">{item.shift ? `${item.shift.branchName ?? "Branch"} · ${item.shift.off ? "OFF" : `${item.shift.start}–${item.shift.end} WIB`}` : "Unscheduled"}</small>
+              </div>
+              <span className={`a86-badge is-${item.visual}`}>{item.pendingList.length > 0 ? "Pending HR approval" : item.display}</span>
+            </div>
+            <div className="a86-pair">
+              <div>
+                <small>Clock In</small>
+                <b>{item.inTime || "--:--"}</b>
+                <small>{item.approvedIn ? "HR Approved" : item.inEvent?.late ? "Late (>5m)" : item.inEvent ? "On Time" : !item.hasIn && item.hasOut ? "Missing Clock In" : "—"}</small>
+              </div>
+              <div>
+                <small>Clock Out</small>
+                <b>{item.outTime || "--:--"}</b>
+                <small>{item.approvedOut ? "HR Approved" : item.outEvent?.earlyOut ? "Early Out" : item.outEvent ? "Complete" : item.hasIn && !item.hasOut ? "Missing Clock Out" : "—"}</small>
+              </div>
+            </div>
+            {(item.pendingList.length > 0 || requestable) && <div className="a86-foot">
+              {item.pendingList.length > 0 ? (
+                <button type="button" className="a86-link" onClick={onViewRequests}>View request</button>
+              ) : (
+                <button type="button" className="a86-link" onClick={() => onRequestCorrection(item.day, requestKind)}>Request Attendance</button>
+              )}
+            </div>}
+            {(item.dayEvents.length > 0 || item.approvedIn || item.approvedOut) && <details className="a86-records">
+              <summary>View details</summary>
+              {item.dayEvents.map(ev => <div key={ev.id}><b>{ev.type === "IN" ? "Clock In" : "Clock Out"} · {formatTime(ev.at)} WIB</b><small>{item.shift?.branchName ?? "Branch"} · QR &amp; GPS ({ev.distanceM} m)</small></div>)}
+              {item.approvedIn && <div><b>Clock In · {item.approvedIn.requestedTime} WIB</b><small>HR Approved Request</small></div>}
+              {item.approvedOut && <div><b>Clock Out · {item.approvedOut.requestedTime} WIB</b><small>HR Approved Request</small></div>}
+            </details>}
+          </article>;
+        })}
+      </div>
+    )}
+    <p className="a86-note">Complete = Clock In &amp; Clock Out tercatat. Incomplete = baru salah satu tercatat (Missing Clock Out / Missing Clock In) atau menunggu persetujuan HR. Tanggal mendatang tidak dihitung sebagai Absent. Request belum dihitung sebelum disetujui HR.</p>
   </section>;
 }
 
@@ -110,6 +309,8 @@ export default function AttendancePage() {
   const [requestFilterOpen, setRequestFilterOpen] = useState(false);
   const [requestOpen, setRequestOpen] = useState(false);
   const [busy, setBusy] = useState(false);
+  const [meLoading, setMeLoading] = useState(false);
+  const [meError, setMeError] = useState("");
   const [error, setError] = useState("");
   const [message, setMessage] = useState("");
   const [qr, setQr] = useState("");
@@ -132,6 +333,8 @@ export default function AttendancePage() {
   const managementAccess = isAdmin || isHR;
 
   const load = useCallback(async () => {
+    setMeError("");
+    if (personalAccess) setMeLoading(true);
     try {
       if (personalAccess) {
         const current = await api<Me>(`attendance/me?month=${month}`); setMe(current);
@@ -146,7 +349,13 @@ export default function AttendancePage() {
         ]);
         setQueue(requests.items); setShifts(planned.items); setLocations(configured.items); setPeriods(periodList.items);
       }
-    } catch (cause) { setError((cause as Error).message); }
+    } catch (cause) {
+      const msg = (cause as Error).message;
+      setError(msg);
+      if (personalAccess) setMeError(msg);
+    } finally {
+      setMeLoading(false);
+    }
   }, [month, user, personalAccess, managementAccess]);
   useEffect(() => { api<User>("auth/session").then(setUser).catch(cause => setError((cause as Error).message)); }, []);
   useEffect(() => { if (user) void load(); }, [user, load]);
@@ -422,7 +631,7 @@ export default function AttendancePage() {
           <button type="button" className="btn" disabled={!canClock} onClick={() => { setError(""); setMessage(""); fileInputRef.current?.click(); }}>Scan dari Gambar</button>
         </div>
         <small className="attendance-clock-hint">Scan QR branch atau pilih gambar QR untuk validasi lokasi sebelum konfirmasi clock.</small>
-      </section><section className="attendance-request-banner"><div className="attendance-request-copy"><span className="attendance-request-icon"><AdminIcon name="calendar" /></span><div><h2>Attendance Request</h2><p>Ajukan permintaan kehadiran seperti cuti, izin, atau penyesuaian.</p></div></div>{can("attendance.correct") && <button type="button" className="btn" onClick={() => { setError(""); setRequestOpen(true); }}>+ <span>Request Attendance</span></button>}</section><AttendanceHistoryCalendar month={month} setMonth={setMonth} shifts={me?.shifts ?? []} events={me?.events ?? []} corrections={me?.corrections ?? []} /></div>}
+      </section><section className="attendance-request-banner"><div className="attendance-request-copy"><span className="attendance-request-icon"><AdminIcon name="calendar" /></span><div><h2>Attendance Request</h2><p>Ajukan permintaan kehadiran seperti cuti, izin, atau penyesuaian.</p></div></div>{can("attendance.correct") && <button type="button" className="btn" onClick={() => { setError(""); setRequestOpen(true); }}>+ <span>Request Attendance</span></button>}</section><AttendanceHistoryCalendar month={month} setMonth={setMonth} shifts={me?.shifts ?? []} events={me?.events ?? []} corrections={me?.corrections ?? []} loading={meLoading} error={meError} onRetry={() => void load()} canRequest={can("attendance.correct")} onRequestCorrection={(workDate, type) => { setError(""); setCorrection(prev => ({ ...prev, workDate, type })); setRequestOpen(true); }} onViewRequests={() => setTab("myRequests")} /></div>}
     {personalAccess && tab === "myshift" && <section className="panel attendance-history-calendar"><div className="attendance-history-heading"><div><h2>My Shift</h2><p>Lihat jadwal shift Anda di kalender.</p></div><div className="attendance-history-controls"><label aria-label="Bulan"><input type="month" value={shiftMonth} onChange={event => event.target.value && setShiftMonth(event.target.value)} /></label><span className="attendance-timezone">WIB</span></div></div><ShiftCalendar month={shiftMonth} shifts={ownShifts} /></section>}
     {personalAccess && tab === "myRequests" && can("attendance.correct") && <section className="attendance-request-banner"><div className="attendance-request-copy"><span className="attendance-request-icon"><AdminIcon name="calendar" /></span><div><h2>Attendance Request</h2><p>Ajukan permintaan kehadiran seperti cuti, izin, atau penyesuaian.</p></div></div><button type="button" className="btn" onClick={() => { setError(""); setRequestOpen(true); }}>＋ <span>Request Attendance</span></button></section>}
     {(personalAccess && tab === "myRequests" || managementAccess && tab === "requests") && <section className="panel attendance-request-list" key={tab}>
