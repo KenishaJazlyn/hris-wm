@@ -287,3 +287,10 @@ button.attendance-shift-cell:hover { border-color: var(--primary); }
 }
 .attendance-request-preview { display:grid; gap:6px; padding:10px 12px; border:1px solid var(--line); border-radius:8px; background:var(--paper); font-size:12px; }
 .attendance-request-preview > div { display:flex; justify-content:space-between; gap:10px; flex-wrap:wrap; color:var(--muted); }
+.attendance-row-actions { display:flex; flex-wrap:wrap; align-items:flex-start; gap:8px; }
+.attendance-review-details summary { list-style:none; cursor:pointer; }
+.attendance-review-details summary::-webkit-details-marker { display:none; }
+.attendance-review-form { margin-top:8px; padding:10px; border:1px solid var(--line); border-radius:8px; background:var(--paper); display:grid; gap:8px; min-width:220px; }
+.attendance-review-form label { font-size:12px; font-weight:600; }
+.attendance-review-form input { min-height:36px; padding:6px 9px; border:1px solid var(--line); border-radius:6px; background:var(--surface,#fff); color:inherit; font:inherit; }
+.attendance-history-inline .attendance-list { margin:6px 0 0; font-size:12px; }
