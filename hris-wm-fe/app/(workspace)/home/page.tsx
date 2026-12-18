@@ -12,7 +12,11 @@ type AttendanceMeHome = {
 };
 
 const dayNowWIB = () => new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Jakarta" }).format(new Date());
+const dayYesterdayWIB = () =>
+  new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Jakarta" }).format(new Date(Date.now() - 86400000));
 const monthNowWIB = () => dayNowWIB().slice(0, 7);
+const timeNowWIB = () =>
+  new Intl.DateTimeFormat("en-GB", { timeZone: "Asia/Jakarta", hour: "2-digit", minute: "2-digit", hourCycle: "h23" }).format(new Date());
 const formatTimeWIB = (iso: string) =>
   new Intl.DateTimeFormat("en-GB", { timeZone: "Asia/Jakarta", hour: "2-digit", minute: "2-digit", hourCycle: "h23" }).format(new Date(iso));
 const formatDateLabelWIB = (day: string) =>
@@ -145,11 +149,28 @@ export default function HomePage() {
     (!isMobile || (user?.roles ?? []).includes("line_manager"));
   const canSelfAttendance = !!user && !(user.roles ?? []).includes("superadmin") && perms.has("attendance.read_own");
   const today = dayNowWIB();
+  const yesterday = dayYesterdayWIB();
   const todayShift = attendanceMe?.shifts.find((s) => s.workDate === today);
+  const yesterdayShift = attendanceMe?.shifts.find((s) => s.workDate === yesterday);
   const todayEvents = attendanceMe?.events.filter((e) => e.workDate === today) ?? [];
+  const yesterdayEvents = attendanceMe?.events.filter((e) => e.workDate === yesterday) ?? [];
   const todayIn = todayEvents.find((e) => e.type === "IN");
   const todayOut = todayEvents.find((e) => e.type === "OUT");
-  const nextClockLabel = todayIn && todayOut ? "Attendance Completed" : todayIn ? "Clock Out" : "Clock In";
+  const isOvernightOpen =
+    !!yesterdayShift &&
+    !yesterdayShift.off &&
+    yesterdayShift.end < yesterdayShift.start &&
+    yesterdayEvents.some((e) => e.type === "IN") &&
+    !yesterdayEvents.some((e) => e.type === "OUT") &&
+    (!todayShift || todayShift.off || timeNowWIB() < todayShift.start);
+  const canClock = !loading && (isOvernightOpen || (!todayOut && !!todayShift && !todayShift.off));
+  const nextClockLabel = isOvernightOpen
+    ? "Clock Out"
+    : todayIn && todayOut
+      ? "Attendance Completed"
+      : todayIn
+        ? "Clock Out"
+        : "Clock In";
   const canWeGrow = perms.has("programs.wegrow.read");
   const canAdmin =
     perms.has("branch.manage") ||
@@ -255,21 +276,44 @@ export default function HomePage() {
                 <small>Assigned Branch</small>
                 <b>{todayShift?.branchName || "Belum ada jadwal cabang"}</b>
                 <small>
-                  {todayShift?.radiusM ? `Attendance radius: ${todayShift.radiusM} m` : "Jadwal / geofence mengikuti branch"}
+                  {todayShift?.off
+                    ? "Shift hari ini: OFF"
+                    : todayShift?.radiusM
+                      ? `Attendance radius: ${todayShift.radiusM} m`
+                      : "Jadwal / geofence mengikuti branch"}
                 </small>
               </div>
             </div>
-            <Link
-              href="/attendance"
-              className="btn primary a77-main-btn"
-            >
-              <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-                {todayIn && todayOut ? <path d="m5 12 4 4L19 6" /> : <path d="M8 3H3v5m13-5h5v5M3 16v5h5m13-5v5h-5M3 12h18" />}
-              </svg>
-              <span>{nextClockLabel}</span>
-            </Link>
-            {!(todayIn && todayOut) && (
-              <p className="a77-hint">Scan QR branch untuk mencatat presensi. Lokasi diverifikasi otomatis.</p>
+            {canClock ? (
+              <Link
+                href="/attendance"
+                className="btn primary a77-main-btn"
+              >
+                <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                  <path d="M8 3H3v5m13-5h5v5M3 16v5h5m13-5v5h-5M3 12h18" />
+                </svg>
+                <span>{nextClockLabel}</span>
+              </Link>
+            ) : (
+              <button
+                type="button"
+                className="btn primary a77-main-btn"
+                disabled
+              >
+                <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                  {!isOvernightOpen && todayIn && todayOut ? <path d="m5 12 4 4L19 6" /> : <path d="M8 3H3v5m13-5h5v5M3 16v5h5m13-5v5h-5M3 12h18" />}
+                </svg>
+                <span>{nextClockLabel}</span>
+              </button>
+            )}
+            {!(!isOvernightOpen && todayIn && todayOut) && (
+              <p className="a77-hint">
+                {!isOvernightOpen && todayShift?.off
+                  ? "Hari ini jadwal shift Anda OFF. Presensi tidak diperlukan."
+                  : !isOvernightOpen && !loading && !todayShift
+                    ? "Belum ada jadwal shift hari ini."
+                    : "Scan QR branch untuk mencatat presensi. Lokasi diverifikasi otomatis."}
+              </p>
             )}
           </section>
         </div>
