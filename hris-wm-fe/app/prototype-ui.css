@@ -697,7 +697,9 @@
   .hris-admin:not(.is-home-route) .admin-page .page-heading.page-banner .page-description {
     display: none !important;
   }
-  .hris-admin:not(.is-home-route) .admin-page .page-heading.page-banner:not(:has(.page-banner-actions)) {
+  .hris-admin:not(.is-home-route) .admin-page .page-heading.page-banner:not(:has(.page-banner-actions)),
+  .hris-admin:not(.is-home-route) .admin-page .wegrow-banner.shared-page-banner > div:has(> h2),
+  .hris-admin:not(.is-home-route) .admin-page .wegrow-banner.shared-page-banner:not(:has(> :not(:first-child):not(.directory-admin-only))) {
     display: none !important;
   }
   .hris-admin .admin-topbar .v23-bell {
@@ -1625,16 +1627,35 @@
   z-index: 2;
 }
 
-@media (max-width: 720px) {
-  .hris-admin .admin-modal-backdrop {
-    padding: 0;
-    align-items: end;
+@keyframes hris-sheet-up {
+  from {
+    transform: translateY(24px);
+    opacity: 0.96;
   }
-  .hris-admin .admin-modal {
+  to {
+    transform: translateY(0);
+    opacity: 1;
+  }
+}
+
+@media (max-width: 720px) {
+  .hris-admin .admin-modal-backdrop,
+  .hris-admin .modal-bg {
+    z-index: 60;
+    padding: 0 !important;
+    align-items: end !important;
+    place-items: end center !important;
+  }
+  .hris-admin .admin-modal,
+  .hris-admin .modal {
     width: 100% !important;
     max-width: 100% !important;
-    max-height: 94dvh;
-    border-radius: 20px 20px 0 0;
+    max-height: 94dvh !important;
+    border-radius: 20px 20px 0 0 !important;
+    border-bottom: 0 !important;
+    animation: hris-sheet-up 0.22s ease-out both;
+  }
+  .hris-admin .admin-modal {
     padding: 18px;
   }
   .hris-admin .admin-modal-head {
@@ -1644,8 +1665,25 @@
   }
   .hris-admin .admin-modal-actions {
     margin: 18px -18px -18px;
-    padding: 14px 18px;
+    padding: 14px 18px calc(14px + env(safe-area-inset-bottom, 0px));
     bottom: -18px;
+  }
+  .hris-admin .modal-head {
+    padding: 16px 18px;
+    position: sticky;
+    top: 0;
+    background: #ffffff;
+    z-index: 2;
+  }
+  .hris-admin .modal-body {
+    padding: 16px 18px;
+  }
+  .hris-admin .modal-foot {
+    padding: 14px 18px calc(14px + env(safe-area-inset-bottom, 0px));
+    position: sticky;
+    bottom: 0;
+    background: #f8fafd;
+    z-index: 2;
   }
 }
 

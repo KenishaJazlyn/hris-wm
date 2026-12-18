@@ -43,13 +43,95 @@ function AttendanceTable<T>({ rows, searchText, head, renderRow, empty, classNam
   return <div className={className}>{onQueryChange && <div className="attendance-filters"><div className="attendance-search-field"><AdminIcon name="search" /><input aria-label="Cari data" placeholder="Cari data..." value={query} onChange={event => { onQueryChange(event.target.value); setPage(1); }} /></div></div>}{filtered.length ? <><div className="table-scroll"><table>{head}<tbody>{filtered.slice((current - 1) * size, current * size).map(renderRow)}</tbody></table></div><div className="admin-pagination table-pagination"><button className="btn" disabled={current === 1} onClick={() => setPage(current - 1)}>Sebelumnya</button><span>Halaman {current} dari {last}</span><button className="btn" disabled={current === last} onClick={() => setPage(current + 1)}>Berikutnya</button></div></> : <EmptyState title={query ? "Data tidak ditemukan" : empty}>{query ? "Coba kata kunci lain." : "Data akan tampil di sini saat tersedia."}</EmptyState>}</div>;
 }
 
+const MY_SHIFT_PALETTE = [
+  { bg: "#e4f4eb", fg: "#18452a", border: "#bfe3cf", dot: "#236a4c" },
+  { bg: "#e4effc", fg: "#1f5aa6", border: "#c4d9f5", dot: "#2a69c7" },
+  { bg: "#e9e5fa", fg: "#5941a0", border: "#d3cbf3", dot: "#6b50be" },
+  { bg: "#fff1dc", fg: "#9a5a12", border: "#f5d9ad", dot: "#c26a19" },
+  { bg: "#fde7ee", fg: "#a23a5c", border: "#f5c6d5", dot: "#c2456e" },
+  { bg: "#e0f5f5", fg: "#1d6f72", border: "#b8e3e4", dot: "#1f8488" },
+  { bg: "#f3ecdf", fg: "#7a5a2c", border: "#e3d3b6", dot: "#946d36" },
+  { bg: "#eceffe", fg: "#3f4fb0", border: "#cfd5f8", dot: "#4c5ec9" },
+];
+const MY_SHIFT_OFF_COLOR = { bg: "#f2f3f5", fg: "#58677c", border: "#d6dde7", dot: "#8d99aa" };
+
 function ShiftCalendar({ month, shifts }: { month: string; shifts: Shift[] }) {
   const [selected, setSelected] = useState("");
   const first = new Date(`${month}-01T12:00:00+07:00`);
   const count = new Date(Number(month.slice(0, 4)), Number(month.slice(5, 7)), 0).getDate();
   const offset = (first.getUTCDay() + 6) % 7;
   const byDate = new Map(shifts.map(item => [item.workDate, item]));
-  return <div className="attendance-calendar-panel attendance-shift-calendar"><h3>Calendar</h3><div className="attendance-calendar-weekdays">{["MON", "TUE", "WED", "THU", "FRI", "SAT", "SUN"].map(day => <span key={day}>{day}</span>)}</div><div className="attendance-history-grid">{Array.from({ length: offset }, (_, index) => <span key={`blank-${index}`} />)}{Array.from({ length: count }, (_, index) => { const date = `${month}-${String(index + 1).padStart(2, "0")}`; const item = byDate.get(date); return <button type="button" key={date} className={`attendance-history-day ${item?.off ? "is-missing" : item ? "is-recorded" : ""} ${selected === date ? "is-selected" : ""}`} onClick={() => setSelected(selected === date ? "" : date)} aria-pressed={selected === date} title={item ? `${item.branchName ?? ""} ${item.off ? "OFF" : `${item.start}–${item.end}`}` : "Belum dijadwalkan"}><b>{index + 1}</b>{item && <small>{item.off ? "OFF" : `${item.start}–${item.end}`}</small>}</button>; })}</div>{selected && <div className="attendance-selected-day"><b>{selected}</b><span>{byDate.get(selected) ? byDate.get(selected)!.off ? "Off" : `Shift ${byDate.get(selected)!.start}–${byDate.get(selected)!.end}` : "Belum dijadwalkan"}</span>{byDate.get(selected)?.branchName && <span>{byDate.get(selected)?.branchName}</span>}</div>}</div>;
+  const shiftSlots = Array.from(
+    new Set(shifts.filter(item => !item.off).map(item => `${item.start}–${item.end}`))
+  ).sort();
+  const slotColorMap = new Map(
+    shiftSlots.map((slot, index) => [slot, MY_SHIFT_PALETTE[index % MY_SHIFT_PALETTE.length]])
+  );
+  const hasOff = shifts.some(item => item.off);
+  return (
+    <div className="attendance-calendar-panel attendance-shift-calendar">
+      <h3>Calendar</h3>
+      <div className="a87-legend attendance-shift-legend" aria-label="Legenda shift">
+        {shiftSlots.map(slot => {
+          const color = slotColorMap.get(slot)!;
+          return (
+            <span key={slot}>
+              <i className="attendance-shift-swatch" style={{ background: color.bg, borderColor: color.dot }} />
+              Shift {slot}
+            </span>
+          );
+        })}
+        {hasOff && (
+          <span>
+            <i className="attendance-shift-swatch" style={{ background: MY_SHIFT_OFF_COLOR.bg, borderColor: MY_SHIFT_OFF_COLOR.dot }} />
+            Off
+          </span>
+        )}
+        <span>
+          <i className="attendance-shift-swatch is-unscheduled" />
+          Belum dijadwalkan
+        </span>
+      </div>
+      <div className="attendance-calendar-weekdays">{["MON", "TUE", "WED", "THU", "FRI", "SAT", "SUN"].map(day => <span key={day}>{day}</span>)}</div>
+      <div className="attendance-history-grid">
+        {Array.from({ length: offset }, (_, index) => <span key={`blank-${index}`} />)}
+        {Array.from({ length: count }, (_, index) => {
+          const date = `${month}-${String(index + 1).padStart(2, "0")}`;
+          const item = byDate.get(date);
+          const color = item ? (item.off ? MY_SHIFT_OFF_COLOR : slotColorMap.get(`${item.start}–${item.end}`)) : undefined;
+          const isSelected = selected === date;
+          const dayStyle = color
+            ? {
+                background: color.bg,
+                color: color.fg,
+                borderColor: isSelected ? "var(--primary)" : color.border,
+              }
+            : undefined;
+          return (
+            <button
+              type="button"
+              key={date}
+              className={`attendance-history-day ${item?.off ? "is-missing" : item ? "is-recorded" : ""} ${isSelected ? "is-selected" : ""}`}
+              style={dayStyle}
+              onClick={() => setSelected(isSelected ? "" : date)}
+              aria-pressed={isSelected}
+              title={item ? `${item.branchName ?? ""} ${item.off ? "OFF" : `${item.start}–${item.end}`}` : "Belum dijadwalkan"}
+            >
+              <b>{index + 1}</b>
+              {item && <small style={color ? { color: color.fg } : undefined}>{item.off ? "OFF" : `${item.start}–${item.end}`}</small>}
+            </button>
+          );
+        })}
+      </div>
+      {selected && (
+        <div className="attendance-selected-day">
+          <b>{selected}</b>
+          <span>{byDate.get(selected) ? (byDate.get(selected)!.off ? "Off" : `Shift ${byDate.get(selected)!.start}–${byDate.get(selected)!.end}`) : "Belum dijadwalkan"}</span>
+          {byDate.get(selected)?.branchName && <span>{byDate.get(selected)?.branchName}</span>}
+        </div>
+      )}
+    </div>
+  );
 }
 
 function AttendanceHistoryCalendar({
