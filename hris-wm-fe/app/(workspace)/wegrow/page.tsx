@@ -202,6 +202,7 @@ export default function WeGrowPage() {
   const canSubmitPeriod = activePeriod ? activePeriod.canSubmit : false;
   const eligibleActivities = activities.filter(isClaimable);
   const canHRWeGrow = Boolean(
+    user?.roles?.includes("superadmin") ||
     user?.permissions?.some((p) =>
       ["wegrow.read_verification_queue", "wegrow.verify", "wegrow.configure"].includes(p)
     )

@@ -1,33 +1,29 @@
 /* Admin-only aliases inherit validated master configuration, including portaled surfaces. */
 .admin-ui {
   --color-paper: var(--admin-paper, #ffffff);
-  --color-surface: var(--admin-surface, #f4f7fc);
+  --color-surface: var(--admin-surface, #f8fafd);
   --color-paper-2: var(--color-surface);
-  --color-ink: var(--admin-ink, #2d2d2d);
-  --color-muted: var(--admin-muted, #626b78);
-  --color-rule: color-mix(in srgb, var(--color-ink) 20%, var(--color-surface));
-  --color-input-border: var(--color-muted);
-  --color-accent: var(--admin-primary, #2051b4);
-  --color-accent-hover: color-mix(
-    in srgb,
-    var(--color-accent) 88%,
-    var(--admin-primary-shade, #000000)
-  );
+  --color-ink: var(--admin-ink, #112a55);
+  --color-muted: var(--admin-muted, #526b89);
+  --color-rule: #d9e5f2;
+  --color-input-border: #d9e5f2;
+  --color-accent: var(--admin-primary, #193b74);
+  --color-accent-hover: #102a5b;
   --color-accent-ink: var(--admin-primary-ink, #ffffff);
-  --color-link: var(--admin-link, #2051b4);
-  --color-focus: var(--color-ink);
+  --color-link: var(--admin-link, #193b74);
+  --color-focus: #497bb2;
   --color-navy: var(--color-accent);
-  --color-detail: var(--admin-detail, #fe7b4e);
-  --color-success: #176441;
-  --color-success-paper: #edf8f1;
-  --color-error: #ac3026;
-  --color-error-paper: #fff2f0;
-  --color-warning: #83520e;
-  --color-warning-paper: #fff7e7;
+  --color-detail: var(--admin-detail, #f19b4a);
+  --color-success: #176b45;
+  --color-success-paper: #e8f5ed;
+  --color-error: #c85561;
+  --color-error-paper: #fbe8eb;
+  --color-warning: #b67821;
+  --color-warning-paper: #fff3df;
   --color-backdrop: #11243d80;
-  --shadow-panel: 0 2px 5px #11243d06;
+  --shadow-panel: none;
   --shadow-overlay: 0 16px 56px #11243d24;
-  --font-body: var(--font-manrope), sans-serif;
+  --font-body: Inter, "DM Sans Variable", ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif;
   --font-display: var(--font-body);
   --space-2xs: 4px;
   --space-xs: 8px;

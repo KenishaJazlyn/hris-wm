@@ -279,7 +279,7 @@ export default function RolesPage() {
           </button>
         }
       />
-      <UserManagementTabs />
+      <div className="panel ps-tabs-card"><UserManagementTabs /></div>
       <div className={`roles-rbac-layout user-management-${activeTab}`}>
         <section className="panel roles-list-panel">
           <div className="roles-panel-heading">

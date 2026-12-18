@@ -21,7 +21,8 @@ function parseCSV(text:string):string[][] {
   row.push(cell);if(row.some(value=>value.trim()))rows.push(row);
   return rows;
 }
-function template(){const csv="\uFEFF"+fields.map(([key])=>key).join(",")+"\r\n";const url=URL.createObjectURL(new Blob([csv],{type:"text/csv;charset=utf-8"}));const a=document.createElement("a");a.href=url;a.download="template_import_karyawan.csv";a.click();URL.revokeObjectURL(url)}
+export function downloadEmployeeTemplate(){const csv="\uFEFF"+fields.map(([key])=>key).join(",")+"\r\n";const url=URL.createObjectURL(new Blob([csv],{type:"text/csv;charset=utf-8"}));const a=document.createElement("a");a.href=url;a.download="template_import_karyawan.csv";a.click();URL.revokeObjectURL(url)}
+function template(){downloadEmployeeTemplate()}
 
 export function DirectoryImport({branches,onClose,onImported}:{branches:Branch[];onClose:()=>void;onImported:()=>void}) {
   const toast=useToast();const [rows,setRows]=useState<Row[]>([]);const [preview,setPreview]=useState<Preview|null>(null);const [checking,setChecking]=useState(false);const [busy,setBusy]=useState(false);const [confirm,setConfirm]=useState(false);const [fileName,setFileName]=useState("");

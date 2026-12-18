@@ -63,14 +63,14 @@ export default function ShiftConfigurationPage() {
   if (mobile || !canView) return <section className="panel"><EmptyState title="Akses tidak tersedia">Shift Configuration hanya tersedia untuk role yang memiliki permission dan dibuka di desktop.</EmptyState></section>;
   return <>
     <PageBanner eyebrow="SYSTEM ADMINISTRATOR" title="Shift Configuration" description="Kelola kode shift, nama, dan jam kerja untuk jadwal bulanan maupun fixed schedule." action={canCreate ? <button type="button" className="btn primary" onClick={() => showForm()}><AdminIcon name="catalog" /> Add Shift</button> : undefined} />
-    <section className="panel">
-      <div className="list-toolbar"><div><h2>Shift Types</h2><p>Perubahan tipe berlaku untuk penugasan berikutnya. Jadwal dan riwayat yang sudah tersimpan tetap menggunakan jam dan status sebelumnya.</p></div></div>
-      {error && !open && <p className="form-error" role="alert">{error}</p>}
+    <section className="panel ps-table-card">
+      <div className="ps-table-note"><strong>Shift Types</strong> — Perubahan tipe berlaku untuk penugasan berikutnya. Jadwal dan riwayat yang sudah tersimpan tetap menggunakan jam dan status sebelumnya.</div>
+      {error && !open && <p className="form-error" style={{ padding: "12px 18px 0" }} role="alert">{error}</p>}
       <div className="table-scroll"><table><thead><tr><th>SHIFT CODE</th><th>SHIFT NAME</th><th>TYPE</th><th>START TIME</th><th>END TIME</th><th>VERSION</th><th>ACTION</th></tr></thead><tbody>
-        {items.map(item => <tr key={item.id}><td>{item.code}</td><td>{item.name}</td><td>{item.off ? "Off" : "Work"}</td><td>{item.start || "—"}</td><td>{item.end || "—"}</td><td>{item.version}</td><td>{canEdit ? <button type="button" className="btn" onClick={() => showForm(item)}>Edit</button> : <span className="idp-status-badge">View only</span>}</td></tr>)}
+        {items.map(item => <tr key={item.id}><td>{item.code}</td><td>{item.name}</td><td>{item.off ? "Off" : "Work"}</td><td>{item.start || "—"}</td><td>{item.end || "—"}</td><td>{item.version}</td><td>{canEdit ? <button type="button" className="btn sm" onClick={() => showForm(item)}>Edit</button> : <span className="idp-status-badge">View only</span>}</td></tr>)}
       </tbody></table></div>
-      {loading && <p className="muted">Memuat katalog shift…</p>}
-      {!loading && !items.length && <p className="muted">Belum ada shift type.</p>}
+      {loading && <p className="muted" style={{ padding: 18 }}>Memuat katalog shift…</p>}
+      {!loading && !items.length && <p className="muted" style={{ padding: 18 }}>Belum ada shift type.</p>}
     </section>
     {open && <div className="admin-modal-backdrop"><section className="admin-modal" role="dialog" aria-modal="true" aria-labelledby="shift-config-title"><div className="admin-modal-head"><div><p className="eyebrow">SHIFT CONFIGURATION</p><h2 id="shift-config-title">{editing ? "Edit Shift" : "Add Shift"}</h2><p>Configure shift code, name, and working hours.</p></div><button type="button" className="admin-icon-button" onClick={() => setOpen(false)} aria-label="Close">×</button></div><div className="admin-user-form">
       <label>Shift Code (1 letter)<input autoFocus maxLength={1} value={form.code} onChange={e => setForm({ ...form, code: e.target.value.toUpperCase() })} placeholder="N" disabled={!!editing} /></label>

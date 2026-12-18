@@ -1,10 +1,10 @@
 @import "tailwindcss";
 @import "@fontsource-variable/dm-sans/wght.css";
 
-:root { --ink:#202d42; --muted:#6f7b8e; --paper:#f6f8fc; --surface:#fff; --line:#e2e8f1; --primary:#2456a5; --primary-soft:#edf3ff; --success:#176441; --error:#ac3026; --shadow:0 10px 28px #1a36500a; }
+:root { --ink:#112a55; --muted:#526b89; --paper:#ffffff; --surface:#ffffff; --line:#d9e5f2; --primary:#193b74; --primary-soft:#e8f2fb; --success:#176b45; --error:#c85561; --shadow:none; }
 * { box-sizing:border-box; }
 html,body { min-height:100%; }
-body { margin:0; color:var(--ink); background:var(--paper); font:14px/1.55 "DM Sans Variable", "Segoe UI", Arial, sans-serif; }
+body { margin:0; color:var(--ink); background:var(--paper); font:14px/1.55 Inter, "DM Sans Variable", ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif; }
 button,input { font:inherit; }
 button,a { -webkit-tap-highlight-color:transparent; }
 a { color:inherit; }

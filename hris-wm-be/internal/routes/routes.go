@@ -622,15 +622,18 @@ func listManpower(c *gin.Context, a *auth.Service) {
 		}
 	}
 	var counts struct {
-		Open   int `json:"open"`
-		Hold   int `json:"hold"`
-		Closed int `json:"closed"`
+		NotReviewed int `json:"notReviewed"`
+		OnProgress  int `json:"onProgress"`
+		Success     int `json:"success"`
+		Rejected    int `json:"rejected"`
+		Hold        int `json:"hold"`
+		Closed      int `json:"closed"`
 	}
-	if err := a.DB.QueryRowContext(c, `SELECT count(*) FILTER(WHERE approval_status='On Progress Hiring' AND recruitment_status='On Progress Hiring'),count(*) FILTER(WHERE approval_status='On Progress Hiring' AND recruitment_status='On Hold'),count(*) FILTER(WHERE approval_status='On Progress Hiring' AND recruitment_status='Closed') FROM manpower_requests `+where, args...).Scan(&counts.Open, &counts.Hold, &counts.Closed); err != nil {
+	if err := a.DB.QueryRowContext(c, `SELECT count(*) FILTER(WHERE approval_status='Not Reviewed Yet'),count(*) FILTER(WHERE approval_status='On Progress Hiring' AND recruitment_status='On Progress Hiring'),count(*) FILTER(WHERE approval_status='On Progress Hiring' AND recruitment_status='Success'),count(*) FILTER(WHERE approval_status='Rejected' OR (approval_status='On Progress Hiring' AND recruitment_status='Rejected')),count(*) FILTER(WHERE approval_status='On Progress Hiring' AND recruitment_status='On Hold'),count(*) FILTER(WHERE approval_status='On Progress Hiring' AND recruitment_status='Closed') FROM manpower_requests `+where, args...).Scan(&counts.NotReviewed, &counts.OnProgress, &counts.Success, &counts.Rejected, &counts.Hold, &counts.Closed); err != nil {
 		writeError(c, err)
 		return
 	}
-	ok(c, gin.H{"items": items, "counts": gin.H{"total": total, "open": counts.Open, "hold": counts.Hold, "closed": counts.Closed}, "filterOptions": gin.H{"years": years, "months": months, "stages": stages}, "pagination": gin.H{"page": page, "limit": limit, "totalItems": total, "totalPages": (total + limit - 1) / limit}})
+	ok(c, gin.H{"items": items, "counts": gin.H{"total": total, "open": counts.OnProgress, "hold": counts.Hold, "closed": counts.Closed, "notReviewed": counts.NotReviewed, "onProgress": counts.OnProgress, "success": counts.Success, "rejected": counts.Rejected}, "filterOptions": gin.H{"years": years, "months": months, "stages": stages}, "pagination": gin.H{"page": page, "limit": limit, "totalItems": total, "totalPages": (total + limit - 1) / limit}})
 }
 func getManpower(c *gin.Context, a *auth.Service, id string) {
 	u, _ := current(c)

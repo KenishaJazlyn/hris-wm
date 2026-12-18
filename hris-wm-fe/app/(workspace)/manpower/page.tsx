@@ -3,17 +3,19 @@ import { useEffect, useRef, useState } from "react";
 import { useSearchParams } from "next/navigation";
 import Link from "next/link";
 import {
-  AdminIcon,
   EmptyState,
   LoadingState,
 } from "@/components/admin-ui";
 import { PageHeading } from "@/components/workspace";
 import { RequestStatusBadge } from "@/components/request-detail";
 import { api } from "@/lib/api";
+
 type I = {
   id: string;
   requestNumber: string;
   hiringManagerName: string;
+  division?: string;
+  jobType?: string;
   position: string;
   headcount: number;
   urgency: string;
@@ -22,10 +24,20 @@ type I = {
   approvalStatus: string;
   submittedAt?: string;
 };
+
 type R = {
   items: I[];
   filterOptions: { years: number[]; months: number[] };
-  counts: { total: number; open: number; hold: number; closed: number };
+  counts: {
+    total: number;
+    open: number;
+    hold: number;
+    closed: number;
+    notReviewed?: number;
+    onProgress?: number;
+    success?: number;
+    rejected?: number;
+  };
   pagination: {
     page: number;
     limit: number;
@@ -33,39 +45,57 @@ type R = {
     totalPages: number;
   };
 };
+
 const months = [
-    "Januari",
-    "Februari",
-    "Maret",
-    "April",
-    "Mei",
-    "Juni",
-    "Juli",
-    "Agustus",
-    "September",
-    "Oktober",
-    "November",
-    "Desember",
-  ];
+  "Januari",
+  "Februari",
+  "Maret",
+  "April",
+  "Mei",
+  "Juni",
+  "Juli",
+  "Agustus",
+  "September",
+  "Oktober",
+  "November",
+  "Desember",
+];
+
+function effectiveStatus(x: I): string {
+  return x.approvalStatus === "On Progress Hiring" ? x.recruitmentStatus : x.approvalStatus;
+}
+
 export default function ManpowerPage() {
   const requestSequence = useRef(0);
   const [canCreate, setCanCreate] = useState(false);
   const [canReview, setCanReview] = useState(false);
   const [sessionReady, setSessionReady] = useState(false);
-  useEffect(() => { api<{roles:string[];permissions:string[]}>("auth/session").then(u => { setCanCreate(u.roles.includes("line_manager") && u.permissions.includes("manpower.create")); setCanReview(u.permissions.includes("manpower.review")); }).catch(() => { setCanCreate(false); setCanReview(false); }).finally(() => setSessionReady(true)); }, []);
+
+  useEffect(() => {
+    api<{ roles: string[]; permissions: string[] }>("auth/session")
+      .then((u) => {
+        setCanCreate(u.roles.includes("line_manager") && u.permissions.includes("manpower.create"));
+        setCanReview(u.permissions.includes("manpower.review"));
+      })
+      .catch(() => {
+        setCanCreate(false);
+        setCanReview(false);
+      })
+      .finally(() => setSessionReady(true));
+  }, []);
+
   const reviewView = useSearchParams().get("view") === "review";
-  const [r, setR] = useState<R | null>(null),
-    [q, setQ] = useState(""),
-    [filters, setFilters] = useState({
-      year: "",
-      month: "",
-      urgency: "",
-      status: "",
-    }),
-    [draft, setDraft] = useState(filters),
-    [page, setPage] = useState(1),
-    [drawer, setDrawer] = useState(false),
-    [e, setE] = useState("");
+  const [r, setR] = useState<R | null>(null);
+  const [q, setQ] = useState("");
+  const [filters, setFilters] = useState({
+    year: "",
+    month: "",
+    urgency: "",
+    status: "",
+  });
+  const [page, setPage] = useState(1);
+  const [e, setE] = useState("");
+
   async function load(next = 1) {
     if (!sessionReady) return;
     const sequence = ++requestSequence.current;
@@ -86,12 +116,18 @@ export default function ManpowerPage() {
       if (sequence === requestSequence.current) setE((x as Error).message);
     }
   }
+
   useEffect(() => {
     requestSequence.current++;
     setR(null);
     if (!sessionReady) return;
-    const timer = setTimeout(() => { void load(1); }, 250);
-    return () => { clearTimeout(timer); requestSequence.current++; };
+    const timer = setTimeout(() => {
+      void load(1);
+    }, 250);
+    return () => {
+      clearTimeout(timer);
+      requestSequence.current++;
+    };
   }, [
     filters.year,
     filters.month,
@@ -102,151 +138,137 @@ export default function ManpowerPage() {
     canReview,
     sessionReady,
   ]);
+
   const reset = () => {
-      const z = { year: "", month: "", urgency: "", status: "" };
-      setFilters(z);
-      setDraft(z);
-      setQ("");
-      setDrawer(false);
-    };
-  const field = (label: string, content: React.ReactNode) => (
-    <label>
-      {label}
-      {content}
-    </label>
-  );
-  const fields = (
-    <>
-      {field(
-        "Tahun",
-        <select
-          value={filters.year}
-          onChange={(x) => setFilters((current) => ({ ...current, year: x.target.value }))}
-        >
-          <option value="">Semua</option>
-          {(r?.filterOptions.years ?? []).map((year) => <option key={year}>{year}</option>)}
-        </select>,
-      )}
-      {field(
-        "Bulan",
-        <select
-          value={filters.month}
-          onChange={(x) => setFilters((current) => ({ ...current, month: x.target.value }))}
-        >
-          <option value="">Semua</option>
-          {(r?.filterOptions.months ?? []).map((month) => (
-            <option key={month} value={month}>
-              {months[month - 1]}
-            </option>
-          ))}
-        </select>,
-      )}
-      {field(
-        "Urgensi",
-        <select
-          value={filters.urgency}
-          onChange={(x) => setFilters((current) => ({ ...current, urgency: x.target.value }))}
-        >
-          <option value="">Semua</option>
-          {["P0", "P1", "P2"].map((x) => (
-            <option key={x}>{x}</option>
-          ))}
-        </select>,
-      )}
-      {field(
-        "Status",
-        <select
-          value={filters.status}
-          onChange={(x) => setFilters((current) => ({ ...current, status: x.target.value }))}
-        >
-          <option value="">Semua</option>
-          {["Not Reviewed Yet", "On Progress Hiring", "On Hold", "Rejected", "Closed", "Success"].map((x) => (
-            <option key={x} value={x}>{x}</option>
-          ))}
-        </select>,
-      )}
-    </>
-  );
+    setFilters({ year: "", month: "", urgency: "", status: "" });
+    setQ("");
+  };
+
+  const items = r?.items ?? [];
+  const countByStatus = (status: string) => items.filter((item) => effectiveStatus(item) === status).length;
+  const kpiCards: [string, number | undefined][] = [
+    ["Not Reviewed Yet", r ? (r.counts.notReviewed ?? countByStatus("Not Reviewed Yet")) : undefined],
+    ["On Progress Hiring", r ? (r.counts.onProgress ?? r.counts.open ?? countByStatus("On Progress Hiring")) : undefined],
+    ["Success", r ? (r.counts.success ?? countByStatus("Success")) : undefined],
+    ["Rejected", r ? (r.counts.rejected ?? countByStatus("Rejected")) : undefined],
+    ["On Hold", r ? (r.counts.hold ?? countByStatus("On Hold")) : undefined],
+    ["Closed", r ? (r.counts.closed ?? countByStatus("Closed")) : undefined],
+  ];
+
   return (
     <>
       <PageHeading
-        eyebrow="LAYANAN KARYAWAN"
-        title={reviewView ? "Manpower Review" : "Manpower Request"}
-        description={reviewView ? "Tinjau permintaan tenaga kerja dari karyawan lain." : "Pantau kebutuhan tenaga kerja dan progres rekrutmen."}
-        action={!reviewView && canCreate ?
-          <Link href="/manpower/new" className="btn primary">
-            <AdminIcon name="pages" /> Buat Pengajuan
-          </Link>
-        : undefined}
+        eyebrow="MVP 2 · HIRING NEED INTAKE"
+        title={reviewView ? "Manpower Review" : "Status Rekrutmen"}
+        description="Satu baris = satu kebutuhan posisi, bukan satu kandidat. Tanpa Candidate Pipeline, interview stages, maupun CV kandidat."
+        action={
+          !reviewView && canCreate ? (
+            <Link href="/manpower/new" className="btn primary">
+              ＋ Man Power Request
+            </Link>
+          ) : undefined
+        }
       />
+
       {e && (
-        <div className="state-panel error-panel">
+        <div className="state-panel error-panel" style={{ marginBottom: 14 }}>
           <strong>Permintaan gagal</strong>
           <p>{e}</p>
         </div>
       )}
-      <div className="manpower-stats">
-        {[
-          ["Total Pengajuan", r?.counts.total],
-          ["Dibuka", r?.counts.open],
-          ["Ditunda", r?.counts.hold],
-          ["Ditutup", r?.counts.closed],
-        ].map(([label, count]) => (
-          <div key={String(label)}>
+
+      <div className="manpower-stats mp-v50-stats">
+        {kpiCards.map(([label, count]) => (
+          <div key={label}>
             <small>{label}</small>
             <strong>{count ?? "—"}</strong>
           </div>
         ))}
       </div>
-      <section className="panel">
-        <div className="list-toolbar">
-          <div>
-            <h2>Status Rekrutmen</h2>
-            <p>
-              {r
-                ? `${r.pagination.totalItems} request ditemukan`
-                : "Memuat request…"}
-            </p>
-          </div>
-          <div className="manpower-toolbar">
-            <input
-              placeholder="Cari request atau posisi"
-              value={q}
-              onChange={(x) => setQ(x.target.value)}
-            />
-            <button
-              className="btn"
-              onClick={() => {
-                setDraft(filters);
-                setDrawer(true);
-              }}
-            >
-              Filter
-            </button>
-            <button className="btn" onClick={reset}>
-              Reset
-            </button>
-          </div>
-        </div>
+
+      <div className="ps-notice">
+        <b>Alur MVP:</b> Submit → Not Reviewed Yet → HR Accept (On Progress Hiring) / Reject → Success, Rejected, On Hold atau Closed. On Hold dapat dilanjutkan dengan Resume. Detail proses seleksi kandidat berada di fase produk selanjutnya.
+      </div>
+
+      <div className="panel ps-filter-card">
+        <input
+          className="ps-search-input"
+          aria-label="Cari manpower request"
+          placeholder="Cari request ID, posisi, hiring manager..."
+          value={q}
+          onChange={(x) => setQ(x.target.value)}
+        />
+        <select
+          aria-label="Filter status"
+          value={filters.status}
+          onChange={(x) => setFilters((current) => ({ ...current, status: x.target.value }))}
+        >
+          <option value="">Semua Status</option>
+          {["Not Reviewed Yet", "On Progress Hiring", "Success", "Rejected", "On Hold", "Closed"].map((x) => (
+            <option key={x} value={x}>{x}</option>
+          ))}
+        </select>
+        <select
+          aria-label="Filter urgensi"
+          value={filters.urgency}
+          onChange={(x) => setFilters((current) => ({ ...current, urgency: x.target.value }))}
+        >
+          <option value="">Semua Urgensi</option>
+          {["P0", "P1", "P2"].map((x) => (
+            <option key={x} value={x}>{x}</option>
+          ))}
+        </select>
+        <select
+          aria-label="Filter tahun"
+          value={filters.year}
+          onChange={(x) => setFilters((current) => ({ ...current, year: x.target.value }))}
+        >
+          <option value="">Semua Tahun</option>
+          {(r?.filterOptions.years ?? []).map((year) => (
+            <option key={year} value={year}>{year}</option>
+          ))}
+        </select>
+        <select
+          aria-label="Filter bulan"
+          value={filters.month}
+          onChange={(x) => setFilters((current) => ({ ...current, month: x.target.value }))}
+        >
+          <option value="">Semua Bulan</option>
+          {(r?.filterOptions.months ?? []).map((month) => (
+            <option key={month} value={month}>
+              {months[month - 1]}
+            </option>
+          ))}
+        </select>
+        <button type="button" className="btn sm" onClick={reset}>
+          Reset
+        </button>
+      </div>
+
+      <section className="panel ps-table-card">
         {!r ? (
-          <LoadingState />
+          <div style={{ padding: 20 }}>
+            <LoadingState />
+          </div>
         ) : r.items.length === 0 ? (
-          <EmptyState title="Belum ada manpower request">
-            Belum ada request sesuai filter.
-          </EmptyState>
+          <div style={{ padding: 20 }}>
+            <EmptyState title="Belum ada manpower request">
+              Belum ada request yang sesuai filter.
+            </EmptyState>
+          </div>
         ) : (
           <>
             <div className="table-scroll">
               <table>
                 <thead>
                   <tr>
-                    <th>Nama HM</th>
-                    <th>Posisi</th>
+                    <th>Request ID</th>
+                    <th>Position Requested</th>
+                    <th>Hiring Manager</th>
                     <th>Headcount</th>
-                    <th>Urgensi</th>
-                    <th>Tahap</th>
+                    <th>Urgency</th>
                     <th>Status</th>
-                    <th>Tanggal</th>
+                    <th>Submitted</th>
                     <th>Action</th>
                   </tr>
                 </thead>
@@ -259,77 +281,82 @@ export default function ManpowerPage() {
                       onClick={() => {
                         window.location.href = `/manpower/${x.id}${reviewView ? "?view=review" : ""}`;
                       }}
-                      onKeyDown={(event) => { if (event.key === "Enter" || event.key === " ") { event.preventDefault(); window.location.href = `/manpower/${x.id}${reviewView ? "?view=review" : ""}`; } }}
+                      onKeyDown={(event) => {
+                        if (event.key === "Enter" || event.key === " ") {
+                          event.preventDefault();
+                          window.location.href = `/manpower/${x.id}${reviewView ? "?view=review" : ""}`;
+                        }
+                      }}
                     >
-                      <td>{x.hiringManagerName || "-"}</td>
-                      <td>{x.position || "-"}</td>
-                      <td>{x.headcount || "-"}</td>
-                      <td>{x.urgency || "-"}</td>
-                      <td>{x.recruitmentStage || "-"}</td>
                       <td>
-                        <span className="manpower-table-status" data-status={x.approvalStatus === "On Progress Hiring" ? x.recruitmentStatus : x.approvalStatus}><RequestStatusBadge status={x.approvalStatus === "On Progress Hiring" ? x.recruitmentStatus : x.approvalStatus}/></span>
+                        <strong style={{ color: "#193b74" }}>{x.requestNumber || x.id}</strong>
+                      </td>
+                      <td>
+                        <strong>{x.position || "-"}</strong>
+                        {(x.division || x.jobType) && (
+                          <small className="muted" style={{ display: "block" }}>
+                            {[x.division, x.jobType].filter(Boolean).join(" · ")}
+                          </small>
+                        )}
+                      </td>
+                      <td>{x.hiringManagerName || "-"}</td>
+                      <td><strong>{x.headcount || "-"}</strong></td>
+                      <td>
+                        <span className="mp-priority-badge" data-priority={x.urgency}>
+                          {x.urgency || "-"}
+                        </span>
+                      </td>
+                      <td>
+                        <span className="manpower-table-status" data-status={effectiveStatus(x)}>
+                          <RequestStatusBadge status={effectiveStatus(x)} />
+                        </span>
                       </td>
                       <td>
                         {x.submittedAt
                           ? new Date(x.submittedAt).toLocaleDateString("id-ID")
                           : "-"}
                       </td>
-                      <td><a className="btn sm" href={`/manpower/${x.id}${reviewView ? "?view=review" : ""}`} onClick={(event) => event.stopPropagation()}>{reviewView && x.approvalStatus === "Not Reviewed Yet" ? "Review" : "Detail"}</a></td>
+                      <td>
+                        <a
+                          className="btn sm"
+                          href={`/manpower/${x.id}${reviewView ? "?view=review" : ""}`}
+                          onClick={(event) => event.stopPropagation()}
+                        >
+                          {reviewView && x.approvalStatus === "Not Reviewed Yet" ? "Review" : "Detail"}
+                        </a>
+                      </td>
                     </tr>
                   ))}
                 </tbody>
               </table>
             </div>
-            <div className="admin-pagination">
-              <button
-                className="btn"
-                disabled={page <= 1}
-                onClick={() => load(page - 1)}
-              >
-                Sebelumnya
-              </button>
+            <div className="ps-table-footer">
               <span>
-                Halaman {page} dari {Math.max(1, r.pagination.totalPages)}
+                Menampilkan {r.items.length} dari {r.pagination.totalItems} request · Klik baris untuk melihat detail dan tindakan HR
               </span>
-              <button
-                className="btn"
-                disabled={page >= r.pagination.totalPages}
-                onClick={() => load(page + 1)}
-              >
-                Berikutnya
-              </button>
+              <div className="admin-pagination" style={{ marginTop: 0 }}>
+                <button
+                  className="btn"
+                  disabled={page <= 1}
+                  onClick={() => load(page - 1)}
+                >
+                  Sebelumnya
+                </button>
+                <span>
+                  Halaman {page} dari {Math.max(1, r.pagination.totalPages)}
+                </span>
+                <button
+                  className="btn"
+                  disabled={page >= r.pagination.totalPages}
+                  onClick={() => load(page + 1)}
+                >
+                  Berikutnya
+                </button>
+              </div>
             </div>
           </>
         )}
       </section>
-      {drawer && (
-        <div
-          className="filter-drawer-backdrop"
-          onClick={() => setDrawer(false)}
-        >
-          <aside
-            className="manpower-filter-drawer"
-            onClick={(x) => x.stopPropagation()}
-          >
-            <div className="admin-modal-head">
-              <h2>Filter Request</h2>
-              <button
-                className="admin-icon-button"
-                onClick={() => setDrawer(false)}
-              >
-                <AdminIcon name="close" />
-              </button>
-            </div>
-            {fields}
-            <div className="filter-drawer-actions">
-              <button className="btn" onClick={reset}>
-                Reset
-              </button>
-
-            </div>
-          </aside>
-        </div>
-      )}
     </>
   );
 }
