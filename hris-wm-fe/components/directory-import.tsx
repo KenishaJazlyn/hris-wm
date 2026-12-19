@@ -507,20 +507,24 @@ export function DirectoryImport({
             </button>
           </div>
           <div className="directory-import-tools">
-            <button
-              className="btn"
-              type="button"
-              onClick={() => void downloadEmployeeTemplate(branches)}
-            >
-              Template Excel (.xlsx)
-            </button>
-            <button
-              className="btn"
-              type="button"
-              onClick={() => downloadEmployeeCsvTemplate()}
-            >
-              Template CSV (.csv)
-            </button>
+            {rows.length === 0 && (
+              <>
+                <button
+                  className="btn"
+                  type="button"
+                  onClick={() => void downloadEmployeeTemplate(branches)}
+                >
+                  Template Excel (.xlsx)
+                </button>
+                <button
+                  className="btn"
+                  type="button"
+                  onClick={() => downloadEmployeeCsvTemplate()}
+                >
+                  Template CSV (.csv)
+                </button>
+              </>
+            )}
             <label className="btn primary">
               {fileName || "Pilih file Excel / CSV"}
               <input
@@ -535,16 +539,6 @@ export function DirectoryImport({
               />
             </label>
           </div>
-          {branches.length > 0 && (
-            <details className="directory-import-branches">
-              <summary>Cabang aktif</summary>
-              {branches
-                .filter((branch) => branch.status === "Active")
-                .map((branch) => (
-                  <span key={branch.id}>{branch.name}</span>
-                ))}
-            </details>
-          )}
           <datalist id="directory-branch-names">
             {branches
               .filter((branch) => branch.status === "Active")
@@ -602,12 +596,26 @@ export function DirectoryImport({
                         {fields.map(([key]) => (
                           <td key={key}>
                             {key === "branchName" ? (
-                              <input
-                                list="directory-branch-names"
+                              <select
                                 aria-label={`Baris ${index + 1} Nama cabang`}
                                 value={row[key]}
                                 onChange={(event) => edit(index, key, event.target.value)}
-                              />
+                              >
+                                <option value="">Pilih cabang</option>
+                                {row[key] &&
+                                  !branches.some(
+                                    (b) =>
+                                      b.status === "Active" &&
+                                      b.name.toLowerCase() === row[key].toLowerCase(),
+                                  ) && <option value={row[key]}>{row[key]} (tidak valid)</option>}
+                                {branches
+                                  .filter((branch) => branch.status === "Active")
+                                  .map((branch) => (
+                                    <option key={branch.id} value={branch.name}>
+                                      {branch.name}
+                                    </option>
+                                  ))}
+                              </select>
                             ) : key === "employmentType" ? (
                               <select
                                 aria-label={`Baris ${index + 1} Tipe pekerjaan`}
