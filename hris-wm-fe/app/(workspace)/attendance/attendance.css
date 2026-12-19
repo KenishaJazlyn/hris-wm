@@ -26,6 +26,8 @@
 .attendance-clock-times small, .attendance-summary span, .attendance-list { color: var(--muted); }
 .attendance-video { display: block; width: min(100%, 360px); border-radius: 8px; margin-top: 12px; }
 .attendance-alert, .attendance-success { padding: 10px 14px; border-radius: 8px; margin-bottom: 12px; }
+.attendance-planner .attendance-actions { margin-bottom: 12px; }
+.attendance-planner .attendance-alert { margin-top: 12px; }
 .attendance-alert { background: #fff3ef; color: #8d3527; }
 .attendance-success { background: #edf7ef; color: #245c39; }
 .attendance-branch-qr { max-width: 480px; }
@@ -75,6 +77,24 @@ button.attendance-shift-cell:hover { border-color: var(--primary); }
   outline: 2px solid var(--primary);
   outline-offset: 1px;
 }
+.attendance-batch-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px 14px;
+  margin: 12px 0;
+  padding: 10px 12px;
+  border: 1px solid #cbdcff;
+  border-radius: 10px;
+  background: #f5f8ff;
+}
+.attendance-batch-summary { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; font-size: 12px; }
+.attendance-batch-summary span { color: var(--muted); }
+.attendance-batch-controls { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.attendance-batch-controls select { min-height: 36px; padding: 6px 10px; border: 1px solid var(--line); border-radius: 8px; background: var(--surface, #fff); font: inherit; font-size: 12px; }
+.attendance-row-select { display: block; width: 100%; padding: 0; border: 0; background: transparent; color: inherit; font: inherit; text-align: left; cursor: pointer; }
+.attendance-row-select:hover span { color: var(--primary); text-decoration: underline; }
 .attendance-legend-code.is-unscheduled { border-style: dashed; background: var(--surface, #fff); }
 .attendance-legend-code.is-ineligible {
   background: repeating-linear-gradient(-45deg, var(--paper), var(--paper) 3px, color-mix(in srgb, var(--line) 55%, transparent) 3px, color-mix(in srgb, var(--line) 55%, transparent) 6px);
@@ -196,6 +216,9 @@ button.attendance-shift-cell:hover { border-color: var(--primary); }
 }
 
 @media (max-width:760px) {
+  .hris-admin .attendance-page .attendance-personal-layout {
+    gap:14px !important;
+  }
   .hris-admin .attendance-page .attendance-request-banner {
     box-sizing:border-box;
     display:flex;
@@ -204,7 +227,7 @@ button.attendance-shift-cell:hover { border-color: var(--primary); }
     gap:14px;
     width:100%;
     min-height:0;
-    margin:0 0 12px !important;
+    margin:0 !important;
     padding:16px;
     border-radius:12px;
   }

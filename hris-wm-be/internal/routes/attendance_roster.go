@@ -10,6 +10,7 @@ import (
 	"strings"
 
 	"github.com/gin-gonic/gin"
+	"github.com/lib/pq"
 	"github.com/segmentio/ksuid"
 	"hris-wm-be/internal/auth"
 )
@@ -209,69 +210,247 @@ func attendanceSaveDraft(c *gin.Context, a *auth.Service) {
 		periodVersions[branchID] = version
 	}
 
-	effExpr := effectiveBranchExpr("d", "$3")
-	saved := make([]gin.H, 0, len(p.Entries))
+	type empScope struct {
+		dirID           string
+		branchID        string
+		joinDate        string
+		resignationDate string
+	}
+	empIDSet := map[string]bool{}
+	empIDs := make([]string, 0, len(p.Entries))
+	for _, e := range p.Entries {
+		if !empIDSet[e.EmployeeID] {
+			empIDSet[e.EmployeeID] = true
+			empIDs = append(empIDs, e.EmployeeID)
+		}
+	}
+	empMap := make(map[string]empScope, len(empIDs))
+	dirIDs := make([]string, 0, len(empIDs))
+	empRows, err := tx.QueryContext(c, `SELECT u.id, d.id, COALESCE(d.branch_id,''), COALESCE(to_char(d.join_date,'YYYY-MM-DD'),''), COALESCE(to_char(d.resignation_date,'YYYY-MM-DD'),'')
+		FROM users u
+		JOIN employee_directory d ON d.linked_user_id=u.id
+		WHERE u.id = ANY($1) AND u.status='Active' AND NOT u.system_managed
+		  AND d.employment_status='Active' AND d.deleted_at IS NULL`, pq.Array(empIDs))
+	if err != nil {
+		writeError(c, err)
+		return
+	}
+	for empRows.Next() {
+		var uid, dirID, branchID, joinDate, resignDate string
+		if err = empRows.Scan(&uid, &dirID, &branchID, &joinDate, &resignDate); err != nil {
+			empRows.Close()
+			writeError(c, err)
+			return
+		}
+		empMap[uid] = empScope{dirID: dirID, branchID: branchID, joinDate: joinDate, resignationDate: resignDate}
+		dirIDs = append(dirIDs, dirID)
+	}
+	if err = empRows.Err(); err != nil {
+		empRows.Close()
+		writeError(c, err)
+		return
+	}
+	empRows.Close()
+
+	transfersByDir := make(map[string][]branchTransferWindow, len(dirIDs))
+	if len(dirIDs) > 0 {
+		trRows, trErr := tx.QueryContext(c, `SELECT employee_id, from_branch_id, to_branch_id, to_char(effective_date,'YYYY-MM-DD'), status
+			FROM employee_branch_transfers
+			WHERE employee_id = ANY($1) AND status IN ('Scheduled','Applied')
+			ORDER BY effective_date ASC, created_at ASC`, pq.Array(dirIDs))
+		if trErr != nil {
+			writeError(c, trErr)
+			return
+		}
+		for trRows.Next() {
+			var dirID string
+			var w branchTransferWindow
+			if err = trRows.Scan(&dirID, &w.FromBranchID, &w.ToBranchID, &w.EffectiveDate, &w.Status); err != nil {
+				trRows.Close()
+				writeError(c, err)
+				return
+			}
+			transfersByDir[dirID] = append(transfersByDir[dirID], w)
+		}
+		if err = trRows.Err(); err != nil {
+			trRows.Close()
+			writeError(c, err)
+			return
+		}
+		trRows.Close()
+	}
+
+	type preparedEntry struct {
+		id         string
+		employeeID string
+		branchID   string
+		workDate   string
+		code       string
+		shiftType  shiftTypeCatalogEntry
+		version    int
+	}
+	inserts := make([]preparedEntry, 0, len(p.Entries))
+	updates := make([]preparedEntry, 0, len(p.Entries))
+	entryByKey := make(map[string]preparedEntry, len(p.Entries))
+
 	for _, e := range p.Entries {
 		branchID := p.BranchID
 		if branchID == "" {
 			branchID = e.BranchID
 		}
-		code := strings.ToUpper(strings.TrimSpace(e.Code))
-		shiftType := catalog[code]
-
-		var eligible bool
-		query := fmt.Sprintf(`SELECT EXISTS(
-			SELECT 1 FROM users u
-			JOIN employee_directory d ON d.linked_user_id=u.id
-			WHERE u.id=$1 AND u.status='Active' AND NOT u.system_managed
-			  AND d.employment_status='Active' AND d.deleted_at IS NULL
-			  AND (d.join_date IS NULL OR d.join_date <= $3::date)
-			  AND (d.resignation_date IS NULL OR d.resignation_date > $3::date)
-			  AND %s = $2
-		)`, effExpr)
-		if err = tx.QueryRowContext(c, query, e.EmployeeID, branchID, e.WorkDate).Scan(&eligible); err != nil {
-			writeError(c, err)
-			return
-		}
-		if !eligible {
+		emp, okEmp := empMap[e.EmployeeID]
+		if !okEmp ||
+			(emp.joinDate != "" && emp.joinDate > e.WorkDate) ||
+			(emp.resignationDate != "" && emp.resignationDate <= e.WorkDate) ||
+			resolveEffectiveBranch(emp.branchID, transfersByDir[emp.dirID], e.WorkDate) != branchID {
 			fail(c, http.StatusBadRequest, fmt.Sprintf("Karyawan tidak eligible pada cabang %s tanggal %s.", branchID, e.WorkDate))
 			return
 		}
-
-		var start, end any
-		if !shiftType.Off {
-			start = shiftType.Start
-			end = shiftType.End
+		code := strings.ToUpper(strings.TrimSpace(e.Code))
+		pe := preparedEntry{
+			id:         ksuid.New().String(),
+			employeeID: e.EmployeeID,
+			branchID:   branchID,
+			workDate:   e.WorkDate,
+			code:       code,
+			shiftType:  catalog[code],
+			version:    e.Version,
 		}
-		var id string
-		var version int
-		err = tx.QueryRowContext(c, `INSERT INTO attendance_shifts(id,employee_id,work_date,branch_id,start_time,end_time,is_off,updated_by)
-			VALUES($1,$2,$3,$4,$5,$6,$7,$8)
-			ON CONFLICT(employee_id,work_date) DO UPDATE
-			SET start_time=EXCLUDED.start_time,end_time=EXCLUDED.end_time,is_off=EXCLUDED.is_off,
-			    updated_by=EXCLUDED.updated_by,updated_at=now(),version=attendance_shifts.version+1
-			WHERE attendance_shifts.version=$9 AND attendance_shifts.branch_id=EXCLUDED.branch_id AND attendance_shifts.source<>'fixed'
-			RETURNING id,version`,
-			ksuid.New().String(), e.EmployeeID, e.WorkDate, branchID, start, end, shiftType.Off, actor.ID, e.Version).Scan(&id, &version)
-		if err == sql.ErrNoRows {
-			fail(c, http.StatusConflict, fmt.Sprintf("Shift pada %s telah berubah oleh pengguna lain. Muat ulang halaman sebelum menyimpan ulang.", e.WorkDate))
+		entryByKey[e.EmployeeID+"|"+e.WorkDate] = pe
+		if e.Version == 0 {
+			inserts = append(inserts, pe)
+		} else {
+			updates = append(updates, pe)
+		}
+	}
+
+	saved := make([]gin.H, 0, len(p.Entries))
+	if len(inserts) > 0 {
+		ids := make([]string, len(inserts))
+		eIDs := make([]string, len(inserts))
+		wDates := make([]string, len(inserts))
+		bIDs := make([]string, len(inserts))
+		starts := make([]sql.NullString, len(inserts))
+		ends := make([]sql.NullString, len(inserts))
+		offs := make([]bool, len(inserts))
+		for i, pe := range inserts {
+			ids[i] = pe.id
+			eIDs[i] = pe.employeeID
+			wDates[i] = pe.workDate
+			bIDs[i] = pe.branchID
+			offs[i] = pe.shiftType.Off
+			if !pe.shiftType.Off {
+				starts[i] = sql.NullString{String: pe.shiftType.Start, Valid: true}
+				ends[i] = sql.NullString{String: pe.shiftType.End, Valid: true}
+			}
+		}
+		rows, insErr := tx.QueryContext(c, `INSERT INTO attendance_shifts(id,employee_id,work_date,branch_id,start_time,end_time,is_off,updated_by)
+			SELECT u.id, u.employee_id, u.work_date, u.branch_id, u.start_time, u.end_time, u.is_off, $8
+			FROM unnest($1::text[], $2::text[], $3::date[], $4::text[], $5::time[], $6::time[], $7::boolean[]) AS u(id, employee_id, work_date, branch_id, start_time, end_time, is_off)
+			ON CONFLICT(employee_id,work_date) DO NOTHING
+			RETURNING id, employee_id, to_char(work_date,'YYYY-MM-DD'), version`,
+			pq.Array(ids), pq.Array(eIDs), pq.Array(wDates), pq.Array(bIDs), pq.Array(starts), pq.Array(ends), pq.Array(offs), actor.ID)
+		if insErr != nil {
+			writeError(c, insErr)
 			return
 		}
-		if err != nil {
+		insCount := 0
+		for rows.Next() {
+			var id, empID, workDate string
+			var version int
+			if err = rows.Scan(&id, &empID, &workDate, &version); err != nil {
+				rows.Close()
+				writeError(c, err)
+				return
+			}
+			pe := entryByKey[empID+"|"+workDate]
+			saved = append(saved, gin.H{
+				"id":         id,
+				"employeeId": empID,
+				"branchId":   pe.branchID,
+				"workDate":   workDate,
+				"code":       pe.code,
+				"start":      pe.shiftType.Start,
+				"end":        pe.shiftType.End,
+				"off":        pe.shiftType.Off,
+				"version":    version,
+			})
+			insCount++
+		}
+		if err = rows.Err(); err != nil {
+			rows.Close()
 			writeError(c, err)
 			return
 		}
-		saved = append(saved, gin.H{
-			"id":         id,
-			"employeeId": e.EmployeeID,
-			"branchId":   branchID,
-			"workDate":   e.WorkDate,
-			"code":       code,
-			"start":      shiftType.Start,
-			"end":        shiftType.End,
-			"off":        shiftType.Off,
-			"version":    version,
-		})
+		rows.Close()
+		if insCount != len(inserts) {
+			fail(c, http.StatusConflict, "Ada shift yang telah berubah oleh pengguna lain. Muat ulang halaman sebelum menyimpan ulang.")
+			return
+		}
+	}
+
+	if len(updates) > 0 {
+		eIDs := make([]string, len(updates))
+		wDates := make([]string, len(updates))
+		bIDs := make([]string, len(updates))
+		starts := make([]sql.NullString, len(updates))
+		ends := make([]sql.NullString, len(updates))
+		offs := make([]bool, len(updates))
+		vers := make([]int, len(updates))
+		for i, pe := range updates {
+			eIDs[i] = pe.employeeID
+			wDates[i] = pe.workDate
+			bIDs[i] = pe.branchID
+			offs[i] = pe.shiftType.Off
+			vers[i] = pe.version
+			if !pe.shiftType.Off {
+				starts[i] = sql.NullString{String: pe.shiftType.Start, Valid: true}
+				ends[i] = sql.NullString{String: pe.shiftType.End, Valid: true}
+			}
+		}
+		rows, updErr := tx.QueryContext(c, `UPDATE attendance_shifts AS s
+			SET start_time=u.start_time, end_time=u.end_time, is_off=u.is_off, updated_by=$8, updated_at=now(), version=s.version+1
+			FROM unnest($1::text[], $2::date[], $3::text[], $4::time[], $5::time[], $6::boolean[], $7::int[]) AS u(employee_id, work_date, branch_id, start_time, end_time, is_off, expected_version)
+			WHERE s.employee_id=u.employee_id AND s.work_date=u.work_date AND s.branch_id=u.branch_id AND s.version=u.expected_version AND s.source<>'fixed'
+			RETURNING s.id, s.employee_id, to_char(s.work_date,'YYYY-MM-DD'), s.version`,
+			pq.Array(eIDs), pq.Array(wDates), pq.Array(bIDs), pq.Array(starts), pq.Array(ends), pq.Array(offs), pq.Array(vers), actor.ID)
+		if updErr != nil {
+			writeError(c, updErr)
+			return
+		}
+		updCount := 0
+		for rows.Next() {
+			var id, empID, workDate string
+			var version int
+			if err = rows.Scan(&id, &empID, &workDate, &version); err != nil {
+				rows.Close()
+				writeError(c, err)
+				return
+			}
+			pe := entryByKey[empID+"|"+workDate]
+			saved = append(saved, gin.H{
+				"id":         id,
+				"employeeId": empID,
+				"branchId":   pe.branchID,
+				"workDate":   workDate,
+				"code":       pe.code,
+				"start":      pe.shiftType.Start,
+				"end":        pe.shiftType.End,
+				"off":        pe.shiftType.Off,
+				"version":    version,
+			})
+			updCount++
+		}
+		if err = rows.Err(); err != nil {
+			rows.Close()
+			writeError(c, err)
+			return
+		}
+		rows.Close()
+		if updCount != len(updates) {
+			fail(c, http.StatusConflict, "Ada shift yang telah berubah oleh pengguna lain. Muat ulang halaman sebelum menyimpan ulang.")
+			return
+		}
 	}
 
 	updatedVersions := map[string]int{}

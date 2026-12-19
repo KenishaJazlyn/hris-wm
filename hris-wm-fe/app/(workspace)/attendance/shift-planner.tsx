@@ -103,6 +103,11 @@ export function ShiftPlanner({ month, setMonth, branches, employees, shifts, per
   const [confirmPublish, setConfirmPublish] = useState(false);
   const [publishPreview, setPublishPreview] = useState<PublishPreview[]>([]);
   const [previewBusy, setPreviewBusy] = useState(false);
+  const [batchMode, setBatchMode] = useState(false);
+  const [selectedCells, setSelectedCells] = useState<Record<string, { employeeId: string; branchId: string; workDate: string; version: number }>>({});
+  const [batchCode, setBatchCode] = useState("");
+  const [pendingDrafts, setPendingDrafts] = useState<Record<string, { employeeId: string; branchId: string; workDate: string; code: string; version: number }>>({});
+  const [pendingNav, setPendingNav] = useState<{ type: "month" | "branch"; value: string } | null>(null);
 
   useEffect(() => {
     if (canEdit) api<{ items: ShiftType[] }>("attendance/shift-types")
@@ -253,13 +258,123 @@ export function ShiftPlanner({ month, setMonth, branches, employees, shifts, per
     finally { setPreviewBusy(false); }
   }
 
+  const pendingEntries = Object.values(pendingDrafts);
+  const selectedEntries = Object.values(selectedCells);
+
+  useEffect(() => {
+    if (!pendingEntries.length) return;
+    const onBeforeUnload = (event: BeforeUnloadEvent) => {
+      event.preventDefault();
+      event.returnValue = "";
+    };
+    window.addEventListener("beforeunload", onBeforeUnload);
+    return () => window.removeEventListener("beforeunload", onBeforeUnload);
+  }, [pendingEntries.length]);
+
+  useEffect(() => {
+    if (!batchCode && types.length > 0) setBatchCode(types[0].code);
+  }, [batchCode, types]);
+
+  function toggleBatchCell(employee: Employee, date: string) {
+    if (!editable(employee, date)) return;
+    const key = `${employee.id}|${date}`;
+    const existing = lookup(employee, date);
+    setSelectedCells(prev => {
+      if (prev[key]) {
+        const next = { ...prev };
+        delete next[key];
+        return next;
+      }
+      return {
+        ...prev,
+        [key]: {
+          employeeId: employee.id,
+          branchId: resolveEffectiveBranch(employee, date),
+          workDate: date,
+          version: existing?.version ?? 0,
+        },
+      };
+    });
+  }
+
+  function toggleEmployeeRow(employee: Employee) {
+    if (!batchMode) return;
+    const eligibleDates = dates.filter(date => editable(employee, date));
+    if (!eligibleDates.length) return;
+    const allSelected = eligibleDates.every(date => Boolean(selectedCells[`${employee.id}|${date}`]));
+    setSelectedCells(prev => {
+      const next = { ...prev };
+      for (const date of eligibleDates) {
+        const key = `${employee.id}|${date}`;
+        if (allSelected) {
+          delete next[key];
+        } else {
+          const existing = lookup(employee, date);
+          next[key] = {
+            employeeId: employee.id,
+            branchId: resolveEffectiveBranch(employee, date),
+            workDate: date,
+            version: existing?.version ?? 0,
+          };
+        }
+      }
+      return next;
+    });
+  }
+
+  function applyBatchToSelection() {
+    if (!batchCode || !selectedEntries.length) return;
+    setPendingDrafts(prev => {
+      const next = { ...prev };
+      for (const entry of selectedEntries) {
+        const key = `${entry.employeeId}|${entry.workDate}`;
+        next[key] = { ...entry, code: batchCode };
+      }
+      return next;
+    });
+    setSelectedCells({});
+  }
+
+  function saveBatchDrafts() {
+    if (!pendingEntries.length) return;
+    void act(
+      () => api("attendance/shifts/draft", "POST", { month, branchId: branch, entries: pendingEntries }),
+      `${pendingEntries.length} sel shift tersimpan sebagai draft.`,
+    ).then(ok => {
+      if (ok) {
+        setPendingDrafts({});
+        setSelectedCells({});
+        setBatchMode(false);
+      }
+    });
+  }
+
+  function requestScopeChange(type: "month" | "branch", value: string) {
+    if (pendingEntries.length > 0) {
+      setPendingNav({ type, value });
+      return;
+    }
+    setSelectedCells({});
+    if (type === "month") {
+      setMonth(value);
+      setPage(1);
+    } else {
+      setBranch(value);
+      setEmployeeId("");
+      setPage(1);
+    }
+  }
+
   function cell(employee: Employee, date: string, showDay = false) {
     const reason = eligibilityReason(employee, date);
     const existing = lookup(employee, date);
-    const type = shiftType(existing);
+    const key = `${employee.id}|${date}`;
+    const staged = pendingDrafts[key];
+    const type = staged ? types.find(item => item.code === staged.code) : shiftType(existing);
     const isEditable = canEdit && !busy && reason === null;
+    const isSelected = batchMode && Boolean(selectedCells[key]);
     const label = type?.code ?? (existing ? existing.start + "–" + existing.end : "–");
-    const title = `${employee.name} (${employee.employeeCode ?? employee.id}) · ${date} · ${reason ?? (type?.name ?? (existing ? label : "Not assigned"))}`;
+    const title = `${employee.name} (${employee.employeeCode ?? employee.id}) · ${date} · ${reason ?? (type?.name ?? (existing ? label : "Not assigned"))}${staged ? " (Draft belum disimpan)" : ""}`;
     const content = <>{showDay && <b>{Number(date.slice(-2))}</b>}<span>{label}</span></>;
     const style = reason && !existing ? undefined : colorStyle(type);
     const cls = [
@@ -267,6 +382,8 @@ export function ShiftPlanner({ month, setMonth, branches, employees, shifts, per
       type ? "has-shift" : "is-unscheduled",
       type?.off ? "is-off" : "",
       reason !== null ? "is-ineligible" : "",
+      staged ? "is-draft" : "",
+      isSelected ? "is-batch-selected" : "",
     ].filter(Boolean).join(" ");
 
     return isEditable
@@ -275,13 +392,20 @@ export function ShiftPlanner({ month, setMonth, branches, employees, shifts, per
           className={cls}
           style={style}
           aria-label={title}
+          aria-pressed={batchMode ? isSelected : undefined}
           title={title}
-          onClick={() => setEdit({
-            employee,
-            date,
-            branchId: resolveEffectiveBranch(employee, date),
-            code: type?.code ?? "",
-          })}
+          onClick={() => {
+            if (batchMode) {
+              toggleBatchCell(employee, date);
+              return;
+            }
+            setEdit({
+              employee,
+              date,
+              branchId: resolveEffectiveBranch(employee, date),
+              code: type?.code ?? "",
+            });
+          }}
         >{content}</button>
       : <div className={`${cls} is-readonly`} style={style} title={title}>{content}</div>;
   }
@@ -294,15 +418,39 @@ export function ShiftPlanner({ month, setMonth, branches, employees, shifts, per
       </div>
     </div>
     <div className="attendance-actions attendance-filters">
-      <label>Period<input type="month" value={month} onChange={event => { if (event.target.value) { setMonth(event.target.value); setPage(1); } }} /></label>
-      <label>Branch<select value={branch} onChange={event => { setBranch(event.target.value); setEmployeeId(""); setPage(1); }}><option value="">All branches</option>{monthly.map(item => <option key={item.id} value={item.id}>{item.code ? `${item.code} · ${item.name}` : item.name}</option>)}</select></label>
+      <label>Period<input type="month" value={month} onChange={event => { if (event.target.value) requestScopeChange("month", event.target.value); }} /></label>
+      <label>Branch<select value={branch} onChange={event => requestScopeChange("branch", event.target.value)}><option value="">All branches</option>{monthly.map(item => <option key={item.id} value={item.id}>{item.code ? `${item.code} · ${item.name}` : item.name}</option>)}</select></label>
       <label className="ga-search">Search<input placeholder="Cari nama atau Employee ID..." aria-label="Cari karyawan" value={query} onChange={event => { setQuery(event.target.value); setPage(1); }} /></label>
     </div>
     {canEdit && <div className="attendance-actions">
+      <button type="button" className={`btn${batchMode ? " primary" : ""}`} disabled={!scoped.length || !types.length || busy} onClick={() => { setBatchMode(prev => !prev); setSelectedCells({}); }}>
+        {batchMode ? "Selesai Mode Batch" : "Pilih Banyak (Batch)"}
+      </button>
       <button type="button" className="btn" disabled={!scoped.length || !types.length || busy} onClick={download}>Download Template</button>
       <button type="button" className="btn" disabled={!types.length || !scoped.length || busy} onClick={() => { setPreview([]); setPreviewIssues([]); setError(""); setUpload(true); }}>Upload CSV</button>
-      <button type="button" className="btn primary" disabled={busy || previewBusy || !draftPeriods.length} onClick={() => void openPublishPreview()}>{previewBusy ? "Memeriksa…" : "Publish Schedule"}</button>
+      <button type="button" className="btn primary" disabled={busy || previewBusy || !draftPeriods.length || pendingEntries.length > 0} onClick={() => void openPublishPreview()}>{previewBusy ? "Memeriksa…" : "Publish Schedule"}</button>
     </div>}
+    {canEdit && (batchMode || pendingEntries.length > 0) && (
+      <div className="attendance-batch-bar" role="region" aria-label="Batch assignment">
+        <div className="attendance-batch-summary">
+          <strong>Mode Batch</strong>
+          <span>{selectedEntries.length} sel dipilih · {pendingEntries.length} perubahan draft belum disimpan</span>
+        </div>
+        <div className="attendance-batch-controls">
+          <label aria-label="Pilih tipe shift batch">
+            <select value={batchCode} onChange={event => setBatchCode(event.target.value)} disabled={busy || !types.length}>
+              {types.map(type => <option key={type.code} value={type.code}>{type.code} · {type.name}{type.off ? " (Off)" : ` (${type.start}–${type.end})`}</option>)}
+            </select>
+          </label>
+          <button type="button" className="btn" disabled={busy || !selectedEntries.length || !batchCode} onClick={applyBatchToSelection}>Terapkan ke Pilihan</button>
+          {selectedEntries.length > 0 && <button type="button" className="btn" disabled={busy} onClick={() => setSelectedCells({})}>Reset Pilihan</button>}
+          {pendingEntries.length > 0 && <>
+            <button type="button" className="btn" disabled={busy} onClick={() => setPendingDrafts({})}>Batal Perubahan</button>
+            <button type="button" className="btn primary" disabled={busy} onClick={saveBatchDrafts}>{busy ? "Menyimpan…" : `Save Draft (${pendingEntries.length})`}</button>
+          </>}
+        </div>
+      </div>
+    )}
     {canEdit && !scoped.length && <p className="muted" role="status">{!monthly.length ? "Belum ada cabang aktif dengan Monthly Schedule." : "Belum ada employee aktif pada periode tersebut."}</p>}
     {periods.some(item => item.month.startsWith(month) && item.status === "Published" && item.version > item.publishedVersion && (!branch || item.branchId === branch)) && <p className="attendance-alert" role="status">Ada revisi draft. My Shift dan attendance tetap memakai versi published sebelumnya sampai re-publish.</p>}
     <p className="muted">Perubahan disimpan sebagai draft. Hanya cabang aktif dengan Monthly Schedule yang ditampilkan. Klik tanggal untuk menetapkan atau mengosongkan shift.</p>
@@ -316,8 +464,17 @@ export function ShiftPlanner({ month, setMonth, branches, employees, shifts, per
       <div className="table-scroll attendance-matrix"><table><thead><tr><th>Employee</th>{dates.map(date => <th key={date}>{Number(date.slice(-2))}<small>{new Intl.DateTimeFormat("id-ID", { weekday: "short", timeZone: "UTC" }).format(new Date(date))}</small></th>)}</tr></thead>
         <tbody>{visiblePage.map(employee => <tr key={employee.id}>
           <th scope="row">
-            <span>{employee.name}</span>
-            <small>{employee.employeeCode ?? employee.id} · {monthly.find(item => item.id === resolveEffectiveBranch(employee, dates[0]))?.name ?? branchNameById.get(employee.branchId ?? "") ?? ""}</small>
+            {batchMode ? (
+              <button type="button" className="attendance-row-select" onClick={() => toggleEmployeeRow(employee)} title="Pilih/batal semua tanggal eligible karyawan ini">
+                <span>{employee.name}</span>
+                <small>{employee.employeeCode ?? employee.id} · {monthly.find(item => item.id === resolveEffectiveBranch(employee, dates[0]))?.name ?? branchNameById.get(employee.branchId ?? "") ?? ""}</small>
+              </button>
+            ) : (
+              <>
+                <span>{employee.name}</span>
+                <small>{employee.employeeCode ?? employee.id} · {monthly.find(item => item.id === resolveEffectiveBranch(employee, dates[0]))?.name ?? branchNameById.get(employee.branchId ?? "") ?? ""}</small>
+              </>
+            )}
           </th>
           {dates.map(date => <td key={date}>{cell(employee, date)}</td>)}
         </tr>)}</tbody></table></div>
@@ -370,5 +527,27 @@ export function ShiftPlanner({ month, setMonth, branches, employees, shifts, per
         return { skippedAttendedShifts };
       }, "Jadwal dipublikasikan.").then(ok => { if (ok) setConfirmPublish(false); });
     }}><div>{publishPreview.map(item => <div key={item.id}><strong>{item.branchName} · {item.month}</strong><p>{item.employees} employee · {item.eligibleDates} tanggal eligible · {item.missing} sel kosong · {item.invalid} sel invalid · {item.changed} shift berubah</p><p>Versi draft {item.version} → published {item.publishedVersion || "belum ada"}. {item.publishedVersion ? "Ini akan mengganti roster resmi untuk tanggal terkait." : "Ini publikasi pertama."}</p>{item.attended > 0 && <p className="attendance-alert">{item.attended} perubahan pada tanggal dengan presensi akan dilewati. Shift resmi dan riwayat pada tanggal itu tetap seperti sebelumnya; tanggal lain tetap diterbitkan.</p>}{!item.canPublish && <p className="form-error">Publish diblokir. Lengkapi tanggal eligible dan perbaiki sel invalid.</p>}</div>)}{publishPreview.length > 1 && <p className="attendance-alert">Cabang dipublikasikan satu per satu; jika salah satu gagal, cabang yang sudah berhasil tetap terbit.</p>}</div></ConfirmationModal>}
+    {pendingNav && (
+      <ConfirmationModal
+        title="Buang perubahan draft?"
+        description={`Ada ${pendingEntries.length} perubahan draft yang belum disimpan. Pindah filter akan membuang perubahan tersebut.`}
+        confirmLabel="Buang & Pindah"
+        onCancel={() => setPendingNav(null)}
+        onConfirm={() => {
+          const next = pendingNav;
+          setPendingDrafts({});
+          setSelectedCells({});
+          setPendingNav(null);
+          if (next.type === "month") {
+            setMonth(next.value);
+            setPage(1);
+          } else {
+            setBranch(next.value);
+            setEmployeeId("");
+            setPage(1);
+          }
+        }}
+      />
+    )}
   </section>;
 }

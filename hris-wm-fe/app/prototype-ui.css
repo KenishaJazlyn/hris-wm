@@ -2086,7 +2086,7 @@
   padding: 16px 20px !important;
 }
 .hris-admin .a87-map {
-  max-width: 760px;
+  max-width: none;
 }
 .hris-admin .a87-map .attendance-history-grid {
   gap: 6px;
