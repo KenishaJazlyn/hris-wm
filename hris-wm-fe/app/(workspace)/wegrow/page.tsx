@@ -1,6 +1,7 @@
 "use client";
 import Link from "next/link";
 import { useCallback, useEffect, useState } from "react";
+import ExcelJS from "exceljs";
 import { api, type User } from "@/lib/api";
 import { WeGrowStatusBadge } from "@/components/wegrow-status-badge";
 import { useIsMobile } from "@/lib/use-is-mobile";
@@ -252,7 +253,7 @@ export default function WeGrowPage() {
     }
   }, [period, fullRankings, canExportSeeds]);
 
-  const handleExportCsv = async () => {
+  const handleExport = async (format: "csv" | "xlsx") => {
     setExporting(true);
     setExportError("");
     try {
@@ -268,7 +269,7 @@ export default function WeGrowPage() {
         credentials: "same-origin",
       });
       if (!res.ok) {
-        let errMessage = "Gagal mengekspor CSV Seeds WeGrow.";
+        let errMessage = "Gagal mengekspor Seeds WeGrow.";
         try {
           const payload = (await res.json()) as { error?: { message?: string } };
           if (payload?.error?.message) {
@@ -282,26 +283,46 @@ export default function WeGrowPage() {
       const rowCount = Number(res.headers.get("X-Export-Rows") || "0");
       const disposition = res.headers.get("Content-Disposition") || "";
       const filenameMatch = disposition.match(/filename="?([^";]+)"?/i);
-      const filename = filenameMatch?.[1] || `wegrow_seeds_${period}.csv`;
+      const csvFilename = filenameMatch?.[1] || `wegrow_seeds_${period}.csv`;
 
-      const blob = await res.blob();
-      const url = URL.createObjectURL(blob);
+      let downloadBlob: Blob;
+      let downloadName = csvFilename;
+      if (format === "xlsx") {
+        const csvText = await res.text();
+        const rows = csvText
+          .replace(/^\uFEFF/, "")
+          .split(/\r?\n/)
+          .filter(line => line.trim().length > 0)
+          .map(line => line.split(",").map(cell => cell.replace(/^"|"$/g, "").replace(/""/g, '"')));
+        const workbook = new ExcelJS.Workbook();
+        const sheet = workbook.addWorksheet("WeGrow Seeds");
+        for (const row of rows) sheet.addRow(row);
+        if (rows.length > 0) sheet.getRow(1).font = { bold: true };
+        const buffer = await workbook.xlsx.writeBuffer();
+        downloadBlob = new Blob([buffer], { type: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" });
+        downloadName = csvFilename.replace(/\.csv$/i, ".xlsx");
+      } else {
+        downloadBlob = await res.blob();
+      }
+
+      const url = URL.createObjectURL(downloadBlob);
       const link = document.createElement("a");
       link.href = url;
-      link.download = filename;
+      link.download = downloadName;
       document.body.appendChild(link);
       link.click();
       link.remove();
       URL.revokeObjectURL(url);
 
       setExportModalOpen(false);
+      const label = format === "xlsx" ? "Excel" : "CSV";
       setMessage(
         rowCount === 0
-          ? "Ekspor CSV selesai (0 baris data pada filter saat ini)."
-          : `Ekspor CSV WeGrow berhasil (${rowCount} baris).`
+          ? `Ekspor ${label} selesai (0 baris data pada filter saat ini).`
+          : `Ekspor ${label} WeGrow berhasil (${rowCount} baris).`
       );
     } catch (e) {
-      setExportError(e instanceof Error ? e.message : "Gagal mengekspor CSV Seeds WeGrow.");
+      setExportError(e instanceof Error ? e.message : "Gagal mengekspor Seeds WeGrow.");
     } finally {
       setExporting(false);
     }
@@ -579,7 +600,7 @@ export default function WeGrowPage() {
                   setExportModalOpen(true);
                 }}
               >
-                Export Seeds CSV
+                Export Seeds
               </button>
             )}
             <button
@@ -1505,7 +1526,7 @@ export default function WeGrowPage() {
           <div className="modal" role="dialog" aria-modal="true" aria-labelledby="wg-hr-export-title">
             <div className="modal-head">
               <div>
-                <h3 id="wg-hr-export-title">Export Seeds CSV</h3>
+                <h3 id="wg-hr-export-title">Export Seeds</h3>
                 <p>Rekap program WeGrow (Approved Seeds only, tanpa nilai rupiah/payroll).</p>
               </div>
               <button
@@ -1560,11 +1581,19 @@ export default function WeGrowPage() {
               </button>
               <button
                 type="button"
-                className="btn primary"
-                onClick={() => void handleExportCsv()}
+                className="btn"
+                onClick={() => void handleExport("csv")}
                 disabled={exporting}
               >
                 {exporting ? "Mengekspor..." : "Unduh CSV"}
+              </button>
+              <button
+                type="button"
+                className="btn primary"
+                onClick={() => void handleExport("xlsx")}
+                disabled={exporting}
+              >
+                {exporting ? "Mengekspor..." : "Unduh Excel"}
               </button>
             </div>
           </div>

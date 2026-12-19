@@ -14,27 +14,43 @@ import (
 )
 
 type directoryImportRow struct {
-	FirstName      string `json:"firstName"`
-	LastName       string `json:"lastName"`
-	Email          string `json:"email"`
-	PersonalEmail  string `json:"personalEmail"`
-	Phone          string `json:"phone"`
-	BirthPlace     string `json:"birthPlace"`
-	Birthday       string `json:"birthday"`
-	Gender         string `json:"gender"`
-	NIK            string `json:"nik"`
-	KTPProvince    string `json:"ktpProvince"`
-	KTPRegency     string `json:"ktpRegency"`
-	KTPDistrict    string `json:"ktpDistrict"`
-	KTPVillage     string `json:"ktpVillage"`
-	KTPStreet      string `json:"ktpStreet"`
-	KTPPostal      string `json:"ktpPostal"`
-	Department     string `json:"department"`
-	Position       string `json:"position"`
-	BranchName     string `json:"branchName"`
-	EmploymentType string `json:"employmentType"`
-	JoinDate       string `json:"joinDate"`
-	ContractEnd    string `json:"contractEnd"`
+	FirstName           string `json:"firstName"`
+	LastName            string `json:"lastName"`
+	Email               string `json:"email"`
+	PersonalEmail       string `json:"personalEmail"`
+	Phone               string `json:"phone"`
+	BirthPlace          string `json:"birthPlace"`
+	Birthday            string `json:"birthday"`
+	Gender              string `json:"gender"`
+	Religion            string `json:"religion"`
+	MaritalStatus       string `json:"maritalStatus"`
+	BloodType           string `json:"bloodType"`
+	NIK                 string `json:"nik"`
+	KTPProvince         string `json:"ktpProvince"`
+	KTPRegency          string `json:"ktpRegency"`
+	KTPDistrict         string `json:"ktpDistrict"`
+	KTPVillage          string `json:"ktpVillage"`
+	KTPStreet           string `json:"ktpStreet"`
+	KTPPostal           string `json:"ktpPostal"`
+	DomicileProvince    string `json:"domicileProvince"`
+	DomicileRegency     string `json:"domicileRegency"`
+	DomicileDistrict    string `json:"domicileDistrict"`
+	DomicileVillage     string `json:"domicileVillage"`
+	DomicileStreet      string `json:"domicileStreet"`
+	DomicilePostal      string `json:"domicilePostal"`
+	Department          string `json:"department"`
+	Position            string `json:"position"`
+	BranchName          string `json:"branchName"`
+	EmploymentType      string `json:"employmentType"`
+	JoinDate            string `json:"joinDate"`
+	ContractEnd         string `json:"contractEnd"`
+	BankName            string `json:"bankName"`
+	BankAccountNumber   string `json:"bankAccountNumber"`
+	BankAccountHolder   string `json:"bankAccountHolder"`
+	NPWP                string `json:"npwp"`
+	PTKPStatus          string `json:"ptkpStatus"`
+	BPJSKesehatan       string `json:"bpjsKesehatan"`
+	BPJSKetenagakerjaan string `json:"bpjsKetenagakerjaan"`
 }
 
 func resolveImportBranch(branches map[string][]string, name string) (string, string) {
@@ -238,9 +254,23 @@ func directoryImport(c *gin.Context, a *auth.Service, commit bool) {
 			failed = append(failed, gin.H{"row": i + 1, "status": "failed", "message": "Gagal membuat employee ID."})
 			continue
 		}
-		personal, _ := json.Marshal(gin.H{"firstName": r.FirstName, "lastName": r.LastName, "phone": r.Phone, "personalEmail": r.PersonalEmail, "birthPlace": r.BirthPlace, "birthday": r.Birthday, "gender": r.Gender})
-		identity, _ := json.Marshal(gin.H{"nik": r.NIK, "ktpProvince": r.KTPProvince, "ktpRegency": r.KTPRegency, "ktpDistrict": r.KTPDistrict, "ktpVillage": r.KTPVillage, "ktpStreet": r.KTPStreet, "ktpPostal": r.KTPPostal, "domicileSame": true})
-		_, err = rowTx.ExecContext(c, `INSERT INTO employee_directory(id,employee_code,full_name,email,department,branch_id,position,employment_type,employment_status,join_date,contract_end,personal,identity,payroll) VALUES($1,$2,$3,$4,$5,$6,$7,$8,'Active',$9::date,NULLIF($10,'')::date,$11::jsonb,$12::jsonb,'{}'::jsonb)`, id, code, r.FirstName+" "+r.LastName, r.Email, r.Department, branchID, r.Position, r.EmploymentType, r.JoinDate, r.ContractEnd, string(personal), string(identity))
+		personal, _ := json.Marshal(gin.H{
+			"firstName": r.FirstName, "lastName": r.LastName, "phone": r.Phone,
+			"personalEmail": r.PersonalEmail, "birthPlace": r.BirthPlace, "birthday": r.Birthday,
+			"gender": r.Gender, "religion": r.Religion, "maritalStatus": r.MaritalStatus, "bloodType": r.BloodType,
+		})
+		hasDomicile := r.DomicileProvince != "" || r.DomicileRegency != "" || r.DomicileDistrict != "" || r.DomicileVillage != "" || r.DomicileStreet != "" || r.DomicilePostal != ""
+		identity, _ := json.Marshal(gin.H{
+			"nik": r.NIK, "ktpProvince": r.KTPProvince, "ktpRegency": r.KTPRegency,
+			"ktpDistrict": r.KTPDistrict, "ktpVillage": r.KTPVillage, "ktpStreet": r.KTPStreet, "ktpPostal": r.KTPPostal,
+			"domicileSame": !hasDomicile, "domicileProvince": r.DomicileProvince, "domicileRegency": r.DomicileRegency,
+			"domicileDistrict": r.DomicileDistrict, "domicileVillage": r.DomicileVillage, "domicileStreet": r.DomicileStreet, "domicilePostal": r.DomicilePostal,
+		})
+		payroll, _ := json.Marshal(gin.H{
+			"bankName": r.BankName, "bankAccountNumber": r.BankAccountNumber, "bankAccountHolder": r.BankAccountHolder,
+			"npwp": r.NPWP, "ptkpStatus": r.PTKPStatus, "bpjsKesehatan": r.BPJSKesehatan, "bpjsKetenagakerjaan": r.BPJSKetenagakerjaan,
+		})
+		_, err = rowTx.ExecContext(c, `INSERT INTO employee_directory(id,employee_code,full_name,email,department,branch_id,position,employment_type,employment_status,join_date,contract_end,personal,identity,payroll) VALUES($1,$2,$3,$4,$5,$6,$7,$8,'Active',$9::date,NULLIF($10,'')::date,$11::jsonb,$12::jsonb,$13::jsonb)`, id, code, r.FirstName+" "+r.LastName, r.Email, r.Department, branchID, r.Position, r.EmploymentType, r.JoinDate, r.ContractEnd, string(personal), string(identity), string(payroll))
 		if err != nil {
 			_ = rowTx.Rollback()
 			failed = append(failed, gin.H{"row": i + 1, "status": "failed", "message": "Gagal menyimpan employee; periksa kemungkinan data duplikat."})

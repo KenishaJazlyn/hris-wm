@@ -14,6 +14,9 @@ const fields = [
   ["birthPlace", "Tempat lahir"],
   ["birthday", "Tanggal lahir"],
   ["gender", "Jenis kelamin"],
+  ["religion", "Agama (opsional)"],
+  ["maritalStatus", "Status pernikahan (opsional)"],
+  ["bloodType", "Golongan darah (opsional)"],
   ["nik", "NIK"],
   ["ktpProvince", "Provinsi KTP"],
   ["ktpRegency", "Kab/Kota KTP"],
@@ -21,12 +24,25 @@ const fields = [
   ["ktpVillage", "Kel/Desa KTP"],
   ["ktpStreet", "Alamat jalan KTP"],
   ["ktpPostal", "Kode pos KTP"],
+  ["domicileProvince", "Provinsi Domisili (opsional)"],
+  ["domicileRegency", "Kab/Kota Domisili (opsional)"],
+  ["domicileDistrict", "Kecamatan Domisili (opsional)"],
+  ["domicileVillage", "Kel/Desa Domisili (opsional)"],
+  ["domicileStreet", "Alamat jalan Domisili (opsional)"],
+  ["domicilePostal", "Kode pos Domisili (opsional)"],
   ["department", "Divisi"],
   ["position", "Posisi"],
   ["branchName", "Nama cabang"],
   ["employmentType", "Tipe pekerjaan"],
   ["joinDate", "Tanggal bergabung"],
   ["contractEnd", "Akhir kontrak"],
+  ["bankName", "Nama Bank (opsional)"],
+  ["bankAccountNumber", "No. Rekening (opsional)"],
+  ["bankAccountHolder", "Nama Pemilik Rekening (opsional)"],
+  ["npwp", "NPWP (opsional)"],
+  ["ptkpStatus", "Status PTKP (opsional)"],
+  ["bpjsKesehatan", "No. BPJS Kesehatan (opsional)"],
+  ["bpjsKetenagakerjaan", "No. BPJS Ketenagakerjaan (opsional)"],
 ] as const;
 
 type Key = typeof fields[number][0];
@@ -68,6 +84,9 @@ const FIELD_WIDTHS: Record<Key, number> = {
   birthPlace: 18,
   birthday: 15,
   gender: 16,
+  religion: 16,
+  maritalStatus: 18,
+  bloodType: 14,
   nik: 22,
   ktpProvince: 20,
   ktpRegency: 22,
@@ -75,12 +94,25 @@ const FIELD_WIDTHS: Record<Key, number> = {
   ktpVillage: 20,
   ktpStreet: 30,
   ktpPostal: 14,
+  domicileProvince: 20,
+  domicileRegency: 22,
+  domicileDistrict: 20,
+  domicileVillage: 20,
+  domicileStreet: 30,
+  domicilePostal: 14,
   department: 18,
   position: 22,
   branchName: 22,
   employmentType: 18,
   joinDate: 16,
   contractEnd: 16,
+  bankName: 20,
+  bankAccountNumber: 22,
+  bankAccountHolder: 24,
+  npwp: 22,
+  ptkpStatus: 14,
+  bpjsKesehatan: 22,
+  bpjsKetenagakerjaan: 22,
 };
 
 function detectCSVDelimiter(text: string): "," | ";" {
@@ -299,6 +331,19 @@ export async function downloadEmployeeTemplate(branches: Branch[] = []): Promise
   URL.revokeObjectURL(url);
 }
 
+export function downloadEmployeeCsvTemplate(): void {
+  const header = fields.map(([key]) => key).join(",");
+  const csv = "\uFEFF" + header + "\r\n";
+  const url = URL.createObjectURL(new Blob([csv], { type: "text/csv;charset=utf-8" }));
+  const link = document.createElement("a");
+  link.href = url;
+  link.download = "template_import_karyawan.csv";
+  document.body.appendChild(link);
+  link.click();
+  link.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 1000);
+}
+
 export function DirectoryImport({
   branches,
   onClose,
@@ -468,6 +513,13 @@ export function DirectoryImport({
               onClick={() => void downloadEmployeeTemplate(branches)}
             >
               Template Excel (.xlsx)
+            </button>
+            <button
+              className="btn"
+              type="button"
+              onClick={() => downloadEmployeeCsvTemplate()}
+            >
+              Template CSV (.csv)
             </button>
             <label className="btn primary">
               {fileName || "Pilih file Excel / CSV"}

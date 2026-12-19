@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useMemo, useState } from "react";
+import ExcelJS from "exceljs";
 import { ConfirmationModal, EmptyState } from "@/components/admin-ui";
 import { useToast } from "@/components/toast";
 import { api } from "@/lib/api";
@@ -199,14 +200,48 @@ export function ShiftPlanner({ month, setMonth, branches, employees, shifts, per
     setTimeout(() => URL.revokeObjectURL(url), 1000);
   }
 
+  async function downloadExcel() {
+    const workbook = new ExcelJS.Workbook();
+    const sheet = workbook.addWorksheet("Shifts");
+    sheet.addRow(header);
+    for (const employee of scoped) {
+      sheet.addRow([
+        employee.employeeCode ?? employee.id,
+        employee.name,
+        ...dates.map(() => ""),
+      ]);
+    }
+    sheet.getRow(1).font = { bold: true };
+    const buffer = await workbook.xlsx.writeBuffer();
+    const url = URL.createObjectURL(new Blob([buffer], { type: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" }));
+    const link = document.createElement("a");
+    link.href = url; link.download = "People_Space_Shift_Template_" + month + ".xlsx"; document.body.appendChild(link); link.click(); link.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 1000);
+  }
+
   async function read(file?: File) {
     setError(""); setPreview([]); setPreviewIssues([]);
     if (!file) return;
     setReading(true);
     try {
-      if (file.size > 5 * 1024 * 1024) throw Error("Ukuran CSV maksimal 5 MB.");
-      const allRows = parseCSV(await file.text());
-      if (!allRows.length) throw Error("CSV kosong.");
+      if (file.size > 5 * 1024 * 1024) throw Error("Ukuran file maksimal 5 MB.");
+      const lowerName = file.name.toLowerCase();
+      let allRows: string[][] = [];
+      if (lowerName.endsWith(".xlsx")) {
+        const workbook = new ExcelJS.Workbook();
+        await workbook.xlsx.load(await file.arrayBuffer());
+        const sheet = workbook.worksheets[0];
+        if (!sheet) throw Error("Sheet Excel tidak ditemukan.");
+        sheet.eachRow({ includeEmpty: false }, row => {
+          const vals = Array.isArray(row.values) ? row.values.slice(1) : [];
+          allRows.push(vals.map(v => (v === null || v === undefined ? "" : String(v).trim())));
+        });
+      } else if (lowerName.endsWith(".csv")) {
+        allRows = parseCSV(await file.text());
+      } else {
+        throw Error("Format file tidak didukung. Gunakan file .xlsx atau .csv.");
+      }
+      if (!allRows.length) throw Error("File kosong.");
       const [columns, ...rows] = allRows;
       const expected = header.map(h => h.toLowerCase());
       const normalized = columns.map(h => h.trim().toLowerCase());
@@ -426,7 +461,8 @@ export function ShiftPlanner({ month, setMonth, branches, employees, shifts, per
       <button type="button" className={`btn${batchMode ? " primary" : ""}`} disabled={!scoped.length || !types.length || busy} onClick={() => { setBatchMode(prev => !prev); setSelectedCells({}); }}>
         {batchMode ? "Selesai Mode Batch" : "Pilih Banyak (Batch)"}
       </button>
-      <button type="button" className="btn" disabled={!scoped.length || !types.length || busy} onClick={download}>Download Template</button>
+      <button type="button" className="btn" disabled={!scoped.length || !types.length || busy} onClick={() => void downloadExcel()}>Download Excel</button>
+      <button type="button" className="btn" disabled={!scoped.length || !types.length || busy} onClick={download}>Download CSV</button>
       <button type="button" className="btn" disabled={!types.length || !scoped.length || busy} onClick={() => { setPreview([]); setPreviewIssues([]); setError(""); setUpload(true); }}>Upload CSV</button>
       <button type="button" className="btn primary" disabled={busy || previewBusy || !draftPeriods.length || pendingEntries.length > 0} onClick={() => void openPublishPreview()}>{previewBusy ? "Memeriksa…" : "Publish Schedule"}</button>
     </div>}
@@ -510,7 +546,7 @@ export function ShiftPlanner({ month, setMonth, branches, employees, shifts, per
     {upload && <div className="admin-modal-backdrop"><section className="admin-modal" role="dialog" aria-modal="true" aria-labelledby="upload-shift-title">
       <div className="admin-modal-head"><div><h2 id="upload-shift-title">Upload Monthly Shifts</h2><p>Gunakan template hasil unduhan bulan ini (delimiter titik koma atau koma). Isi setiap tanggal eligible dengan kode shift 1 huruf (gunakan O untuk Off).</p></div></div>
       <div className="attendance-alert"><strong>Template columns</strong><br />employee_id · full_name · {shiftDayHeader(dates[0])} · … · {shiftDayHeader(dates[dates.length - 1])} ({dates.length} kolom tanggal)</div>
-      <label>CSV file<input type="file" accept=".csv,text/csv" disabled={busy || reading} onChange={event => void read(event.target.files?.[0])} /></label>
+      <label>Excel / CSV file<input type="file" accept=".xlsx,.csv,text/csv,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" disabled={busy || reading} onChange={event => void read(event.target.files?.[0])} /></label>
       {(error || actionError) && <p className="form-error" role="alert">{error || actionError}</p>}
       {(preview.length > 0 || previewIssues.length > 0) && <p role="status">Preview: {preview.length} shift valid · {previewIssues.length} error. {preview.filter(entry => entry.version > 0).length} shift terisi akan diperbarui.</p>}
       {previewIssues.length > 0 && <div className="form-error" role="alert">{previewIssues.map((issue, index) => <p key={index}>{issue}</p>)}</div>}
